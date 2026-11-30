@@ -1,0 +1,75 @@
+# Keep `main` pointing at the highest-numbered generation branch.
+#
+# Each redcat generation is its own repository with an UNRELATED history (a fresh
+# `git init` per generation), so `main` cannot fast-forward between them. It is
+# therefore a force-pushed MIRROR, not a development branch: develop on
+# `redcat<N>`, and this workflow republishes the newest one as `main`.
+#
+# Consequence to know: anyone tracking `main` across a generation bump will see
+# a rewritten history and `git pull` will refuse. That is inherent to unrelated
+# histories, not a bug in this workflow.
+name: promote newest generation to main
+
+on:
+  push:
+    branches:
+      - 'redcat[0-9]*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: promote-main
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout all refs
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve the highest generation branch
+        id: pick
+        run: |
+          set -euo pipefail
+          # Only branches named exactly redcat<digits>. A name like redcat5-wip is
+          # ignored on purpose: a work-in-progress must not become main.
+          mapfile -t gens < <(
+            git for-each-ref --format='%(refname:short)' refs/remotes/origin \
+              | sed 's#^origin/##' \
+              | grep -E '^redcat[0-9]+$' \
+              | sort -t t -k2 -n
+          )
+          if [ "${#gens[@]}" -eq 0 ]; then
+            echo "no redcat<N> branch found; nothing to promote"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          newest="${gens[-1]}"
+          sha="$(git rev-parse "origin/$newest")"
+          echo "generations found: ${gens[*]}"
+          echo "newest: $newest ($sha)"
+          echo "branch=$newest" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha"       >> "$GITHUB_OUTPUT"
+          echo "skip=false"     >> "$GITHUB_OUTPUT"
+
+      - name: Promote it to main
+        if: steps.pick.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          branch='${{ steps.pick.outputs.branch }}'
+          sha='${{ steps.pick.outputs.sha }}'
+          current="$(git rev-parse origin/main 2>/dev/null || echo none)"
+          if [ "$current" = "$sha" ]; then
+            echo "main already at $branch ($sha) — nothing to do"
+            exit 0
+          fi
+          echo "main: $current -> $sha ($branch)"
+          # --force, not --force-with-lease: main is a mirror of a branch that
+          # shares no history with it, so there is no lease to honour.
+          git push --force origin "$sha:refs/heads/main"
+          echo "::notice title=main promoted::main now mirrors $branch ($sha)"

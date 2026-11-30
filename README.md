@@ -60,6 +60,21 @@ redcat --profile pentest-internal run 10.0.0.15 --engagement acme-internal
 | [known_gaps.md](docs/known_gaps.md) | **what does not work yet** |
 | [roadmap.md](docs/roadmap.md) | open design questions (Pro Labs, setup customisation) |
 
+## Branches
+
+Each generation is its own repository with an unrelated history, so:
+
+- **`redcat<N>`** is where that generation lives. Develop here.
+- **`main`** is a force-pushed **mirror** of the highest-numbered `redcat<N>`,
+  republished by `.github/workflows/promote-main.yml` on every push to a
+  generation branch.
+
+Clone `main` to get the newest generation; track `redcat<N>` if you want a stable
+history. `git pull` on `main` will refuse across a generation bump, because the
+two trees share no commits — that is inherent, not a fault. A branch like
+`redcat5-wip` is ignored by the promotion, so work in progress never becomes
+`main`.
+
 ## Tests
 
 ```bash

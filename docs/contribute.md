@@ -92,6 +92,14 @@ Make an unfrozen config loud, and strict for in-run processes
 load_frozen() silently fell back to a live resolve()... [why it matters]
 ```
 
+## Branches
+
+Work on `redcat<N>`, never on `main`. `main` is a mirror that
+`.github/workflows/promote-main.yml` force-pushes from the highest-numbered
+`redcat<N>` branch; anything committed directly to `main` is lost on the next
+promotion. A `redcat<N>-suffix` branch is excluded from promotion, so use that
+shape for work in progress.
+
 ## Never commit
 
 `var/` holds engagements, client data, captured credentials, VPN profiles, HARs
