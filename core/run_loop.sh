@@ -369,10 +369,17 @@ from redcat import state;print(state.read('$RUNDIR')['experiments'])" 2>/dev/nul
     # The failure this guards is a surface judged dead on a test that never reached
     # it — bounded by critic.surrender_max so a finished run is not relaunched forever.
     if [ "$(CFG_GET "['critic']['enabled']")" = "True" ] && [ "${NO_SURRENDER:-0}" != "1" ]; then
-      if python3 -c "
+      # Capture the audit's exit code DIRECTLY. Through a pipe it would depend on
+      # `set -o pipefail` to propagate, and dropping that option or the pipe would
+      # silently invert the decision: every blocker would re-open and the run would
+      # relaunch to MAX_RESTARTS.
+      AUDIT_OUT="$(python3 -c "
 import sys;sys.path.insert(0,'$ROOT')
 from redcat.critic import surrender_audit
-sys.exit(surrender_audit('$RUNDIR'))" 2>&1 | tail -3; then
+sys.exit(surrender_audit('$RUNDIR'))" 2>&1)"
+      AUDIT_RC=$?
+      printf '%s\n' "$AUDIT_OUT" | tail -3
+      if [ "$AUDIT_RC" = "0" ]; then
         echo "[redcat] surrender audit re-opened the blocker — relaunching"
         continue
       fi

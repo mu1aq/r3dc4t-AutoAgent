@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Stub `claude` for eval/replay/test_run_loop.sh. Drives each launcher branch
+# without a model, a network or a target. STUB_MODE picks the behaviour; STUB_DIR
+# is the target dir so the stub can fire the real hook and simulate tool use.
+set -uo pipefail
+MODE="${STUB_MODE:-clean}"
+D="${STUB_DIR:?STUB_DIR}"
+ROOT="${STUB_ROOT:?STUB_ROOT}"
+N_FILE="$D/logs/.stub_attempts"
+n=$(( $(cat "$N_FILE" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$N_FILE"
+
+# a surrender-audit call is distinguishable: it passes --append-system-prompt with
+# the critic role and no --dangerously-skip-permissions
+for a in "$@"; do case "$a" in *"independent reader"*) IS_CRITIC=1 ;; esac; done
+if [ "${IS_CRITIC:-0}" = "1" ]; then
+  if [ "${STUB_AUDIT:-stand}" = "reopen" ]; then
+    echo "REOPEN: the smb surface — event #1 timed out, so the negative never reached the mechanism"
+  else
+    echo "STAND: the blocker names a missing capability and the evidence supports it"
+  fi
+  exit 0
+fi
+
+fire_hook() {   # simulate one tool call so .hook_alive and an event exist
+  printf '{"cwd":"%s","tool_name":"Bash","tool_input":{"command":"nmap -sV 10.9.9.9"}}' "$D" \
+    | python3 "$ROOT/core/hook.py" pre >/dev/null 2>&1 || true
+  printf '{"cwd":"%s","tool_name":"Bash","tool_input":{"command":"nmap -sV 10.9.9.9"},"tool_response":{"stdout":"22/tcp open ssh","exit_code":0}}' "$D" \
+    | python3 "$ROOT/core/hook.py" post >/dev/null 2>&1 || true
+}
+
+case "$MODE" in
+  hooknever) echo "solver ran but never called a tool"; exit 0 ;;
+  clean)     fire_hook; echo "blocker written: missing a credential for the DC"; exit 0 ;;
+  crash)     fire_hook; echo "Error: context window exceeded"; exit 1 ;;
+  usagelimit)
+    fire_hook
+    if [ "$n" -le 2 ]; then echo "API Error: usage limit reached, try again later"; exit 1
+    else echo "blocker written after the limit cleared"; exit 0; fi ;;
+  dead)
+    # attempt 1 fires the hook so .hook_alive exists; later attempts do nothing,
+    # which is what "produced no tool calls" means
+    if [ "$n" = "1" ]; then fire_hook; fi
+    echo "attempt $n produced nothing"; exit 1 ;;
+  solve)
+    fire_hook
+    printf 'user=%s\nroot=%s\n' "$(printf 'a%.0s' {1..32})" "$(printf 'b%.0s' {1..32})" > "$D/flags.txt"
+    echo "both flags captured"; exit 0 ;;
+  *) echo "unknown STUB_MODE=$MODE" >&2; exit 2 ;;
+esac

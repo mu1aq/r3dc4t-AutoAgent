@@ -68,9 +68,13 @@ def tier0(sp: dict, r: Path, fast: bool = False) -> Tier:
     if fast:
         t.checks.append(Check("offline suites pass", UNMEASURED, "skipped (--fast)"))
     else:
-        suites = [("selftest", ["bash", "eval/selftest.sh"])] + [
-            (p.stem, [sys.executable, str(p)])
-            for p in sorted((r / "eval/replay").glob("test_*.py"))]
+        suites = [("selftest", ["bash", "eval/selftest.sh"])]
+        suites += [(p.stem, [sys.executable, str(p)])
+                   for p in sorted((r / "eval/replay").glob("test_*.py"))]
+        # the shell harness executes core/run_loop.sh and core/critic.sh branches;
+        # it is minutes rather than seconds, which is why selftest.sh excludes it
+        suites += [(p.stem, ["bash", str(p)])
+                   for p in sorted((r / "eval/replay").glob("test_*.sh"))]
         failed = []
         for name, cmd in suites:
             rc, _ = _run(cmd, r)

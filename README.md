@@ -103,14 +103,15 @@ is a reviewable change rather than a branch name.
 ## Tests
 
 ```bash
-eval/selftest.sh                       # 54 wiring invariants
-python3 eval/replay/test_decide.py     # 36 enforcement
-python3 eval/replay/test_classify.py   # 17 classification
-python3 eval/replay/test_debate.py     # 18 debate state machine
+redcat eval          # every suite, plus this project's own criteria
+eval/selftest.sh     # wiring invariants only, seconds
 ```
 
-No model, no network, no target. Each check exists because its absence was a real
-failure in the predecessor.
+No model, no network, no target: enforcement, classification, the debate state
+machine, scope evasion, index integrity, the objective, the hypothesis layer,
+recall, the guard tiers, and every branch of the launcher — driven by a stub
+`claude`. Each check exists because its absence was a real failure in the
+predecessor.
 
 ## Status
 

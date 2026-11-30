@@ -3,13 +3,14 @@
 ## Before you change anything
 
 ```bash
-eval/selftest.sh                      # 54 wiring invariants, offline
-python3 eval/replay/test_decide.py    # 36 enforcement cases
-python3 eval/replay/test_classify.py  # 17 classification cases
-python3 eval/replay/test_debate.py    # 18 debate state-machine cases
+eval/selftest.sh                       # wiring invariants, seconds
+for t in eval/replay/test_*.py; do python3 "$t"; done
+bash eval/replay/test_run_loop.sh      # launcher branches, minutes
+redcat eval                            # everything, plus the project criteria
 ```
 
-All four must pass before and after. They need no model, no network and no
+All must pass before and after. `redcat eval` is the single command that runs the
+lot; the harness is split out of `selftest.sh` only because it takes minutes. They need no model, no network and no
 target, so there is no excuse for skipping them. Every check exists because its
 absence was a real failure in redcat4 — the comment or name usually says which.
 

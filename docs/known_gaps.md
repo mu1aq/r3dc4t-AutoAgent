@@ -193,13 +193,40 @@ reported too — a rejected proof is a result, not noise. The remaining
 `except Exception: pass` handlers are deliberate: the hook must never break a hunt,
 and a screen write may fail.
 
+### The launcher is executed, not just syntax-checked
+`core/run_loop.sh` and `core/critic.sh` were the last untested surface: syntax
+checks and `--dry-run` only. `eval/replay/test_run_loop.sh` now drives every branch
+with a stub `claude` ahead of `PATH` — no model, no network, no target:
+
+| branch | asserted |
+|---|---|
+| hook-alive abort | exits 3 and says nothing was logged or enforced |
+| clean exit, audit STANDS | accepts the blocker, does **not** relaunch |
+| clean exit, audit REOPENS | relaunches, and is bounded by `surrender_max` rather than `MAX_RESTARTS` |
+| usage limit | backs off, resumes, and does **not** consume a restart attempt |
+| no tool calls | stops at `dead_attempts_stop` instead of spinning |
+| objective met | stops the solver, renders the report, writes learn proposals |
+| journal rotation | rolls to `journal.archive.md` and bounds `journal.md` |
+| `core/critic.sh` | runs and records a verdict event |
+
+It takes minutes, so `eval/selftest.sh` does not run it — `redcat eval` does, in
+tier 0. `eval/replay/check_harness_wired.py` fails if that wiring, the stub, or any
+covered branch disappears, which would otherwise leave the harness present and never
+executed.
+
+Running it corrected a misread of my own: the surrender audit's decision reached the
+`if` through a pipe, which looked like it would always take the re-open path, but
+`set -o pipefail` propagated the real exit code. The behaviour was right and the
+dependency was fragile, so the exit code is now captured directly — dropping
+`pipefail` or the pipe would otherwise have silently inverted the decision and
+relaunched every blocker to `MAX_RESTARTS`.
+
 ## Untested
 
-`core/run_loop.sh` is syntax-checked only; no branch of it has ever executed, and
-`core/critic.sh` is referenced by no test. Those two shell files are where the
-remaining risk sits: relaunch, usage-limit backoff, sidecar teardown, journal
-rotation, the surrender audit and the VPN pre-flight have only been exercised by
-`--dry-run`. Every Python module now has a suite.
+Nothing in `redcat/`, `core/` or `providers/` is now without a suite. What remains
+unverified is not coverage but reality: no run has executed against a live target,
+so the VPN pre-flight's reachability probe, a provider spawn, and the behaviour of
+the whole loop over hours are still unexercised.
 
 ## Suggested order
 
