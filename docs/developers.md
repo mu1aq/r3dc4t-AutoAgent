@@ -40,7 +40,15 @@ auditor prompt each re-derived it with a different regex, so nothing agreed on
 what conclusive meant.
 
 `events.jsonl` is the only thing that must survive. `index.db` is rebuilt by
-`redcat reindex`.
+`redcat reindex`, and that claim is now true: findings used to be written straight
+to the table, so a rebuild destroyed them. A finding is appended as a `finding`
+event and the table is rebuilt from it.
+
+The upsert lives in `events.Log.append()`, so every writer indexes as it writes —
+the hook was once the only caller, which left the critic unable to see its own
+previous verdicts. `index.verify()` compares the log to the index and
+`index.sync()` repairs incrementally; drift is surfaced by `redcat status` and
+`redcat doctor` rather than silently read as truth.
 
 ### 2. One brake
 
@@ -218,5 +226,7 @@ authority — not taste.
   what killed every redcat4 watcher at t=0 on resume.
 - The hook runs twice per tool call, ~65 ms each (redcat4's bash hook: 47 ms).
   Keep it stdlib-only.
+- Anything that must read current data calls `index.sync()` first. The index is
+  eventually consistent by design; `verify()` is how you find out it is not.
 - `load_frozen(strict=True)` for anything in-run. The silent fallback to a live
   resolve would make the hook enforce a config the launch never froze.

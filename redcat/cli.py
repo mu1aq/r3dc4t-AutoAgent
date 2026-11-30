@@ -284,6 +284,11 @@ def cmd_status(a) -> int:
     db = td / cfg["logging"]["index"]
     if db.exists():
         try:
+            v = index.verify(td, cfg)
+            if not v["in_sync"]:
+                print(_c("warn", f"  index      {len(v['missing'])} of "
+                                 f"{v['events']} events not indexed — "
+                                 f"run: redcat reindex"))
             conn = index.connect(db)
             m = index.metrics(conn)
             print(f"  metrics    first-conclusive@{m['time_to_first_conclusive']} "
@@ -350,12 +355,17 @@ def cmd_findings(a) -> int:
             print("  Evidence-free claims cannot enter a report. That is the point.")
             return 2
         fid = a.id or f"F{uuid.uuid4().hex[:8]}"
-        conn.execute("INSERT OR REPLACE INTO findings"
-                     "(id,ts,type,target,surface,severity,confidence,title,detail,"
-                     "evidence,repro,verified_by,remediation) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                     (fid, time.strftime("%Y-%m-%dT%H:%M:%SZ"), a.type, a.target_host or "",
-                      a.surface or "", a.severity, a.confidence, a.title, a.detail or "",
-                      a.evidence, a.repro or "", a.verified_by or "", a.remediation or ""))
+        rec = {"id": fid, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+               "type": a.type, "target": a.target_host or "", "surface": a.surface or "",
+               "severity": a.severity, "confidence": a.confidence, "title": a.title,
+               "detail": a.detail or "", "evidence": a.evidence, "repro": a.repro or "",
+               "verified_by": a.verified_by or "", "remediation": a.remediation or ""}
+        # The event is the durable record; the table is a view of it. Recording the
+        # finding only in the table meant `redcat reindex` destroyed it.
+        from .events import Log
+        Log(td, cfg).append("finding", finding=rec,
+                            index_text=f"{a.title} {a.detail or ''}")
+        index.upsert_finding(conn, rec)
         conn.commit()
         print(f"finding {fid} recorded with evidence {a.evidence}")
         return 0

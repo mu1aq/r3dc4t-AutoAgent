@@ -137,9 +137,11 @@ def main() -> int:
     else:
         blob, nbytes = log.put_blob(text)
 
-    ev = log.append("tool.post", tool=tool, command=cmd or None, target=target or None,
-                    surfaces=surfaces, exit=exit_code, cls=cls, reason=reason,
-                    bytes=nbytes, blob=blob, result=inline,
+    # index_text makes the full result searchable even when it went to a blob;
+    # Log.append owns the upsert now, so sidecar writers are covered too.
+    ev = log.append("tool.post", index_text=text, tool=tool, command=cmd or None,
+                    target=target or None, surfaces=surfaces, exit=exit_code,
+                    cls=cls, reason=reason, bytes=nbytes, blob=blob, result=inline,
                     dur_ms=data.get("duration_ms"))
 
     with state.locked(rundir) as st:
@@ -183,15 +185,6 @@ def main() -> int:
             if p:
                 log.append("artifact.written", host=target, path=p, how=tool)
 
-    # index: derived, best-effort. A failure here never affects the hunt.
-    try:
-        db = rundir / cfg.get("logging", {}).get("index", "logs/index.db")
-        c = index.connect(db)
-        index.upsert_event(c, ev, text)
-        c.commit()
-        c.close()
-    except Exception:
-        pass
     return 0
 
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -29,6 +30,13 @@ def digest(rundir: Path, cfg: dict, limit: int = 40) -> str:
     rundir = Path(rundir)
     st = state.read(rundir)
     db = rundir / cfg["logging"]["index"]
+    # Bring the index current before reading it. Without this the critic cannot see
+    # events written outside the hook — including its own previous verdicts, which
+    # is what made "do not repeat yourself" in its role prompt unenforceable.
+    try:
+        index.sync(rundir, cfg)
+    except Exception:
+        pass
     out: list[str] = []
     out.append(f"# experiments={st['experiments']}/{cfg['budget']['ceiling']} "
                f"guard={cfg['guard']['mode']}/{st.get('guard_live','off')}")
@@ -56,6 +64,28 @@ def digest(rundir: Path, cfg: dict, limit: int = 40) -> str:
         for r in reversed(rows):
             out.append(f"  #{r['seq']} [{r['cls']}/{r['reason']}] {(r['command'] or '')[:130]}")
         c.close()
+    if c:
+        pass
+    # the critic's own history, so it can move to the next weakest claim instead of
+    # asking the same question again
+    try:
+        c2 = index.connect(db) if db.exists() else None
+        if c2:
+            rows = c2.execute(
+                "SELECT seq,ts,extra FROM events WHERE kind IN "
+                "('verdict.critic','debate.open','debate.close') "
+                "ORDER BY seq DESC LIMIT 6").fetchall()
+            if rows:
+                out.append("\n## what YOU already asked (do not repeat these)")
+                for r in reversed(rows):
+                    x = json.loads(r["extra"] or "{}")
+                    body = (x.get("text") or x.get("question") or
+                            x.get("outcome") or "")
+                    out.append(f"  #{r['seq']} {r['ts']} {str(body)[:220]}")
+            c2.close()
+    except Exception:
+        pass
+
     for name in ("worldmodel.md", "hypotheses.md"):
         p = rundir / name
         if p.is_file():
@@ -186,6 +216,31 @@ def drive_debate(rundir: Path, cfg: dict, log: events.Log, sysf: Path) -> str:
 
 
 # ── main loop (one tmux sidecar) ─────────────────────────────────────────────
+MAX_CONSECUTIVE_FAILURES = 3
+
+
+def _publish(rundir: Path, log: events.Log, tick: int, tag: str,
+             rc: int, text: str, signals: str = "") -> bool:
+    """Write critic.md only when the critic actually spoke. -> published?
+
+    A failed model call used to be written to critic.md with the tick bumped, so
+    the solver — which its prompt tells to read that file — received a Python
+    traceback as the critic's question, once per cycle. The event log recorded
+    rc=1 honestly while the artifact the solver consumes did not.
+    """
+    log.append("verdict.critic", tick=tick, signals=signals or None,
+               text=text[:2000], rc=rc, published=(rc == 0), index_text=text)
+    if rc != 0:
+        sys.stderr.write(
+            f"[critic] call FAILED (rc={rc}): {text.splitlines()[0][:160] if text else '?'}\n"
+            f"[critic] critic.md left untouched — the solver must not read an "
+            f"error as a review.\n")
+        return False
+    (rundir / "critic.md").write_text(
+        f"CRITIC_TICK: {tick}  ({events.utc()} · {tag})\n\n{text}\n")
+    return True
+
+
 def loop(rundir: str | Path, once: bool = False) -> int:
     rundir = Path(rundir).resolve()
     root = run_root(rundir)
@@ -194,6 +249,7 @@ def loop(rundir: str | Path, once: bool = False) -> int:
     sysf = root / "prompt/roles/critic.md"
     interval = int(cfg["critic"]["interval_s"])
     tick = 0
+    failures = 0
     while True:
         st = state.read(rundir)
         if st.get("halted"):
@@ -228,10 +284,8 @@ def loop(rundir: str | Path, once: bool = False) -> int:
                 "evidence behind it. If this is legitimately deep work, reply "
                 "'DEBATE: PASS' and one line saying what convinced you.\n\n" + dg)
             rc, text = ask(cfg, sysf, prompt)
-            log.append("verdict.critic", tick=tick, signals=names, text=text[:2000],
-                       rc=rc)
-            (rundir / "critic.md").write_text(
-                f"CRITIC_TICK: {tick}  ({events.utc()} · {names})\n\n{text}\n")
+            ok = _publish(rundir, log, tick, names, rc, text, signals=names)
+            failures = 0 if ok else failures + 1
             if rc == 0 and "DEBATE: OPEN" in text.upper():
                 q = text.split("DEBATE: OPEN", 1)[-1].strip() or text
                 if claim_debate(rundir, names, q[:4000]):
@@ -245,9 +299,19 @@ def loop(rundir: str | Path, once: bool = False) -> int:
                       "If nothing is weak, answer 'ON-TRACK' plus the one assumption you would "
                       "most want tested next.\n\n" + dg)
             rc, text = ask(cfg, sysf, prompt)
-            log.append("verdict.critic", tick=tick, signals="", text=text[:2000], rc=rc)
-            (rundir / "critic.md").write_text(
-                f"CRITIC_TICK: {tick}  ({events.utc()} · routine)\n\n{text}\n")
+            ok = _publish(rundir, log, tick, "routine", rc, text)
+            failures = 0 if ok else failures + 1
+        if failures >= MAX_CONSECUTIVE_FAILURES:
+            # A critic that cannot reach a model is not a critic. Stop rather than
+            # spin: the hunt continues without review, and the operator sees why in
+            # the sidecar and the event log.
+            sys.stderr.write(
+                f"[critic] {failures} consecutive failed calls — stopping. "
+                f"The hunt continues WITHOUT review.\n")
+            log.append("note", actor="critic",
+                       text=f"critic stopped after {failures} consecutive failed "
+                            f"model calls; the run is unreviewed from here")
+            return 1
         if once:
-            return 0
+            return 0 if failures == 0 else 1
         time.sleep(interval)

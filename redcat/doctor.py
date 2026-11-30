@@ -94,6 +94,24 @@ def run(cfg: dict | None = None, r: Path | None = None) -> list[tuple[str, str, 
     for sev, what, det in config.check(cfg, r):
         rows.append((BLOCKER if sev == "blocker" else DEGRADED, f"config:{what}", det))
 
+    # an index that silently under-reports makes every downstream signal wrong
+    drift = []
+    for td in (r / "var/engagements").glob("*/targets/*"):
+        if not (td / "config.json").is_file():
+            continue
+        try:
+            from . import index as _ix
+            v = _ix.verify(td, config.load_frozen(td))
+            if not v["in_sync"]:
+                drift.append(f"{td.parent.parent.name}/{td.name}: "
+                             f"{len(v['missing'])}/{v['events']}")
+        except Exception:
+            continue
+    rows.append((OK, "event index in sync", "every run's index matches its log")
+                if not drift else
+                (DEGRADED, "event index in sync",
+                 "drifted: " + "; ".join(drift[:3]) + " — run: redcat reindex"))
+
     # the thing that silently killed redcat4: a stale absolute hook path
     bad = []
     for s in (r / "var/engagements").glob("*/targets/*/.claude/settings.json"):

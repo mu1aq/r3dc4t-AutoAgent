@@ -47,6 +47,21 @@ def connect(db: Path | str) -> sqlite3.Connection:
     return c
 
 
+FINDING_COLS = ("id", "ts", "type", "target", "surface", "severity", "confidence",
+                "title", "detail", "evidence", "repro", "verified_by", "remediation")
+
+
+def upsert_finding(c: sqlite3.Connection, f: dict) -> None:
+    """Write a finding row. Called both when it is recorded and when the index is
+    rebuilt from `finding` events — which is what makes index.db genuinely derived.
+    Before this, reindex deleted the database and lost every finding, because
+    findings were written straight to the table and were not events."""
+    c.execute(
+        "INSERT OR REPLACE INTO findings(" + ",".join(FINDING_COLS) + ") VALUES("
+        + ",".join("?" * len(FINDING_COLS)) + ")",
+        tuple(str(f.get(k) or "") for k in FINDING_COLS))
+
+
 def upsert_event(c: sqlite3.Connection, ev: dict, result_text: str = "") -> None:
     known = {"v", "seq", "ts", "kind", "tool", "actor", "command", "target", "exit",
              "cls", "reason", "bytes", "blob", "hyp", "dur_ms", "surfaces"}
@@ -63,9 +78,78 @@ def upsert_event(c: sqlite3.Connection, ev: dict, result_text: str = "") -> None
     for s in ev.get("surfaces", []) or []:
         c.execute("INSERT OR IGNORE INTO event_surfaces(seq,surface) VALUES(?,?)",
                   (ev.get("seq"), s))
-    if ev.get("command") or result_text:
+    # Full-text: a tool call is indexed by its command and output, but an operator
+    # note, a critic verdict or a debate turn carries its content in a text field.
+    # Indexing only command/result made those invisible to `redcat recall`, which
+    # defeats the point of recording them.
+    body = result_text or ""
+    if not body:
+        for k in ("text", "question", "detail", "reason", "note", "response"):
+            if isinstance(ev.get(k), str) and ev[k]:
+                body = ev[k]
+                break
+    if ev.get("command") or body:
         c.execute("INSERT INTO ev_fts(rowid,command,result) VALUES(?,?,?)",
-                  (ev.get("seq"), ev.get("command") or "", result_text[:40000]))
+                  (ev.get("seq"), ev.get("command") or "", body[:40000]))
+
+
+def verify(rundir: Path | str, cfg: dict | None = None) -> dict:
+    """Is the index a faithful view of events.jsonl?
+
+    Nothing used to ask. The hook upserted incrementally and swallowed failures,
+    sidecar writers did not upsert at all, and `meta.events` was written by reindex
+    and never read back — so the index could silently under-report while every
+    consumer (gaps, status, the critic's digest, the stuck prefilter) read it.
+    """
+    from .events import Log
+    cfg = cfg or {}
+    rd = Path(rundir)
+    db = rd / cfg.get("logging", {}).get("index", "logs/index.db")
+    seqs = {e.get("seq") for e in Log(rd, cfg).read() if e.get("seq")}
+    if not db.exists():
+        return {"events": len(seqs), "indexed": 0, "missing": sorted(seqs),
+                "in_sync": not seqs}
+    c = connect(db)
+    have = {r["seq"] for r in c.execute("SELECT seq FROM events")}
+    c.close()
+    missing = sorted(seqs - have)
+    return {"events": len(seqs), "indexed": len(have), "missing": missing,
+            "in_sync": not missing}
+
+
+def sync(rundir: Path | str, cfg: dict | None = None) -> int:
+    """Insert only what the index is missing. -> rows added.
+
+    Cheap enough to call before any read that must be current — the critic does so
+    before building its digest, which is what lets it see its own past verdicts.
+    """
+    from .events import Log
+    cfg = cfg or {}
+    rd = Path(rundir)
+    v = verify(rd, cfg)
+    if v["in_sync"]:
+        return 0
+    want = set(v["missing"])
+    log = Log(rd, cfg)
+    c = connect(rd / cfg.get("logging", {}).get("index", "logs/index.db"))
+    n = 0
+    for ev in log.read():
+        if ev.get("seq") not in want:
+            continue
+        text = ""
+        if ev.get("blob"):
+            text = log.get_blob(ev["blob"]).decode("utf-8", "replace")
+        elif ev.get("result"):
+            text = str(ev["result"])
+        upsert_event(c, ev, text)
+        if ev.get("kind") == "finding" and isinstance(ev.get("finding"), dict):
+            upsert_finding(c, ev["finding"])
+        n += 1
+    c.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('last_sync_events',?)",
+              (str(v["events"]),))
+    c.commit()
+    c.close()
+    return n
 
 
 def reindex(rundir: Path | str, cfg: dict | None = None) -> int:
@@ -86,6 +170,8 @@ def reindex(rundir: Path | str, cfg: dict | None = None) -> int:
         elif ev.get("result"):
             text = ev["result"]
         upsert_event(c, ev, text)
+        if ev.get("kind") == "finding" and isinstance(ev.get("finding"), dict):
+            upsert_finding(c, ev["finding"])
         n += 1
     c.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('events',?)", (str(n),))
     c.commit()

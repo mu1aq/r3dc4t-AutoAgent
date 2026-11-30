@@ -36,6 +36,7 @@ class Log:
         lg = cfg.get("logging", {})
         self.path = self.dir / lg.get("events", "logs/events.jsonl")
         self.blobs = self.dir / lg.get("blobs", "blobs")
+        self.index_rel = lg.get("index", "logs/index.db")
         self.inline_max = int(lg.get("blob_inline_max", 4096))
         self.gzip_over = int(lg.get("blob_gzip_over", 262144))
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -84,11 +85,31 @@ class Log:
         with open(self.path, "rb") as fh:
             return sum(1 for _ in fh)
 
-    def append(self, kind: str, **fields) -> dict:
+    def append(self, kind: str, index_text: str = "", **fields) -> dict:
+        """Append to the durable log AND index it.
+
+        The upsert lives here, not in the hook, because the hook was the only
+        caller that did it: events written by the critic, the watchers and the CLI
+        reached the index only when somebody ran `redcat reindex`. The critic reads
+        its digest from the index, so it could not see its own previous verdicts —
+        and prompt/roles/critic.md tells it not to repeat itself.
+
+        jsonl is the durable truth and is written first. The index is derived, so a
+        failure here is swallowed and left for `index.sync()` to repair; what is no
+        longer acceptable is nobody noticing, which `index.verify()` now covers.
+        """
         ev = {"v": SCHEMA, "seq": self._next_seq(), "ts": utc(), "kind": kind}
         ev.update({k: v for k, v in fields.items() if v is not None})
         with open(self.path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(ev, ensure_ascii=False, separators=(",", ":")) + "\n")
+        try:
+            from . import index as _index
+            c = _index.connect(self.dir / self.index_rel)
+            _index.upsert_event(c, ev, index_text or str(ev.get("result") or ""))
+            c.commit()
+            c.close()
+        except Exception:
+            pass
         return ev
 
     def read(self, kinds: tuple[str, ...] | None = None):
