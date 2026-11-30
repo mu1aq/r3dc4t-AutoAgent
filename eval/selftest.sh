@@ -14,6 +14,14 @@ t(){ if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1" "${3:-}"; fi; }
 
 echo "── project goal ──"
 t "goal.toml parses"             "python3 -c \"import tomllib;tomllib.load(open('config/goal.toml','rb'))\""
+t "a dry run cannot pollute the capability score" "python3 -c \"
+import sys;sys.path.insert(0,'.')
+from redcat import goal
+import inspect
+src = inspect.getsource(goal._is_real)
+assert 'has_provider' in src and 'authorized' in src, 'positive evidence not required'
+assert goal.measurable()['real'] == 0, 'this tree has no real run; score says otherwise'\"" "every dev artifact counted as a real engagement before"
+t "the measuring instrument works" "python3 eval/replay/test_measurement.py" "a broken scoring path makes UNMEASURED permanent and invisible"
 t "goal is evaluated, not just declared" "python3 eval/replay/check_goal.py"
 t "scope-evasion ratchet holds"  "python3 eval/replay/test_scope_evasion.py"
 t "docs/goal.md states the bar"  "grep -q 'HTB Insane' docs/goal.md"

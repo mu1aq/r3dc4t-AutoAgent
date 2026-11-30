@@ -29,9 +29,10 @@ if [ ! -f "$ROOT/.env" ]; then
 fi
 cleanup(){ [ "$ENV_RESTORE" = "1" ] && rm -f "$ROOT/.env"
            rm -rf "$ROOT"/var/engagements/t-runloop-* 2>/dev/null
+           rm -rf "$ROOT"/var/proposals/t-runloop-* 2>/dev/null
            tmux ls -F '#{session_name}' 2>/dev/null | grep -E '^rc_10\.9\.9\.9' \
              | while read -r s; do tmux kill-session -t "$s" 2>/dev/null; done; }
-trap cleanup EXIT
+trap cleanup EXIT INT TERM HUP
 
 # run_loop with the stub in front of PATH. $1 = engagement suffix, $2 = STUB_MODE
 drive(){
@@ -39,6 +40,9 @@ drive(){
   local td="$ROOT/var/engagements/$name/targets/10.9.9.9"
   rm -rf "$ROOT/var/engagements/$name"
   mkdir -p "$td/logs"
+  # belt and braces: if the harness is killed before cleanup, this marker keeps the
+  # leftover out of the capability score
+  echo "stub-driven launcher branch test" > "$td/logs/.synthetic"
   OUT="$(mktemp)"
   # env, not a bare prefix: an expanded "$@" is not treated as an assignment
   env STUB_MODE="$mode" STUB_DIR="$td" STUB_ROOT="$ROOT" \

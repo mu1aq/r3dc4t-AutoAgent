@@ -129,6 +129,27 @@ portability is worth little.
   advised.
 - **A multi-user service.** One operator, one engagement at a time.
 
+## What "UNMEASURED" is, and what it is not
+
+Tiers 1 and 2 cannot be closed by writing code: they need runs against real
+targets. That is an honest limit, not a gap, and `redcat eval` says so per
+criterion along with the command that would measure it.
+
+What *can* be verified offline is that the instrument works — that a run would
+actually be counted, because a broken scoring path would make UNMEASURED permanent
+and invisible. `eval/replay/test_measurement.py` builds runs and asserts the score
+moves: a fixture is excluded, a run with a provider record counts, n≥3 is enforced,
+three unsolved runs read NOT MET rather than UNMEASURED, the metric targets stay
+labelled provisional, and `bar_met` can never be true while any tier-0 or tier-1
+criterion is open.
+
+A run counts only on **positive evidence** that it was real: a provider resolved
+the target, or the engagement carries a valid authorization record. The first
+version of this rule excluded runs carrying a `logs/.synthetic` marker, which meant
+every dry run and stub-driven test counted as a real engagement until somebody
+remembered to touch a file — and five of them did, inflating the score. A number
+that a dry run can pollute is not a measurement.
+
 ## Reading the current verdict
 
 ```bash
@@ -136,9 +157,14 @@ redcat eval          # all four tiers
 redcat eval --fast   # skip the offline suites
 ```
 
-As of the last audit: tier 0 **NOT MET** (doctor blockers on a fresh checkout, and
-the scope gate), tier 1 and tier 2 **UNMEASURED** (no real run exists), tier 3
-partly met with the handoff itself unattempted.
+As of the last run: tier 0 **MET** on an installed checkout — zero doctor blockers,
+every offline suite green including the launcher branch harness, the hook-alive
+abort in place, and zero of sixteen out-of-scope vectors unblocked. Tiers 1 and 2
+**UNMEASURED**: no run has executed against a real target. Tier 3 is partly met
+with the handoff itself unattempted.
+
+A fresh clone reports tier 0 NOT MET until `redcat init` supplies auth, which is
+correct — the system is not trustworthy to run without it.
 
 [known_gaps.md](known_gaps.md) lists what is missing; its priority order is derived
 from this file — tier 0 before tier 1, and anything blocking daily use before

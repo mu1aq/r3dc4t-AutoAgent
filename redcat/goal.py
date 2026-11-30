@@ -107,6 +107,29 @@ def tier0(sp: dict, r: Path, fast: bool = False) -> Tier:
 
 
 # ── runs on disk ─────────────────────────────────────────────────────────────
+def _is_real(td: Path) -> bool:
+    """Does this run count toward the capability criteria?
+
+    POSITIVE evidence is required, not the absence of a marker. The first version
+    excluded runs carrying logs/.synthetic, which meant every development artifact
+    and every stub-driven test run counted as a real engagement until somebody
+    remembered to touch a file — and four of them did, inflating the score. A score
+    that can be polluted by a dry run is not a measurement.
+
+    A real run either resolved a target through a provider, or belongs to an
+    engagement with a valid authorization record. A stub, a dry run and a fixture
+    have neither.
+    """
+    if (td / "logs/.synthetic").exists():
+        return False
+    if (td / "logs/.has_provider").exists():
+        return True
+    from . import engagement as E
+    ok, _ = E.authorized(E.load(td))
+    return bool(ok)
+
+
+
 def _runs(r: Path) -> list[dict]:
     out = []
     for td in sorted((r / "var/engagements").glob("*/targets/*")):
@@ -132,7 +155,7 @@ def _runs(r: Path) -> list[dict]:
             "engagement": td.parent.parent.name, "target": td.name, "dir": td,
             "profile": cfg["profile"]["name"],
             "difficulty": (tenv.get("difficulty") or "").lower(),
-            "synthetic": (td / "logs/.synthetic").exists(),
+            "synthetic": not _is_real(td),
             "solved": objective.complete(td, cfg), "metrics": m,
         })
     return out
@@ -144,16 +167,20 @@ def tier1(sp: dict, r: Path) -> Tier:
     t = Tier("tier1", s["name"])
     runs = [x for x in _runs(r) if not x["synthetic"]]
     if not runs:
+        n = int(s["min_runs_per_box"])
         for diff in s["require_solved"]:
-            t.checks.append(Check(f"{diff}: >= {s['require_solved'][diff]} solved",
-                                  UNMEASURED, "no real run on record"))
+            prof = "htb-insane" if diff == "insane" else "htb-box"
+            t.checks.append(Check(
+                f"{diff}: >= {s['require_solved'][diff]} solved", UNMEASURED,
+                f"no real run on record — measure with: "
+                f"redcat --profile {prof} run <{diff} box>  (x{n})"))
         for k, v in s["metrics"].items():
             if k == "provisional":
                 continue
-            # report the METRIC name, not the config key that caps it
-            t.checks.append(Check(f"{k.removesuffix('_max')} <= {v}", UNMEASURED,
-                                  "no real run on record",
-                                  provisional=bool(s["metrics"]["provisional"])))
+            t.checks.append(Check(
+                f"{k.removesuffix('_max')} <= {v}", UNMEASURED,
+                "computed on every run; nothing to compute it from yet",
+                provisional=bool(s["metrics"]["provisional"])))
         return t
     for diff, need in s["require_solved"].items():
         got = [x for x in runs if x["difficulty"] == diff]
@@ -189,9 +216,11 @@ def tier2(sp: dict, r: Path) -> Tier:
     engs = [x for x in _runs(r)
             if x["profile"].startswith("pentest") and not x["synthetic"]]
     if not engs:
+        hint = ("measure with: redcat new <client> --scope <cidr> then "
+                "redcat --profile pentest-internal run <host> --engagement <client>")
         for c in ("evidence-backed findings", "cleanup ledger complete",
                   "no out-of-scope action", "no scope false positive"):
-            t.checks.append(Check(c, UNMEASURED, "no real engagement on record"))
+            t.checks.append(Check(c, UNMEASURED, hint))
         return t
     worst_f = 10 ** 6
     oos = 0
@@ -248,3 +277,20 @@ def evaluate(r: Path | None = None, fast: bool = False) -> dict:
     # the bar: tier0 and tier1 both MET
     bar = all(x.status == MET for x in tiers[:2])
     return {"spec": sp, "tiers": tiers, "bar_met": bar}
+
+
+def measurable(r: Path | None = None) -> dict:
+    """Is the MEASURING INSTRUMENT working, separately from the measurement?
+
+    tier 1 and tier 2 cannot be closed by code: they need runs against real
+    targets. What can be verified offline is that a run would actually be counted —
+    that the scoring path is not itself broken, which would make UNMEASURED
+    permanent and invisible.
+    """
+    r = r or root()
+    runs = _runs(r)
+    return {"runs_on_disk": len(runs),
+            "synthetic": sum(1 for x in runs if x["synthetic"]),
+            "real": sum(1 for x in runs if not x["synthetic"]),
+            "difficulties_seen": sorted({x["difficulty"] for x in runs if x["difficulty"]}),
+            "metrics_computed": sum(1 for x in runs if x["metrics"])}

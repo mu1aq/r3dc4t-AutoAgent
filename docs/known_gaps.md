@@ -221,12 +221,25 @@ dependency was fragile, so the exit code is now captured directly — dropping
 `pipefail` or the pipe would otherwise have silently inverted the decision and
 relaunched every blocker to `MAX_RESTARTS`.
 
+### The capability score could be polluted by a dry run
+Found while verifying the measuring instrument. A run was excluded from the tier-1
+score only if it carried a `logs/.synthetic` marker, so every dev artifact and
+stub-driven test counted as a real engagement until somebody remembered to touch a
+file — and five had not, inflating `real` from 0 to 5. The rule now requires
+**positive evidence**: a provider resolved the target, or the engagement carries a
+valid authorization record. `eval/replay/test_measurement.py` asserts a fixture is
+excluded, a provider record makes a run count, and an explicit marker still
+overrides.
+
 ## Untested
 
-Nothing in `redcat/`, `core/` or `providers/` is now without a suite. What remains
-unverified is not coverage but reality: no run has executed against a live target,
-so the VPN pre-flight's reachability probe, a provider spawn, and the behaviour of
-the whole loop over hours are still unexercised.
+Nothing in `redcat/`, `core/` or `providers/` is now without a suite, and every
+branch of `core/run_loop.sh` and `core/critic.sh` executes under the harness. What
+remains unverified is not coverage but reality: no run has executed against a live
+target, so the VPN pre-flight's reachability probe, a provider spawn, and the
+behaviour of the whole loop over hours are still unexercised. That is what tiers 1
+and 2 measure, and it is the only thing left between the project and a measured
+bar.
 
 ## Suggested order
 
