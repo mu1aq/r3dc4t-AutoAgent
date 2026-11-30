@@ -74,118 +74,70 @@ def _authorized(eng: dict) -> bool:
                 and a.get("window", {}).get("end"))
 
 
-def main() -> int:
-    phase = (sys.argv[1] if len(sys.argv) > 1 else "post").lower()
-    data = _read_stdin()
-    rundir = Path(data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
-    (rundir / "logs").mkdir(parents=True, exist_ok=True)
-    (rundir / "logs/.hook_alive").write_text(str(int(time.time())))
-
-    cfg = config.load_frozen(rundir)
-    if cfg.get("_resolved", {}).get("fallback"):
-        # Loud on purpose: the hook is the ONLY control, so enforcing an unfrozen
-        # config means enforcing something the operator never launched.
-        sys.stderr.write(
-            "[hook] WARNING: no frozen config.json found — falling back to live "
-            "defaults. Scope and budgets may not match this run. Fix: relaunch via "
-            "`redcat run`, or `redcat doctor --fix`.\n")
-    log = events.Log(rundir, cfg)
-    tool = data.get("tool_name") or "?"
-    tin = data.get("tool_input") or {}
-    cmd = tin.get("command") or ""
-    eng = _engagement(rundir)
-    scope = Scope.from_engagement(eng)
-    surfaces = classify.surfaces(cmd, cfg["_resolved"]["root"], tool)
-    target = classify.target_key(cmd, cfg["_resolved"]["root"])
-
-    focus = _focus(rundir)
-
-    if phase == "pre":
-        with state.locked(rundir) as st:
-            st["current_hypothesis"] = focus
-            ctx = Ctx(cfg=cfg, state=st, scope=scope, rundir=str(rundir),
-                      root=cfg["_resolved"]["root"], authorized=_authorized(eng) or
-                      not cfg.get("safety", {}).get("require_authorization", True),
-                      objective_allows_destructive=not cfg.get("safety", {})
-                      .get("block_target_destructive", True))
-            verdict, msg = decide(tool, cmd, tin, ctx)
-            st["experiments"] = int(st.get("experiments", 0)) + 1
-            if focus:
-                ph = st.setdefault("per_hypothesis", {}).setdefault(
-                    focus, {"spent": 0, "first_experiment": st["experiments"]})
-                ph["spent"] = int(ph.get("spent", 0)) + 1
-                ph["last_experiment"] = st["experiments"]
-            # memory discipline: how long since the journal was written
-            jp = rundir / "journal.md"
+def _pre(data: dict, rundir: Path, cfg: dict, log: events.Log, tool: str,
+         tin: dict, cmd: str, eng: dict, scope: Scope, surfaces: list,
+         target: str, focus: str) -> int:
+    """Decide, then record. The decision happens under the state lock so two
+    concurrent calls cannot both pass a budget or a freeze."""
+    with state.locked(rundir) as st:
+        st["current_hypothesis"] = focus
+        ctx = Ctx(cfg=cfg, state=st, scope=scope, rundir=str(rundir),
+                  root=cfg["_resolved"]["root"], authorized=_authorized(eng) or
+                  not cfg.get("safety", {}).get("require_authorization", True),
+                  objective_allows_destructive=not cfg.get("safety", {})
+                  .get("block_target_destructive", True))
+        verdict, msg = decide(tool, cmd, tin, ctx)
+        st["experiments"] = int(st.get("experiments", 0)) + 1
+        if focus:
+            ph = st.setdefault("per_hypothesis", {}).setdefault(
+                focus, {"spent": 0, "first_experiment": st["experiments"]})
+            ph["spent"] = int(ph.get("spent", 0)) + 1
+            ph["last_experiment"] = st["experiments"]
+        # memory discipline: how long since the journal was written
+        jp = rundir / "journal.md"
+        try:
+            import hashlib as _h
+            jh = _h.sha256(jp.read_bytes()).hexdigest()[:16] if jp.is_file() else ""
+        except Exception:
             jh = ""
-            try:
-                import hashlib as _h
-                jh = _h.sha256(jp.read_bytes()).hexdigest()[:16] if jp.is_file() else ""
-            except Exception:
-                jh = ""
-            if jh and jh != st.get("journal_fp"):
-                st["journal_fp"] = jh
-                st["journal_stall"] = 0
+        if jh and jh != st.get("journal_fp"):
+            st["journal_fp"] = jh
+            st["journal_stall"] = 0
+        else:
+            st["journal_stall"] = int(st.get("journal_stall", 0)) + 1
+        fp = _fp(tool, cmd)
+        r = st.setdefault("repeat", {}).setdefault(fp, {"count": 0, "same_result": 0})
+        r["count"] += 1
+        if target:
+            b = st.setdefault("burst", {})
+            now = time.time()
+            win = int(cfg.get("guard", {}).get("burst_window_s", 60))
+            if b.get("target") != target or now - b.get("window_start", 0) > win:
+                st["burst"] = {"target": target, "window_start": now, "count": 1}
             else:
-                st["journal_stall"] = int(st.get("journal_stall", 0)) + 1
-            fp = _fp(tool, cmd)
-            r = st.setdefault("repeat", {}).setdefault(fp, {"count": 0, "same_result": 0})
-            r["count"] += 1
-            if target:
-                b = st.setdefault("burst", {})
-                now = time.time()
-                win = int(cfg.get("guard", {}).get("burst_window_s", 60))
-                if b.get("target") != target or now - b.get("window_start", 0) > win:
-                    st["burst"] = {"target": target, "window_start": now, "count": 1}
-                else:
-                    b["count"] = b.get("count", 0) + 1
-            exp = st["experiments"]
-        log.append("tool.pre", tool=tool, command=cmd or None, target=target or None,
-                   surfaces=surfaces, exp=exp, hyp=focus or None,
-                   verdict=None if verdict == ALLOW else verdict)
-        if verdict == BLOCK:
-            log.append("guard.block", tool=tool, command=cmd or None,
-                       target=target or None, surfaces=surfaces, hyp=focus or None,
-                       reason=msg.splitlines()[1] if "\n" in msg else msg)
-            sys.stderr.write(msg + "\n")
-            return 2
-        if verdict == WARN and msg:
-            log.append("guard.warn", tool=tool, reason=msg[:300])
-            sys.stderr.write(msg + "\n")
-        return 0
+                b["count"] = b.get("count", 0) + 1
+        exp = st["experiments"]
 
-    # ── post ────────────────────────────────────────────────────────────────
-    resp = data.get("tool_response")
-    if isinstance(resp, str):
-        text = resp
-    elif isinstance(resp, dict):
-        text = (resp.get("stdout") or "") + (resp.get("stderr") or "")
-        if not text:
-            text = json.dumps(resp, ensure_ascii=False)[:200000]
-    else:
-        text = "" if resp is None else str(resp)
-    exit_code = None
-    if isinstance(resp, dict):
-        exit_code = resp.get("exit_code", resp.get("returncode"))
+    log.append("tool.pre", tool=tool, command=cmd or None, target=target or None,
+               surfaces=surfaces, exp=exp, hyp=focus or None,
+               verdict=None if verdict == ALLOW else verdict)
+    if verdict == BLOCK:
+        log.append("guard.block", tool=tool, command=cmd or None,
+                   target=target or None, surfaces=surfaces, hyp=focus or None,
+                   reason=msg.splitlines()[1] if "\n" in msg else msg)
+        sys.stderr.write(msg + "\n")
+        return 2
+    if verdict == WARN and msg:
+        log.append("guard.warn", tool=tool, reason=msg[:300])
+        sys.stderr.write(msg + "\n")
+    return 0
 
-    root = cfg["_resolved"]["root"]
-    cls, reason = classify.outcome(text, exit_code, root, tool)
-    blob = None
-    inline = None
-    if len(text) <= int(cfg.get("logging", {}).get("blob_inline_max", 4096)):
-        inline = text
-        nbytes = len(text.encode("utf-8", "replace"))
-    else:
-        blob, nbytes = log.put_blob(text)
 
-    # index_text makes the full result searchable even when it went to a blob;
-    # Log.append owns the upsert now, so sidecar writers are covered too.
-    ev = log.append("tool.post", index_text=text, tool=tool, command=cmd or None,
-                    target=target or None, surfaces=surfaces, hyp=focus or None,
-                    exit=exit_code,
-                    cls=cls, reason=reason, bytes=nbytes, blob=blob, result=inline,
-                    dur_ms=data.get("duration_ms"))
-
+def _account_post(rundir: Path, cfg: dict, tin: dict, tool: str, cmd: str,
+                  text: str, cls: str, blob: str | None, surfaces: list,
+                  focus: str) -> None:
+    """Accounting, separate from recording: counters the guard reads, the
+    identical-result fingerprint, the progress stamp, and the debate turn flip."""
     with state.locked(rundir) as st:
         c = st.setdefault("conclusive", {"success": 0, "failure": 0, "inconclusive": 0})
         key = {"conclusive_success": "success", "conclusive_failure": "failure",
@@ -222,6 +174,44 @@ def main() -> int:
             if fpath.endswith(".debate_reply"):
                 st["debate"]["turn"] = "critic"
 
+
+def _post(data: dict, rundir: Path, cfg: dict, log: events.Log, tool: str,
+          tin: dict, cmd: str, surfaces: list, target: str, focus: str) -> int:
+    """Record the outcome: classify, store, account, and derive. Never blocks —
+    PostToolUse runs after the call, so a failure here must not alter the hunt."""
+    resp = data.get("tool_response")
+    if isinstance(resp, str):
+        text = resp
+    elif isinstance(resp, dict):
+        text = (resp.get("stdout") or "") + (resp.get("stderr") or "")
+        if not text:
+            text = json.dumps(resp, ensure_ascii=False)[:200000]
+    else:
+        text = "" if resp is None else str(resp)
+    exit_code = None
+    if isinstance(resp, dict):
+        exit_code = resp.get("exit_code", resp.get("returncode"))
+
+    root = cfg["_resolved"]["root"]
+    cls, reason = classify.outcome(text, exit_code, root, tool)
+    blob = None
+    inline = None
+    if len(text) <= int(cfg.get("logging", {}).get("blob_inline_max", 4096)):
+        inline = text
+        nbytes = len(text.encode("utf-8", "replace"))
+    else:
+        blob, nbytes = log.put_blob(text)
+
+    # index_text makes the full result searchable even when it went to a blob;
+    # Log.append owns the upsert now, so sidecar writers are covered too.
+    ev = log.append("tool.post", index_text=text, tool=tool, command=cmd or None,
+                    target=target or None, surfaces=surfaces, hyp=focus or None,
+                    exit=exit_code,
+                    cls=cls, reason=reason, bytes=nbytes, blob=blob, result=inline,
+                    dur_ms=data.get("duration_ms"))
+
+    _account_post(rundir, cfg, tin, tool, cmd, text, cls, blob, surfaces, focus)
+
     # flags (provider-agnostic: the objective decides what a flag means)
     for m in FLAG_RE.findall(text[:4000]):
         log.append("flag", value=m, target=target or None, source=tool)
@@ -235,6 +225,37 @@ def main() -> int:
                 log.append("artifact.written", host=target, path=p, how=tool)
 
     return 0
+
+
+def main() -> int:
+    phase = (sys.argv[1] if len(sys.argv) > 1 else "post").lower()
+    data = _read_stdin()
+    rundir = Path(data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    (rundir / "logs").mkdir(parents=True, exist_ok=True)
+    (rundir / "logs/.hook_alive").write_text(str(int(time.time())))
+
+    cfg = config.load_frozen(rundir)
+    if cfg.get("_resolved", {}).get("fallback"):
+        # Loud on purpose: the hook is the ONLY control, so enforcing an unfrozen
+        # config means enforcing something the operator never launched.
+        sys.stderr.write(
+            "[hook] WARNING: no frozen config.json found — falling back to live "
+            "defaults. Scope and budgets may not match this run. Fix: relaunch via "
+            "`redcat run`, or `redcat doctor --fix`.\n")
+    log = events.Log(rundir, cfg)
+    tool = data.get("tool_name") or "?"
+    tin = data.get("tool_input") or {}
+    cmd = tin.get("command") or ""
+    eng = _engagement(rundir)
+    scope = Scope.from_engagement(eng)
+    surfaces = classify.surfaces(cmd, cfg["_resolved"]["root"], tool)
+    target = classify.target_key(cmd, cfg["_resolved"]["root"])
+    focus = _focus(rundir)
+
+    if phase == "pre":
+        return _pre(data, rundir, cfg, log, tool, tin, cmd, eng, scope,
+                    surfaces, target, focus)
+    return _post(data, rundir, cfg, log, tool, tin, cmd, surfaces, target, focus)
 
 
 if __name__ == "__main__":

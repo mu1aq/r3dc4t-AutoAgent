@@ -287,6 +287,7 @@ from redcat import events
 l=events.Log(Path(tempfile.mkdtemp()),{'logging':{}})
 for i in range(5): l.append('note',i=i)
 assert [e['seq'] for e in l.read()]==[1,2,3,4,5]\""
+t "module shape holds" "python3 eval/replay/check_module_shape.py" "redcat4 lib/run.sh was 763 tangled lines"
 t "every knob is read by code" "python3 eval/replay/check_knobs_read.py" "docs/knobs.md presents a declared knob as settable"
 t "guard-tier suite passes" "python3 eval/replay/test_guard_tiers.py" "burst warn, rate limit, untestable park, journal stall, HALT file"
 t "cleanup/doctor suite passes" "python3 eval/replay/test_cleanup_doctor.py" "cleanup is what you owe a client; doctor is the handoff gate"

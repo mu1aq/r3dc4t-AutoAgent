@@ -26,76 +26,80 @@ def _probe(cmd: str, timeout: int = 12) -> tuple[bool, str]:
         return False, type(e).__name__
 
 
-def run(cfg: dict | None = None, r: Path | None = None) -> list[tuple[str, str, str]]:
-    r = r or root()
-    cfg = cfg or config.resolve()
-    tc = config.load_toml(r / "config/toolchain.toml")
-    rows: list[tuple[str, str, str]] = []
-
+def _check_required(tc: dict) -> list[tuple[str, str, str]]:
+    out = []
     for name, spec in tc.get("required", {}).items():
         ok, ver = _probe(spec["probe"])
-        if ok:
-            pin = spec.get("version_pin")
-            if pin and pin not in ver:
-                rows.append((DEGRADED, name,
-                             f"{ver} — config pins {pin}; a prompt fork may not match"))
-            else:
-                rows.append((OK, name, ver))
-        else:
-            rows.append((BLOCKER, name, spec.get("hint", "missing")))
+        if not ok:
+            out.append((BLOCKER, name, spec.get("hint", "missing")))
+            continue
+        pin = spec.get("version_pin")
+        out.append((DEGRADED, name, f"{ver} — config pins {pin}; a prompt fork may "
+                                    f"not match")
+                   if pin and pin not in ver else (OK, name, ver))
+    return out
 
+
+def _check_optional(tc: dict) -> list[tuple[str, str, str]]:
+    out = []
     for name, spec in tc.get("optional", {}).items():
         ok, ver = _probe(spec["probe"])
-        rows.append((OK, name, ver) if ok
-                    else (DEGRADED, name, f"absent — loses: {spec.get('loses','')}"))
+        out.append((OK, name, ver) if ok
+                   else (DEGRADED, name, f"absent — loses: {spec.get('loses','')}"))
+    return out
 
+
+def _check_data(tc: dict, r: Path) -> list[tuple[str, str, str]]:
+    out = []
     for name, spec in tc.get("data", {}).items():
-        p = r / spec["path"]
-        probe = p / spec.get("probe_file", "")
-        if probe.is_file():
-            rows.append((OK, f"data:{name}", str(p)))
-        else:
-            rows.append((DEGRADED, f"data:{name}",
+        probe = r / spec["path"] / spec.get("probe_file", "")
+        out.append((OK, f"data:{name}", str(r / spec["path"])) if probe.is_file()
+                   else (DEGRADED, f"data:{name}",
                          f"not fetched — run: redcat fetch {name}"))
+    return out
 
-    # secrets (presence only; never printed)
+
+def _check_secrets(r: Path) -> list[tuple[str, str, str]]:
+    """Presence only. A secret is never printed, not even partially."""
+    out = []
     env = config.load_dotenv(r)
     if env.get("CLAUDE_CODE_OAUTH_TOKEN") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
-        rows.append((OK, "CLAUDE_CODE_OAUTH_TOKEN", "present"))
+        out.append((OK, "CLAUDE_CODE_OAUTH_TOKEN", "present"))
     else:
-        rows.append((BLOCKER, "CLAUDE_CODE_OAUTH_TOKEN",
-                     "run `claude setup-token`, then put it in .env"))
+        out.append((BLOCKER, "CLAUDE_CODE_OAUTH_TOKEN",
+                    "run `claude setup-token`, then put it in .env"))
     if (r / ".env").is_file():
         mode = oct((r / ".env").stat().st_mode & 0o777)
-        rows.append((OK if mode == "0o600" else DEGRADED, ".env perms",
-                     f"{mode}" + ("" if mode == "0o600" else " — run: chmod 600 .env")))
+        out.append((OK if mode == "0o600" else DEGRADED, ".env perms",
+                    f"{mode}" + ("" if mode == "0o600" else " — run: chmod 600 .env")))
     else:
-        rows.append((DEGRADED, ".env", "absent — run: redcat init"))
+        out.append((DEGRADED, ".env", "absent — run: redcat init"))
+    return out
 
-    # HTB token automation (optional but user-requested: keep it hands-off)
-    if cfg.get("htb", {}).get("enabled"):
-        try:
-            from providers import htb
-            tok = htb.token(cfg)
-            if not tok:
-                src = cfg["htb"]["har_src"]
-                rows.append((DEGRADED, "htb token",
-                             f"none yet — drop a logged-in HAR in {src}/ (auto-extracted)"))
-            elif htb.token_live(cfg, tok):
-                c = htb.jwt_claims(tok)
-                rows.append((OK, "htb token", f"live (aud={c.get('aud','?')})"))
-            else:
-                rows.append((DEGRADED, "htb token",
-                             "expired — drop a fresh HAR; redcat refreshes it itself"))
-        except Exception as e:
-            rows.append((DEGRADED, "htb token", f"check failed: {type(e).__name__}"))
 
-    # config validity
-    for sev, what, det in config.check(cfg, r):
-        rows.append((BLOCKER if sev == "blocker" else DEGRADED, f"config:{what}", det))
+def _check_provider(cfg: dict) -> list[tuple[str, str, str]]:
+    if not cfg.get("htb", {}).get("enabled"):
+        return []
+    try:
+        from providers import htb
+        tok = htb.token(cfg)
+        if not tok:
+            return [(DEGRADED, "htb token",
+                     f"none yet — drop a logged-in HAR in "
+                     f"{cfg['htb']['har_src']}/ (auto-extracted)")]
+        if htb.token_live(cfg, tok):
+            c = htb.jwt_claims(tok)
+            return [(OK, "htb token", f"live (aud={c.get('aud','?')})")]
+        return [(DEGRADED, "htb token",
+                 "expired — drop a fresh HAR; redcat refreshes it itself")]
+    except Exception as e:
+        return [(DEGRADED, "htb token", f"check failed: {type(e).__name__}")]
 
-    # an index that silently under-reports makes every downstream signal wrong
-    drift = []
+
+def _check_runs(r: Path) -> list[tuple[str, str, str]]:
+    """Per-run health: a drifted index makes every downstream signal wrong, and an
+    absolute hook path is how redcat4's hook died silently."""
+    out, drift, abs_paths = [], [], []
     for td in (r / "var/engagements").glob("*/targets/*"):
         if not (td / "config.json").is_file():
             continue
@@ -106,24 +110,35 @@ def run(cfg: dict | None = None, r: Path | None = None) -> list[tuple[str, str, 
                 drift.append(f"{td.parent.parent.name}/{td.name}: "
                              f"{len(v['missing'])}/{v['events']}")
         except Exception:
-            continue
-    rows.append((OK, "event index in sync", "every run's index matches its log")
-                if not drift else
-                (DEGRADED, "event index in sync",
-                 "drifted: " + "; ".join(drift[:3]) + " — run: redcat reindex"))
+            pass
+        sj = td / ".claude/settings.json"
+        if sj.is_file() and "/home/" in sj.read_text():
+            abs_paths.append(str(sj.relative_to(r)))
+    out.append((OK, "event index in sync", "every run's index matches its log")
+               if not drift else
+               (DEGRADED, "event index in sync",
+                "drifted: " + "; ".join(drift[:3]) + " — run: redcat reindex"))
+    if abs_paths:
+        out.append((DEGRADED, "hook paths",
+                    f"{len(abs_paths)} run(s) carry an absolute hook path — "
+                    f"run: redcat doctor --fix"))
+    return out
 
-    # the thing that silently killed redcat4: a stale absolute hook path
-    bad = []
-    for s in (r / "var/engagements").glob("*/targets/*/.claude/settings.json"):
-        if "/home/" in s.read_text():
-            bad.append(str(s.relative_to(r)))
-    if bad:
-        rows.append((DEGRADED, "hook paths",
-                     f"{len(bad)} run(s) carry an absolute hook path — run: redcat doctor --fix"))
 
-    # self-check: the hook must do BOTH things — allow a legitimate call and block an
-    # illegitimate one. redcat4 had no such check at all, which is why a dead hook
-    # (absolute path, moved checkout) went unnoticed for weeks.
+def run(cfg: dict | None = None, r: Path | None = None) -> list[tuple[str, str, str]]:
+    """-> [(severity, what, detail)]. severity: ok | degraded | blocker"""
+    r = r or root()
+    cfg = cfg or config.resolve()
+    tc = config.load_toml(r / "config/toolchain.toml")
+    rows: list[tuple[str, str, str]] = []
+    rows += _check_required(tc)
+    rows += _check_optional(tc)
+    rows += _check_data(tc, r)
+    rows += _check_secrets(r)
+    rows += _check_provider(cfg)
+    rows += _check_runs(r)
+    for sev, what, det in config.check(cfg, r):
+        rows.append((BLOCKER if sev == "blocker" else DEGRADED, f"config:{what}", det))
     rows += _hook_selfcheck(r)
     return rows
 
