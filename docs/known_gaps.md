@@ -54,13 +54,25 @@ three consecutive failures stop the critic and record that the run is unreviewed
 from that point. Previously the tick was bumped and a Python traceback was placed
 where the solver is told to read its review.
 
+### Daily-use blockers — closed
+`core/net.sh` ports redcat4's VPN pre-flight and askpass wiring, both called by the
+launcher and both shown by `--dry-run`:
+
+- **VPN**: the profile comes from `engagement.toml [network].vpn` (or `HTB_OVPN`),
+  the launcher connects it, waits for a route, and then *probes* the target —
+  distinguishing routed-and-reachable from the wrong-region case where the gateway
+  returns host-unreachable, which otherwise reads to the agent as a broken
+  technique. Never fatal; a LAN target needs no tunnel.
+- **askpass**: `sudo -A` is wired from `SUDO_PASS` through an askpass script, so the
+  password never reaches argv or a tool log. Without `SUDO_PASS` the launcher says
+  so instead of letting privileged commands hang.
+- **provider CLI**: `redcat target info|spawn|reset|stop|active`. The functions
+  existed with no way to call them, so a stuck box could not be reset.
+
 ## Blocking for live use
 
 | gap | detail |
 |---|---|
-| **VPN is not auto-connected** | redcat4's `rc2_ensure_vpn` connected the tunnel and waited for the target to route. `core/run_loop.sh` contains no openvpn handling. Bring the tunnel up yourself before `redcat run` |
-| **`sudo -A` is not wired** | redcat4 built an askpass from `SUDO_PASS` and exported `SUDO_ASKPASS`. Nothing does that here, yet `prompt/system.md` still tells the agent to use `sudo -A`. Privileged commands will fail or hang. Use NOPASSWD sudo, or wire the askpass |
-| **No provider CLI** | redcat4's `scripts/machine.sh` exposed spawn/reset/stop/info by name. `providers/htb.py` has the functions but no subcommand, so you cannot reset a stuck box from the CLI |
 | **`recall.md` is never written** | `redcat/recall.py:write_recall()` is defined and never called, so the file the prompt tells the agent to read does not exist during a run. `redcat recall` from the CLI does work |
 
 ## Structural: the per-hypothesis layer is unwired
@@ -186,8 +198,7 @@ Derived from [goal.md](goal.md). Items 1-3 are done; see "Resolved since the aud
 1. ~~Close the scope gate~~ — done.
 2. ~~Index sidecar events + detect divergence~~ — done.
 3. ~~Stop writing failed critic calls as verdicts~~ — done.
-4. **VPN, askpass, provider CLI** — they block daily use, so nothing in tier 1 can
-   be measured without them.
+4. ~~VPN, askpass, provider CLI~~ — done.
 5. **Test `objective.py`**, because tier 1 is scored on "solved" and that module
    defines it.
 6. **The per-hypothesis wiring**, because the guard silently does less than it

@@ -236,6 +236,24 @@ def submit_proof(res: dict, kind: str, value: str, cfg: dict) -> tuple[bool, str
     return (ok, msg)
 
 
+def info(target: str, cfg: dict) -> dict:
+    """Machine profile, for `redcat target info`."""
+    ok, why = ensure_token(cfg, verbose=False)
+    if not ok:
+        return {"error": why}
+    return profile(cfg, target).get("info", {}) or {"error": f"no such machine: {target}"}
+
+
+def reset_target(res: dict, cfg: dict) -> tuple[bool, str]:
+    """Reset a stuck box. redcat4 exposed this through scripts/machine.sh; redcat5
+    defined the API function and gave the operator no way to reach it."""
+    if not res.get("id"):
+        return (False, "ip-only mode: no provider channel")
+    r = reset(cfg, res["id"])
+    msg = str(r.get("message") or r.get("error") or r)
+    return ("error" not in r, msg)
+
+
 def is_complete(rundir: Path, cfg: dict) -> bool:
     from redcat.objective import complete
     return complete(rundir, cfg)

@@ -38,6 +38,11 @@ allow = [{allow}]
 # deny always wins over allow — put the fragile production boxes here.
 deny  = []
 
+[network]
+# VPN profile this engagement needs, if any. Absolute path or ~ — it stays here
+# rather than in tracked config because it is yours, not the project's.
+vpn = ""
+
 [rules]
 # Free-text rules of engagement, carried into the agent's prompt verbatim.
 notes = ""

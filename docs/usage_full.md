@@ -4,7 +4,7 @@ Every command and every option. Configuration values live in [knobs.md](knobs.md
 (generated from `config/defaults.toml`) and are not repeated here.
 
 `redcat --help` lists commands in six groups: **setup** (init, doctor, fetch,
-config), **goal** (eval), **engage** (new, run), **watch** (attach, status, halt, resume),
+config), **goal** (eval), **engage** (new, run, target), **watch** (attach, status, halt, resume),
 **results** (findings, report, cleanup, recall), **maintain** (learn, prune,
 reindex). `critic`, `gaps` and `prompt` still work but are hidden: `gaps` is
 `status --gaps` and `prompt` is `config prompt`.
@@ -88,6 +88,12 @@ end   = "2026-12-12"
 allow = ["10.0.0.0/24", "*.acme.local", "https://portal.acme.com"]
 deny  = ["10.0.0.9", "10.0.0.250"]
 
+[network]
+# VPN profile this engagement needs. Absolute path or ~. Kept here, not in tracked
+# config, because it is yours rather than a project default. Falls back to HTB_OVPN
+# in .env.
+vpn = "~/vpn/acme-internal.ovpn"
+
 [rules]
 notes = "No DoS. No changes to production data. Business hours only."
 
@@ -145,6 +151,20 @@ consuming a restart; an attempt producing zero tool calls counts toward
 
 The launcher **aborts** if the hook never fired, because nothing would be logged
 or enforced.
+
+### `redcat target <action> [name]`
+Platform actions through the engagement profile's provider.
+
+| action | effect |
+|---|---|
+| `info <name>` | the platform's record for that target |
+| `spawn <name>` | start it and wait for an address |
+| `reset [name]` | reset a stuck target; no name uses the most recent run |
+| `stop [name]` | stop it |
+| `active` | what the platform currently has running |
+
+On the `generic` provider these report that there is no platform channel rather
+than pretending to act.
 
 ### `redcat attach [target]`
 The live board. See [quick_usage.md](quick_usage.md#4-watch-it) for keys.
@@ -265,8 +285,8 @@ var/engagements/<engagement>/
 | `SCOPE CANNOT BE VERIFIED` | the destination is not in the command text. Name targets as a literal IP or FQDN instead of `-iL file`, a placeholder, or a decoded command — see [safety.md](safety.md) |
 | `NO AUTHORIZATION RECORD` | fill `client`, `authorized_by`, `window.end` |
 | HTB name will not resolve | drop a fresh logged-in HAR into `var/har/`; `redcat doctor` shows token state |
-| privileged commands hang | `sudo -A` is not wired yet — see [known_gaps.md](known_gaps.md) |
-| target unreachable | the VPN is not auto-connected yet — see [known_gaps.md](known_gaps.md) |
+| privileged commands hang | put `SUDO_PASS` in `.env` (an askpass is wired from it, so the password never reaches argv or a log), or give the account NOPASSWD sudo |
+| target unreachable | set `[network].vpn` in `engagement.toml` (or `HTB_OVPN` in `.env`). The launcher connects it and probes the target; `net.vpn_autofix = true` also reconnects when a different profile is up or the gateway says host-unreachable, which is the wrong-region case |
 | Pro Lab support | not implemented; the open questions are in [roadmap.md](roadmap.md) |
 | solver ignores the critic | it cannot: a debate blocks target actions. Check `redcat status` for debate state |
 | run dir very large | `redcat prune --yes` |

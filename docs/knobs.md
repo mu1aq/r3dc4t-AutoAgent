@@ -158,6 +158,17 @@ logging: ONE event stream + content-addressed blobs + derived index
 | `keep_noise_blobs_days` | `3` | prune keeps anything referenced by a finding regardless of these |
 | `classify` | `true` | label each result conclusive/inconclusive AT WRITE TIME |
 
+## `[net]`
+
+network pre-flight The .ovpn PATH is per-engagement (engagement.toml [network].vpn) or .env HTB_OVPN — not here, because config/defaults.toml is tracked in git and an operator's VPN profile is not a project default.
+
+| key | default | meaning |
+|---|---|---|
+| `vpn_enabled` | `true` | — |
+| `vpn_autofix` | `false` | reconnect automatically when a different profile is already up, or when the target routes but the gateway says host-unreachable (the wrong-region case) |
+| `route_wait_s` | `20` | seconds to wait for a route to appear after starting openvpn |
+| `askpass` | `true` | wire `sudo -A` from SUDO_PASS in .env so privileged commands do not need a TTY |
+
 ## `[health]`
 
 target health

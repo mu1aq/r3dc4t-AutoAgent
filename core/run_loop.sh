@@ -14,6 +14,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$ROOT/core/session.sh"
+. "$ROOT/core/net.sh"
 
 TARGET=""; PROFILE="htb-box"; ENGAGEMENT=""; NOTES=""; FRESH=0; DRY=0
 while [ $# -gt 0 ]; do
@@ -65,7 +66,8 @@ if not eng.get("scope", {}).get("allow"):
     print(json.dumps({"error": f"no scope in {engdir}/engagement.toml — add [scope].allow"})); sys.exit(0)
 print(json.dumps({"rundir": str(td), "engdir": str(engdir), "ip": res.get("ip", ""),
                   "name": res.get("name", ""), "tmux": cfg["session"]["tmux_prefix"],
-                  "provider": prov_name}))
+                  "provider": prov_name,
+                  "vpn": (eng.get("network", {}) or {}).get("vpn", "")}))
 PY
 )"
 ERR="$(printf '%s' "$PREP" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("error",""))' 2>/dev/null)"
@@ -74,6 +76,7 @@ RUNDIR="$(printf '%s' "$PREP" | python3 -c 'import json,sys;print(json.load(sys.
 TARGET_IP="$(printf '%s' "$PREP" | python3 -c 'import json,sys;print(json.load(sys.stdin)["ip"])')"
 TARGET_NAME="$(printf '%s' "$PREP" | python3 -c 'import json,sys;print(json.load(sys.stdin)["name"])')"
 TMUX_BASE="$(printf '%s' "$PREP" | python3 -c 'import json,sys;print(json.load(sys.stdin)["tmux"])')_$(basename "$RUNDIR")"
+ENG_VPN="$(printf '%s' "$PREP" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("vpn",""))')"
 cd "$RUNDIR"
 
 # ── per-launch state reset: ONE function, not a hand-written rm list ─────────
@@ -155,6 +158,9 @@ fi
 [ "$(CFG_GET "['claude']['dangerously_skip_permissions']")" = "True" ] && \
   CLAUDE_ARGS+=( --dangerously-skip-permissions )
 
+export TMPDIR="$RUNDIR/tmp"; mkdir -p "$TMPDIR"
+[ "$(CFG_GET "['net']['askpass']")" = "True" ] && rc_askpass_setup "$TMPDIR"
+
 if [ "$DRY" = "1" ]; then
   echo "── dry run ──"
   echo "rundir      : $RUNDIR"
@@ -164,8 +170,20 @@ if [ "$DRY" = "1" ]; then
   echo "tmux        : ${TMUX_BASE}_main"
   printf 'claude'; for x in "${CLAUDE_ARGS[@]}"; do
     case "$x" in -*) printf ' %s' "$x" ;; *) printf ' <%s bytes>' "${#x}" ;; esac; done; echo
+  echo "sudo        : ${SUDO_A:-sudo -n}"
+  echo "vpn         : ${ENG_VPN:-<none configured>}  (enabled=$(CFG_GET "['net']['vpn_enabled']"), autofix=$(CFG_GET "['net']['vpn_autofix']"))"
   echo "── kickoff ──"; cat "$LOGD/kickoff.txt"
   exit 0
+fi
+
+# VPN pre-flight. Never fatal — a LAN target needs no tunnel — but an unrouted
+# target makes every command inconclusive, and the agent cannot tell that apart
+# from a failing technique.
+if [ "$(CFG_GET "['net']['vpn_enabled']")" = "True" ] && [ -n "$TARGET_IP" ]; then
+  VPN_PROFILE="${ENG_VPN:-${HTB_OVPN:-}}"
+  AUTOFIX=0; [ "$(CFG_GET "['net']['vpn_autofix']")" = "True" ] && AUTOFIX=1
+  rc_vpn_ensure "$TARGET_IP" "$VPN_PROFILE" "$LOGD/openvpn.log" "$AUTOFIX" \
+                "$(CFG_GET "['net']['route_wait_s']")"
 fi
 
 rc_tmux_up "${TMUX_BASE}_main"

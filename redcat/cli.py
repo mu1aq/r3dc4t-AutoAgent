@@ -183,6 +183,63 @@ def cmd_docs(a) -> int:
     return 0
 
 
+def cmd_target(a) -> int:
+    """Platform actions on a target: info, spawn, reset, stop, active.
+
+    redcat4's scripts/machine.sh did this; redcat5 shipped the provider functions
+    with no way for an operator to call them, so a stuck box could not be reset.
+    """
+    cfg = config.resolve(a.profile)
+    pname = cfg["profile"].get("provider", "generic")
+    mod = __import__(f"providers.{pname}", fromlist=["*"])
+    name = a.name
+    if a.action in ("info", "spawn") and not name:
+        print("this action needs a target name or IP")
+        return 2
+
+    if a.action == "active":
+        r = getattr(mod, "active", lambda c: {})(cfg)
+        info = r.get("info") or r
+        print(json.dumps(info, indent=2) if info else "no active target")
+        return 0
+    if a.action == "info":
+        print(json.dumps(mod.info(name, cfg), indent=2))
+        return 0
+
+    # spawn / reset / stop act on a resolved target
+    try:
+        res = mod.resolve(name, cfg) if name else None
+    except SystemExit as e:
+        print(str(e))
+        return 1
+    if res is None:
+        td = _resolve_target_dir(None)
+        if not td:
+            return 1
+        tenv = {}
+        for line in (td / "target.env").read_text().splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                tenv[k] = v.strip().strip('"')
+        res = {"name": tenv.get("target_name"), "ip": tenv.get("target_ip"),
+               "id": int(tenv["target_id"]) if tenv.get("target_id") else None}
+
+    if a.action == "spawn":
+        res = mod.start(res, cfg)
+        print(f"{res.get('name')} ip={res.get('ip') or '(pending)'}")
+        return 0
+    if a.action == "reset":
+        fn = getattr(mod, "reset_target", None) or getattr(mod, "reset", None)
+        ok, msg = fn(res, cfg)
+        print(("reset requested: " if ok else "reset failed: ") + str(msg))
+        return 0 if ok else 1
+    if a.action == "stop":
+        ok = mod.stop(res, cfg)
+        print("stopped" if ok else "stop not performed (provider declined or disabled)")
+        return 0
+    return 2
+
+
 def cmd_eval(a) -> int:
     """Which of this project's own criteria are met. See docs/goal.md."""
     from .goal import MET, NOT_MET, UNMEASURED, evaluate
@@ -526,7 +583,7 @@ def cmd_run(a) -> int:
 GROUPS = [
     ("setup",    "first run and health",        ["init", "doctor", "fetch", "config"]),
     ("goal",     "what this project is for",    ["eval"]),
-    ("engage",   "define and launch work",      ["new", "run"]),
+    ("engage",   "define and launch work",      ["new", "run", "target"]),
     ("watch",    "while it runs",               ["attach", "status", "halt", "resume"]),
     ("results",  "what came out",               ["findings", "report", "cleanup", "recall"]),
     ("maintain", "after a run",                 ["learn", "prune", "reindex"]),
@@ -583,6 +640,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--diff", action="store_true")
     s.add_argument("--check", action="store_true")
     s.set_defaults(fn=cmd_config)
+
+    s = sub.add_parser("target", description="platform actions: info/spawn/reset/stop/active",
+                       help="info | spawn | reset | stop | active")
+    s.add_argument("action", choices=["info", "spawn", "reset", "stop", "active"])
+    s.add_argument("name", nargs="?")
+    s.set_defaults(fn=cmd_target)
 
     s = sub.add_parser("eval", description="which project criteria are met",
                        help="score the project against config/goal.toml")
