@@ -1,0 +1,264 @@
+# Full usage
+
+Every command and every option. Configuration values live in [knobs.md](knobs.md)
+(generated from `config/defaults.toml`) and are not repeated here.
+
+`redcat --help` lists commands in five groups: **setup** (init, doctor, fetch,
+config), **engage** (new, run), **watch** (attach, status, halt, resume),
+**results** (findings, report, cleanup, recall), **maintain** (learn, prune,
+reindex). `critic`, `gaps` and `prompt` still work but are hidden: `gaps` is
+`status --gaps` and `prompt` is `config prompt`.
+
+`redcat` takes a global `--profile` **before** the subcommand:
+
+```bash
+redcat --profile pentest-internal run 10.0.0.15
+```
+
+Default profile is `htb-box`.
+
+---
+
+## Setup and health
+
+### `redcat init`
+Creates `.env` from `.env.example` at mode 0600, offers to run
+`claude setup-token`, stores the token you paste, and creates `var/state`,
+`var/har`, `var/engagements`. `--yes` skips the confirmation prompt. Never
+overwrites an existing `.env`.
+
+### `redcat doctor [--fix] [--quiet]`
+Probes every entry in `config/toolchain.toml` and reports `OK | DEGRADED |
+BLOCKER` with a fix hint. Also checks `.env` permissions, the HTB token, config
+validity, absolute hook paths in existing runs, and whether the hook actually
+executes — it runs the hook twice in a scratch directory and asserts that an
+in-scope command returns 0, an out-of-scope one returns 2, and events were
+written. Exit 1 if any blocker.
+
+- `--fix` applies only reversible repairs: rewrites absolute hook paths to
+  relative, removes broken symlinks, `chmod 600 .env`, creates missing `var/`
+  dirs. It never touches `.env` contents or engagement scope.
+- `--quiet` hides OK rows.
+
+### `redcat fetch [names...]`
+Clones the data sets declared under `[data]` in `config/toolchain.toml` at their
+pinned refs into `var/data/`. No argument fetches all. Already-present sets are
+skipped. Nothing is committed.
+
+### `redcat config [show|check|docs] [--diff]`
+- `show` prints the fully resolved configuration as JSON.
+- `show --diff` prints only what differs from `config/defaults.toml`, as
+  `section.key default -> effective`.
+- `check` validates types against the schema, range rules (`warn_at` below
+  `ceiling`, `guard.mode` in `off|warn|block`), required secrets, and the
+  replace-mode gate. Exit 1 on a blocker.
+- `docs` regenerates `docs/knobs.md`.
+
+---
+
+## Engagements
+
+### `redcat new <name> [--scope ...]`
+Creates `var/engagements/<name>/engagement.toml` from the profile's objective
+type. `--scope` seeds `[scope].allow`. The file is yours to edit and the agent
+cannot write it.
+
+```toml
+[engagement]
+name = "acme-internal"
+profile = "pentest-internal"
+
+[authorization]
+client = "Acme Ltd"
+authorized_by = "J. Park, Head of Security (SOW-2026-114)"
+reference = "SOW-2026-114"
+
+[authorization.window]
+start = "2026-12-01"
+end   = "2026-12-12"
+
+[scope]
+allow = ["10.0.0.0/24", "*.acme.local", "https://portal.acme.com"]
+deny  = ["10.0.0.9", "10.0.0.250"]
+
+[rules]
+notes = "No DoS. No changes to production data. Business hours only."
+
+[objective]
+min_findings = 1
+```
+
+`allow`/`deny` entries are a CIDR, an exact host, a `*.wildcard` domain, or a URL.
+`deny` always wins. `[rules].notes` is carried into the agent's kickoff verbatim.
+
+Objective forms, selected by the profile's `objective`:
+
+| objective | done when | `[objective]` key |
+|---|---|---|
+| `flags` | each required proof value captured, and accepted by the provider when one exists | `require = ["user","root"]` |
+| `access` | each named access level appears as a verified fact in `worldmodel.md` | `require_access = [...]` |
+| `coverage` | the finding count is reached | `min_findings = N` |
+| `report` | at least one evidence-backed finding exists | `min_findings = N` |
+
+### Profiles
+
+| profile | objective | authorization | target-destructive | guard | ceiling |
+|---|---|---|---|---|---|
+| `htb-box` | flags | not required | allowed (disposable box) | warn | 800 |
+| `htb-insane` | flags | not required | allowed | warn | 2400 |
+| `pentest-internal` | report | **required** | blocked | block | 4000 |
+| `ctf` | flags | not required | allowed | warn | 400 |
+
+Copy one in `config/profiles/` to make your own. A profile may not override
+`[model]`, and a pentest profile may not disable `require_authorization` — both
+are selftest-enforced.
+
+---
+
+## Running
+
+### `redcat run <target> [options]`
+Resolves the target through the profile's provider, spawns it if the provider
+can, scaffolds the target directory, freezes the configuration, registers the
+hook with a relative path, starts the critic and watcher sidecars, and launches
+the solver.
+
+| option | effect |
+|---|---|
+| `--engagement <name>` | engagement to run under (default `<provider>-<target>`) |
+| `--notes "<text>"` | appended to the kickoff prompt verbatim |
+| `--fresh` | archive the existing target dir to `<name>.bak.<epoch>` first |
+| `--dry-run` | print the resolved launch (model, prompt mode, argv shape, kickoff) and exit without calling the model |
+
+Resume is implicit: run the same target again and it continues from the three
+memory files. Within a run, a crash or context overflow relaunches automatically
+up to `run.max_restarts`; a usage limit backs off and resumes **without**
+consuming a restart; an attempt producing zero tool calls counts toward
+`run.dead_attempts_stop`; no output for `run.hang_kill_s` kills that attempt.
+
+The launcher **aborts** if the hook never fired, because nothing would be logged
+or enforced.
+
+### `redcat attach [target]`
+The live board. See [quick_usage.md](quick_usage.md#4-watch-it) for keys.
+
+### `redcat status [target]`
+One-shot: target, profile, objective progress, budget, evidence quality, debate
+state, gating metrics, surface summary.
+
+### `redcat status --gaps [target]`
+Also available as `redcat gaps`. Per-surface calls / conclusive wins / refutations / inconclusive results, which
+surfaces had effort without ever reaching a verdict, and which labels were never
+touched.
+
+### `redcat halt [target]` / `redcat resume [target]`
+Operator kill switch, enforced by the hook on the next tool call.
+
+### `redcat critic [target] [--once]`
+Runs the critic loop in the foreground. Normally a sidecar; use `--once` for a
+single review.
+
+With no `target`, every command above uses the most recently modified target
+directory. A name may be a target name, an engagement name, or a path; if several
+match, the most recent is used and the others are reported.
+
+---
+
+## Results
+
+### `redcat findings [target] [--add ...]`
+Without `--add`, lists findings. With `--add`:
+
+| option | notes |
+|---|---|
+| `--type` | free text, e.g. `sqli`, `credential-reuse` |
+| `--title` | one line |
+| `--detail` | body text |
+| `--target-host`, `--surface` | where it lives |
+| `--severity` | `info\|low\|medium\|high\|critical` |
+| `--confidence` | `suspected\|likely\|confirmed` |
+| `--evidence` | **required** — comma-separated event seq numbers |
+| `--repro` | the command that reproduces it |
+| `--verified-by` | who or what confirmed it |
+| `--remediation` | the fix |
+| `--id` | override the generated id |
+
+### `redcat report [target] [--out path]`
+Renders `report.md`: authorization, scope, outcome against the objective, each
+finding with its evidence events resolved to timestamps and commands, artifacts
+left on target hosts, and how to reproduce from the log.
+
+### `redcat cleanup [target]`
+Lists every file the agent wrote to a target host, with a suggested removal
+command. Derived from `artifact.written` events, so it needs no extra
+instrumentation.
+
+### `redcat recall <query...> [--limit N]`
+Full-text search across **all** past engagements' indexed evidence. Returns the
+conclusive results first with the exact commands that produced them.
+
+### `redcat learn [target]`
+Writes proposals to `var/proposals/<engagement>-<target>-<stamp>.{md,json}`:
+recipe candidates (only where a mechanically-failed command later succeeded),
+surface-label gaps, and findings to carry forward. Nothing is applied.
+
+### `redcat prune [target] [--keep-days N] [--yes]`
+Reports how much stored output could be dropped. Without `--yes` it is a dry run.
+Anything referenced by a finding, or classified conclusive, is never removed.
+
+### `redcat reindex [target]`
+Rebuilds `logs/index.db` from `logs/events.jsonl`. The index is derived; deleting
+it loses nothing.
+
+### `redcat config prompt` / `redcat config snapshot`
+`prompt` prints the mode, the core file, the replace-mode harness supplement and
+the pinned CLI version. `snapshot` explains why Claude Code's default system
+prompt cannot be captured locally and what replace mode does instead. Both are
+also reachable as `redcat prompt [show|snapshot]`.
+
+---
+
+## The target directory
+
+```
+var/engagements/<engagement>/
+  engagement.toml        scope, authorization, rules, objective  (operator-owned)
+  targets/<target>/
+    config.json          the FROZEN configuration this run uses
+    target.env           resolved target facts
+    worldmodel.md        verified facts + the privilege map
+    hypotheses.md        the ranked board with falsifiers
+    journal.md           append-only decision trail
+    recall.md            precedent from prior engagements
+    status.md            periodic snapshot
+    critic.md            the critic's latest questions
+    target_health.md     UP / DOWN / MOVED
+    report.md            the deliverable
+    flags.txt            captured proof values
+    logs/
+      events.jsonl       append-only truth: every action and its outcome class
+      index.db           derived sqlite index (rebuildable)
+      state.json         the single coordination object
+      debate.md          debate transcript
+      kickoff.txt        the launch prompt actually used
+      system_prompt.txt  the operator core actually used
+      session_*.log      raw solver output per attempt
+    blobs/               content-addressed tool output, deduped
+    recon/ enum/ loot/ exploit/ research/ reversing/ notes/ tools/ bin/ tmp/
+```
+
+## Troubleshooting
+
+| symptom | cause and fix |
+|---|---|
+| `NOT READY — n blocker(s)` | `redcat doctor` names each one with its fix |
+| run aborts with "the hook never executed" | `redcat doctor --fix`, then re-run. Nothing was logged or enforced, so the abort is correct |
+| `[hook] WARNING: no frozen config.json` | the process is not inside a target dir made by `redcat run` |
+| every command blocked as out of scope | `[scope].allow` is empty or wrong in `engagement.toml` |
+| `NO AUTHORIZATION RECORD` | fill `client`, `authorized_by`, `window.end` |
+| HTB name will not resolve | drop a fresh logged-in HAR into `var/har/`; `redcat doctor` shows token state |
+| privileged commands hang | `sudo -A` is not wired yet — see [known_gaps.md](known_gaps.md) |
+| target unreachable | the VPN is not auto-connected yet — see [known_gaps.md](known_gaps.md) |
+| Pro Lab support | not implemented; the open questions are in [roadmap.md](roadmap.md) |
+| solver ignores the critic | it cannot: a debate blocks target actions. Check `redcat status` for debate state |
+| run dir very large | `redcat prune --yes` |

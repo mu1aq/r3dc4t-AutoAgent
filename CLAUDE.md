@@ -1,6 +1,10 @@
 # CLAUDE.md — working ON r3dc4t-AutoAgent (redcat5)
 
-Orientation for editing this codebase. Operator docs are `README.md`.
+Short orientation for editing this codebase. The full architecture, data
+model and invariants are in `docs/developers.md`; conventions and tests in
+`docs/contribute.md`; what does not work yet in `docs/known_gaps.md`; open
+design questions (Pro Labs, setup customisation) in `docs/roadmap.md`.
+Operator docs start at `README.md`.
 
 ## What it is
 

@@ -18,9 +18,10 @@ lineage = "redcat1-5"
 
 # ── the agent's own identity/prompt ──────────────────────────────────────────
 [prompt]
-# append = add redcat core to Claude Code's default system prompt (SAFE DEFAULT).
-# replace = full red-team fork, Claude Code default dropped. Needs a captured baseline
-# (prompt/baseline/<cli_version>.txt) and an eval pass. See docs: prompt fork.
+# append = add the operator core to Claude Code's default system prompt (SAFE DEFAULT).
+# replace = drop Claude Code's default prompt entirely. Its default cannot be read
+# back locally, so replace mode cannot fork it; it concatenates `harness` below to
+# restate what it discards, and requires replace_acknowledged. See docs/developers.md.
 mode = "append"
 core = "prompt/system.md"
 # Concatenated after `core` ONLY in replace mode. Claude Code's default system

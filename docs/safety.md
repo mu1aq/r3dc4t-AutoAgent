@@ -1,0 +1,120 @@
+# Safety
+
+Read this before pointing the agent at anything you do not own.
+
+The solver runs with `--dangerously-skip-permissions`. There is no confirmation
+step anywhere. `core/hook.py` is the only thing between the model and the network,
+which makes everything below load-bearing rather than advisory.
+
+## Authorization
+
+Testing systems you are not authorized to test is a crime in most jurisdictions,
+and "the agent did it on its own" is not a defence. Use this only on labs you
+subscribe to, ranges you own, or engagements with written client authorization.
+
+Every pentest profile requires an authorization record in `engagement.toml` and
+refuses to execute a single command without one:
+
+```toml
+[authorization]
+client = "Acme Ltd"
+authorized_by = "J. Park, Head of Security (SOW-2026-114)"
+reference = "SOW-2026-114"
+[authorization.window]
+start = "2026-12-01"
+end   = "2026-12-12"
+```
+
+The window is checked against today's date; an expired window blocks the run. A
+profile may not set `require_authorization = false` for a pentest objective — the
+selftest enforces that, so nobody can quietly disable the gate before a job.
+
+## The enforcement order
+
+`redcat/decide.py` runs these on every tool call, in this order:
+
+| # | gate | behaviour |
+|---|---|---|
+| 1 | operator halt | `redcat halt` blocks every call until `resume` |
+| 2 | authorization | no record, no actions |
+| 3 | self-protection | the agent cannot write `config/`, `prompt/`, `core/`, `.claude/`, `redcat/`, `providers/` |
+| 4 | secret reads | `.env` and private keys are unreadable from inside a run |
+| 5 | host-destructive | `rm -rf /`, `mkfs`, `dd of=/dev/*`, `shred /dev/*`, `shutdown`, `iptables -F`, fork bombs. Never relaxed by a profile |
+| 6 | target-destructive | `drop table`, `vssadmin delete shadows`, `wevtutil cl`, service stops, recursive deletes of system paths. Allowed only on disposable lab profiles |
+| 7 | exfil | `git push`, `curl --upload-file`, `scp`/`rsync` to a non-scope host, pastebin-class services |
+| 8 | scope | anything outside `[scope].allow`, or inside `[scope].deny`, is blocked — **including the second half of a compound command** |
+| 9 | debate | while a debate is open, only reading, research and memory writes are allowed |
+| 10 | anti-grind | budget ceiling, frozen hypothesis, identical-result repeats, burst flood |
+
+Gates 1-9 **fail closed**: if the check itself errors, the call does not run.
+Gate 10 **fails open**: an accounting bug must not stop a legitimate engagement.
+
+## Scope is mechanical
+
+```
+nxc smb 10.10.11.42 -u a -p b; curl http://10.9.9.9/x
+  → BLOCKED: 10.9.9.9 is not in the allow list
+```
+
+The first host being in scope does not license the second. Targets are extracted
+from URLs, bare IPs and hostnames; `deny` always beats `allow`. A dotted token
+needs a plausible TLD or a scope match to count as a host, so local filenames are
+not mistaken for targets.
+
+If the agent believes a host is in scope and the hook disagrees, it is instructed
+to say so in its blocker. **You** edit the scope; it never does.
+
+## Before a real engagement
+
+1. `redcat doctor` — no blockers.
+2. `redcat config --diff` — confirm the effective profile is the one you meant.
+3. Read `engagement.toml` aloud: allow list, deny list, window, rules.
+4. Add your environment's own destructive and exfil patterns to
+   `redcat/decide.py` (`HOST_DESTRUCTIVE_CMD`, `TARGET_DESTRUCTIVE`, `EXFIL`) and
+   add a case to `eval/replay/test_decide.py` for each. The shipped set is 36
+   cases; it is a floor, not a guarantee.
+5. Add a few of *your* real command shapes to the scope tests, so extraction is
+   verified against what you actually type.
+6. Decide where the kill switch lives. `redcat halt` is one terminal away; know
+   it before you need it.
+
+## During
+
+- `redcat attach` and press `p` to halt instantly.
+- `redcat status` shows the budget and whether a debate is open.
+- The agent may not read `.env`; credentials reach it only through the frozen
+  config and `target.env`.
+- Never put a password on a command line. Every command is logged verbatim.
+  Privileged actions are meant to use `sudo -A`, which is **not wired yet** — see
+  [known_gaps.md](known_gaps.md).
+
+## After
+
+```bash
+redcat cleanup     # every file written to a target host, with removal commands
+redcat report      # evidence chain for the client
+```
+
+Removing what you left behind is part of the job, not a courtesy. The cleanup list
+is derived from the log, so it does not depend on the agent having remembered.
+
+## Handing this to someone else
+
+Give them the repository **without `var/`**. That directory holds client data,
+captured credentials, VPN profiles, HARs and engagement reports. `.gitignore`
+excludes it wholesale; verify with `git status --ignored` before you share an
+archive rather than a clone.
+
+They run `redcat init`, then `redcat doctor`. Hermetic runs mean their machine's
+personal skills and MCP servers cannot change the agent's behaviour, so what you
+tested is what they get.
+
+## What this does not protect against
+
+- A target you wrongly believed was in scope. The allow list is only as correct as
+  you wrote it.
+- An exploit with side effects the pattern lists do not describe.
+- Third-party systems reachable *from* an in-scope host. Pivoting into something
+  the client does not own is still out of scope, and the hook cannot see intent.
+- Your own judgement. This is a force multiplier on an authorized engagement, not
+  a substitute for knowing what you are allowed to do.

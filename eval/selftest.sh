@@ -12,6 +12,11 @@ ok(){ PASS=$((PASS+1)); printf '  %sok%s   %s\n' "$G" "$N" "$1"; }
 bad(){ FAIL=$((FAIL+1)); NAMES+=("$1"); printf '  %sFAIL%s %s\n' "$R" "$N" "$1"; [ -n "${2:-}" ] && printf '       %s%s%s\n' "$Y" "$2" "$N"; }
 t(){ if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1" "${3:-}"; fi; }
 
+echo "── CLI surface ──"
+t "every subcommand is grouped or hidden" "python3 eval/replay/check_cli_groups.py" "a new command must be placed in a group"
+t "docs are consistent with the code" "python3 eval/replay/check_docs.py" "one job per doc; the knob table is generated"
+t "grouped help renders the groups" "./bin/redcat --help | grep -q 'first run and health'"
+
 echo "── schema & config ──"
 t "defaults.toml parses"        "python3 -c \"import tomllib;tomllib.load(open('config/defaults.toml','rb'))\""
 t "toolchain.toml parses"       "python3 -c \"import tomllib;tomllib.load(open('config/toolchain.toml','rb'))\""
