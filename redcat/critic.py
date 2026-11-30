@@ -39,8 +39,10 @@ def digest(rundir: Path, cfg: dict, limit: int = 40) -> str:
     except Exception:
         pass
     out: list[str] = []
+    cx = st.get("complexity") or {}
     out.append(f"# experiments={st['experiments']}/{cfg['budget']['ceiling']} "
-               f"guard={cfg['guard']['mode']}/{st.get('guard_live','off')}")
+               f"guard={cfg['guard']['mode']}/{st.get('guard_live','off')} "
+               f"complexity={cx.get('band','?')}(score {cx.get('score','?')})")
     c = None
     if db.exists():
         try:
@@ -117,7 +119,8 @@ def ask(cfg: dict, system_file: Path, prompt: str, timeout: int = 600) -> tuple[
 
 
 # ── debate ───────────────────────────────────────────────────────────────────
-def claim_debate(rundir: Path, signal: str, message: str) -> bool:
+def claim_debate(rundir: Path, signal: str, message: str,
+                 cfg_cooldown: int = 0) -> bool:
     """Atomic ownership claim. Two signals can fire at once; one debate runs."""
     with state.locked(rundir) as st:
         d = st["debate"]
@@ -125,7 +128,10 @@ def claim_debate(rundir: Path, signal: str, message: str) -> bool:
             return False
         exp = st.get("experiments", 0)
         cool = d.get("last_close_experiment", -10 ** 6)
-        if exp - cool < 0:
+        # the cooldown was recorded and never compared, so debates could chain
+        # back-to-back and the block would feel permanent to the solver
+        need = int(cfg_cooldown)
+        if exp - cool < need:
             return False
         st["debate"] = {"open": True, "turn": "solver", "owner": "critic", "round": 1,
                         "signal": signal, "message": message,
@@ -214,6 +220,52 @@ def drive_debate(rundir: Path, cfg: dict, log: events.Log, sysf: Path) -> str:
             stw["debate"]["round"] = rnd + 1
             stw["debate"]["turn"] = "solver"
             stw["debate"]["message"] = text[:4000]
+
+
+def surrender_audit(rundir: str | Path) -> int:
+    """Re-audit a clean exit that did not meet the objective. -> 0 reopen, 1 stand.
+
+    The classic failure this guards is the shallow dismissal: a surface judged dead
+    on a test that never reached it, written up as a blocker and believed. The
+    critic reads the raw evidence instead of the blocker's prose and decides whether
+    a REFUTED or frozen vector was actually refuted. Bounded by critic.surrender_max
+    so a solver that is genuinely finished is not relaunched forever.
+    """
+    rundir = Path(rundir).resolve()
+    root = run_root(rundir)
+    cfg = config.load_frozen(rundir, strict=True)
+    log = events.Log(rundir, cfg)
+    cap = int(cfg["critic"]["surrender_max"])
+    with state.locked(rundir) as st:
+        used = int(st.setdefault("critic", {}).get("surrenders", 0))
+        if used >= cap:
+            sys.stderr.write(f"[critic] surrender audit already used {used}/{cap} — "
+                             f"the solver's judgement stands\n")
+            return 1
+        st["critic"]["surrenders"] = used + 1
+    prompt = (
+        "The solver has STOPPED without meeting the objective and written a blocker.\n"
+        "Audit the decision against the evidence, not against its prose.\n\n"
+        "Ask one question of yourself: is there a vector marked refuted, frozen or "
+        "dead whose negative rests on a test that never reached the mechanism "
+        "(timeout, transport, tooling, throttling)? A surface with effort and no "
+        "conclusive result is UNTESTED, not exhausted.\n\n"
+        "Answer with exactly one of:\n"
+        "  REOPEN: <the vector, and the specific event that shows the test never "
+        "arrived>\n"
+        "  STAND: <one line on why the blocker is sound>\n\n" + digest(rundir, cfg))
+    rc, text = ask(cfg, root / "prompt/roles/critic.md", prompt)
+    reopen = rc == 0 and "REOPEN:" in text.upper()
+    log.append("verdict.critic", tick=-1, signals="surrender-audit", rc=rc,
+               text=text[:2000], outcome="reopen" if reopen else "stand",
+               index_text=text)
+    if reopen:
+        (rundir / "critic.md").write_text(
+            f"CRITIC_TICK: surrender-audit  ({events.utc()})\n\n{text}\n")
+        sys.stderr.write("[critic] surrender audit says REOPEN\n")
+        return 0
+    sys.stderr.write(f"[critic] surrender audit: {'STAND' if rc == 0 else f'call failed rc={rc}'}\n")
+    return 1
 
 
 # ── main loop (one tmux sidecar) ─────────────────────────────────────────────
@@ -337,7 +389,8 @@ def loop(rundir: str | Path, once: bool = False) -> int:
                     sys.stderr.write(f"[critic] {act}\n")
             if rc == 0 and "DEBATE: OPEN" in text.upper():
                 q = text.split("DEBATE: OPEN", 1)[-1].strip() or text
-                if claim_debate(rundir, names, q[:4000]):
+                if claim_debate(rundir, names, q[:4000],
+                                int(cfg["debate"]["cooldown_experiments"])):
                     (rundir / "logs/debate.md").open("a").write(
                         f"\n## opened @ {events.utc()} signal={names}\n{q}\n")
                     log.append("debate.open", signal=names, question=q[:2000])

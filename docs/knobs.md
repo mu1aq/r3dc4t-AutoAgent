@@ -52,8 +52,6 @@ model policy — PORTED VERBATIM FROM redcat4. DO NOT TUNE HERE.
 | `pin_opus_to` | `"claude-opus-4-8"   # bare `opus`/opus-5+ caps to this; sonnet/haiku pass through` | — |
 | `no_pin` | `false` | — |
 | `critic` | `"claude-opus-4-8"` | — |
-| `judge` | `"sonnet"` | — |
-| `distill` | `"haiku"` | — |
 | `prompt_cache_ttl` | `"1h"` | — |
 | `subagent_prompt_cache_ttl` | `"1h"` | — |
 
@@ -64,7 +62,6 @@ resilient run loop
 | key | default | meaning |
 |---|---|---|
 | `max_restarts` | `20` | auto-relaunch budget on crash/overflow |
-| `heartbeat_s` | `60` | terminal heartbeat |
 | `hang_kill_s` | `600` | no output for this long -> kill the attempt |
 | `usage_backoff_s` | `1800` | token/usage limit: back off, resume, do NOT spend a restart |
 | `usage_max_waits` | `12` | — |
@@ -96,8 +93,8 @@ anti-grind guard (signals stay; enforcement is ONE decide())
 | `journal_stall` | `15` | experiments with no journal write -> nudge |
 | `gate_n` | `2` | consecutive stuck verdicts on the SAME focus before the critic's GUARD escalation is honoured. One bad read must not clamp a legitimate deep line of work. |
 | `burst_window_s` | `60` | — |
-| `burst_max` | `25` | varying-payload flood to one endpoint |
-| `burst_hard` | `60` | — |
+| `burst_max` | `25` | varying-payload flood to one endpoint -> warn |
+| `burst_hard` | `60` | -> block |
 
 ## `[critic]`
 
@@ -107,9 +104,7 @@ one critic (replaces oversee + auditor + sameness-judge + surrender gate)
 |---|---|---|
 | `enabled` | `true` | — |
 | `interval_s` | `420` | — |
-| `style` | `"socratic"` | Socratic output contract: the critic asks what evidence supports a claim and what would falsify it. It MUST NOT emit a procedure or a "DO NEXT" order. |
-| `triggers` | `["gap-stagnation", "surface-grinding", "research-drought", "inconclusive-negative"]` | — |
-| `surrender_max` | `2` | times a clean-exit blocker may be re-opened |
+| `surrender_max` | `2` | The Socratic contract and the four stuck signals are defined in prompt/roles/critic.md and redcat/index.py:stuck_signals, not duplicated here as config nothing reads. times a clean-exit blocker may be re-audited before the solver's judgement stands |
 
 ## `[debate]`
 

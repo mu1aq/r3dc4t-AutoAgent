@@ -295,7 +295,8 @@ def _resolve_target_dir(arg: str | None) -> Path | None:
         hits = sorted({h for h in hits if h.is_dir()},
                       key=lambda p: p.stat().st_mtime, reverse=True)
         if not hits:
-            print(f"no target matching {arg!r} under var/engagements/")
+            print(f"no target matching {arg!r} under var/engagements/ "
+                  f"(redcat new, then redcat run)")
             return None
         if len(hits) > 1:
             print(_c("dim", f"  ({len(hits)} matches for {arg!r}; using the most recent: "
@@ -303,6 +304,8 @@ def _resolve_target_dir(arg: str | None) -> Path | None:
         return hits[0]
     cands = sorted((r / "var/engagements").glob("*/targets/*"),
                    key=lambda p: p.stat().st_mtime, reverse=True)
+    if not cands:
+        print("no run yet (redcat new, then redcat run)")
     return cands[0] if cands else None
 
 
@@ -311,7 +314,7 @@ def cmd_status(a) -> int:
         return cmd_gaps(a)
     td = _resolve_target_dir(a.target)
     if not td:
-        print("no target dir yet (redcat new, then redcat run)")
+        # _resolve_target_dir already said why; saying it twice is noise
         return 1
     cfg = config.load_frozen(td)
     st = state.read(td)
@@ -331,6 +334,11 @@ def cmd_status(a) -> int:
     print(f"  budget     {st['experiments']}/{cfg['budget']['ceiling']} experiments"
           f"   guard={cfg['guard']['mode']}/{st.get('guard_live','off')}"
           + ("  " + _c("bad", "HALTED") if st.get("halted") else ""))
+    cx = st.get("complexity") or {}
+    if cx:
+        print(f"  observed   complexity {cx.get('band')} (score {cx.get('score')}): "
+              f"{cx.get('hosts')} hosts, {cx.get('subnets')} subnets, "
+              f"{cx.get('domains')} domains, {cx.get('surfaces')} surfaces")
     c = st.get("conclusive", {})
     tot = sum(c.values()) or 1
     print(f"  evidence   win={c.get('success',0)} refuted={c.get('failure',0)} "
@@ -499,10 +507,12 @@ def cmd_prune(a) -> int:
 
 
 def cmd_critic(a) -> int:
-    from .critic import loop
+    from .critic import loop, surrender_audit
     td = _resolve_target_dir(a.target)
     if not td:
         return 1
+    if a.surrender_audit:
+        return surrender_audit(td)
     return loop(td, once=a.once)
 
 
@@ -682,6 +692,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("critic", help="run the critic loop (normally a sidecar)")
     s.add_argument("target", nargs="?")
     s.add_argument("--once", action="store_true")
+    s.add_argument("--surrender-audit", action="store_true",
+                   help="re-audit a clean exit that did not meet the objective")
     s.set_defaults(fn=cmd_critic)
 
     reg_desc = {"status": "where the run stands (--gaps for coverage)",

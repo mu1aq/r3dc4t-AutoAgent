@@ -115,6 +115,19 @@ def main() -> int:
                     focus, {"spent": 0, "first_experiment": st["experiments"]})
                 ph["spent"] = int(ph.get("spent", 0)) + 1
                 ph["last_experiment"] = st["experiments"]
+            # memory discipline: how long since the journal was written
+            jp = rundir / "journal.md"
+            jh = ""
+            try:
+                import hashlib as _h
+                jh = _h.sha256(jp.read_bytes()).hexdigest()[:16] if jp.is_file() else ""
+            except Exception:
+                jh = ""
+            if jh and jh != st.get("journal_fp"):
+                st["journal_fp"] = jh
+                st["journal_stall"] = 0
+            else:
+                st["journal_stall"] = int(st.get("journal_stall", 0)) + 1
             fp = _fp(tool, cmd)
             r = st.setdefault("repeat", {}).setdefault(fp, {"count": 0, "same_result": 0})
             r["count"] += 1
@@ -179,6 +192,13 @@ def main() -> int:
                "inconclusive": "inconclusive"}.get(cls)
         if key:
             c[key] = c.get(key, 0) + 1
+        # per-hypothesis inconclusive count feeds the untestable-parking rule
+        if cls == "inconclusive" and focus:
+            ph = st.setdefault("per_hypothesis", {}).setdefault(focus, {"spent": 0})
+            ph["inconclusive"] = int(ph.get("inconclusive", 0)) + 1
+        elif cls == "conclusive_success" and focus:
+            ph = st.setdefault("per_hypothesis", {}).setdefault(focus, {"spent": 0})
+            ph["inconclusive"] = 0
         for s in surfaces:
             st.setdefault("surfaces", {})[s] = st.get("surfaces", {}).get(s, 0) + 1
         fp = _fp(tool, cmd)

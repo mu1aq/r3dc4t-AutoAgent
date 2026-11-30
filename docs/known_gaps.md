@@ -110,29 +110,30 @@ integrity guard was built for. `eval/replay/test_objective.py` pins it along wit
 the property that matters most: a flag that was CAPTURED but not ACCEPTED is not a
 solve.
 
-## Declared but not enforced
+### Configuration is now the schema
+15 of 88 keys were declared and never read. All 91 are now read, asserted by
+`eval/replay/check_knobs_read.py`, because `docs/knobs.md` is generated from that
+file and presents every key as settable.
 
-`config/defaults.toml` declares 15 keys that no code reads:
+Implemented: `run.journal_keep_lines` (the journal rolls to
+`journal.archive.md` before launch, bounding what each resume re-hydrates),
+`guard.journal_stall` (a memory-discipline nudge), `guard.burst_max` (a warn tier
+below the hard block, which also tells the solver that results collected while
+throttled are inconclusive), `safety.rate_limit_per_min` (a client agreed to a pace
+as well as a scope), `safety.halt_file` (an operator with only a shell can `touch
+HALT`), `debate.cooldown_experiments` (recorded but never compared, so debates could
+chain), `claude.mcp_config` (the launcher hardcoded the path),
+`budget.untestable_max` (a vector inconclusive this many times is PARKED as
+untestable, naming the missing capability, not refuted), `budget.complexity_scale`
+(observed complexity — hosts, subnets, domains, surfaces — computed in
+`index.complexity()` and used to scale the per-hypothesis budget, so the harness
+agrees with the reasoning `prompt/system.md` asks for), and `critic.surrender_max`
+(a clean exit that misses the objective gets one critic audit of the blocker against
+the raw evidence; `REOPEN` relaunches, `STAND` accepts it).
 
-```
-claude.mcp_config          run_loop hardcodes mcp/servers.json instead
-model.judge, model.distill no second-tier model call exists yet
-run.heartbeat_s            redcat4's terminal heartbeat was dropped
-run.journal_keep_lines     journal rotation is not implemented
-budget.complexity_scale    complexity is described in the prompt, not computed
-budget.untestable_max      parking an untestable vector is prose, not accounting
-guard.journal_stall        memory-discipline nudge not implemented
-guard.burst_max            only burst_hard is checked
-critic.style, .triggers    documentation of behaviour, not read
-critic.surrender_max       the surrender gate is not implemented
-debate.cooldown_experiments  the anchor is recorded but not compared
-safety.halt_file           halt works via state.json; no file is watched
-safety.rate_limit_per_min  not enforced
-```
-
-So the "configuration is the schema" guarantee holds for 73 of 88 keys. Each of
-the above is either a dropped feature or an unfinished one; none silently does
-something different from what it says.
+Removed rather than left aspirational: `model.judge`, `model.distill` (no
+second-tier call exists), `run.heartbeat_s` (dropped feature), `critic.style` and
+`critic.triggers` (prose duplicated from the role prompt).
 
 ## Dropped defences
 
@@ -180,27 +181,25 @@ events, a stubbed `claude` binary and the offline suites:
 - the critic's real model call (tested with a stub)
 - `health_watcher`'s MOVED path, which needs a provider API
 
-## Dead code and a contract that is not real
+### Dead code removed, and the loud failure made loud
+`providers/*.is_complete()` and `redcat/classify.is_conclusive()` were deleted
+rather than documented: "done" belongs to `redcat.objective`, not to a platform, and
+the provider contract is four functions plus the optional `redcat target` actions.
+`providers/htb.reset()` is reachable now.
 
-| item | state |
-|---|---|
-| `providers/*.is_complete()` | never dispatched; everything calls `objective.complete` directly |
-| `providers/__init__.py` docstring and `developers.md` | document a five-function provider contract; only four are used |
-| `providers/htb.reset()` | no CLI path reaches it |
-| `redcat/classify.is_conclusive()` | referenced nowhere |
-| `redcat/recall.write_recall()` | referenced nowhere (see above) |
-
-Twelve `except Exception: pass` handlers swallow failures silently. Most are
-deliberate (the hook must never break a hunt, screen writes may fail), but
-`watch.py:89` swallows a **flag submission failure** — the one place a silent
-failure costs the operator a result.
+A flag submission failure is no longer swallowed. It is logged at `level: error`,
+printed to stderr and appended to `logs/.flag_errors`, and a provider *rejection* is
+reported too — a rejected proof is a result, not noise. The remaining
+`except Exception: pass` handlers are deliberate: the hook must never break a hunt,
+and a screen write may fail.
 
 ## Untested
 
-`cleanup` and `doctor` have no test. `core/run_loop.sh` is syntax-checked only; no
-branch of it has ever executed, and `core/critic.sh` is referenced by no test. Those
-two shell files are where the remaining risk sits: relaunch, usage-limit backoff,
-sidecar teardown and the VPN pre-flight have only been exercised by `--dry-run`.
+`core/run_loop.sh` is syntax-checked only; no branch of it has ever executed, and
+`core/critic.sh` is referenced by no test. Those two shell files are where the
+remaining risk sits: relaunch, usage-limit backoff, sidecar teardown, journal
+rotation, the surrender audit and the VPN pre-flight have only been exercised by
+`--dry-run`. Every Python module now has a suite.
 
 ## Suggested order
 

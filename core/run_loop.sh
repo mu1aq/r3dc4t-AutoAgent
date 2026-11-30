@@ -82,6 +82,26 @@ cd "$RUNDIR"
 # ── per-launch state reset: ONE function, not a hand-written rm list ─────────
 python3 -c "import sys;sys.path.insert(0,'$ROOT');from redcat import state;state.reset_transient('$RUNDIR')"
 
+# roll the journal before launch so each resume re-hydrates a bounded file
+python3 - "$ROOT" "$RUNDIR" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from redcat import config
+rd = Path(sys.argv[2])
+keep = int(config.load_frozen(rd)["run"]["journal_keep_lines"])
+j = rd / "journal.md"
+if j.is_file() and keep > 0:
+    lines = j.read_text(errors="replace").splitlines()
+    if len(lines) > keep:
+        head = [l for l in lines[:3] if l.startswith("#")]
+        with (rd / "journal.archive.md").open("a") as fh:
+            fh.write("\n".join(lines[len(head):-keep]) + "\n")
+        j.write_text("\n".join(head + lines[-keep:]) + "\n")
+        print(f"[journal] rolled {len(lines) - keep} lines to journal.archive.md "
+              f"(history; never re-read on resume)")
+PY
+
 # ── prompt assembly ─────────────────────────────────────────────────────────
 CFG_GET() { python3 -c "import json,sys;d=json.load(open('$RUNDIR/config.json'));print(d$1)"; }
 PROMPT_MODE="$(CFG_GET "['prompt']['mode']")"
@@ -151,8 +171,9 @@ else
   [ "$(CFG_GET "['prompt']['exclude_dynamic_sections']")" = "True" ] && \
     CLAUDE_ARGS+=( --exclude-dynamic-system-prompt-sections )
 fi
-[ "$(CFG_GET "['claude']['strict_mcp_config']")" = "True" ] && [ -f "$ROOT/mcp/servers.json" ] && \
-  CLAUDE_ARGS+=( --mcp-config "$ROOT/mcp/servers.json" --strict-mcp-config )
+MCP_CFG="$ROOT/$(CFG_GET "['claude']['mcp_config']")"
+[ "$(CFG_GET "['claude']['strict_mcp_config']")" = "True" ] && [ -f "$MCP_CFG" ] && \
+  CLAUDE_ARGS+=( --mcp-config "$MCP_CFG" --strict-mcp-config )
 # Autonomous operation. There is no interactive confirmation anywhere, which is
 # why core/hook.py enforces scope, destructive actions and the kill switch.
 [ "$(CFG_GET "['claude']['dangerously_skip_permissions']")" = "True" ] && \
@@ -342,6 +363,22 @@ from redcat import state;print(state.read('$RUNDIR')['experiments'])" 2>/dev/nul
   else
     dead=0
   fi
-  [ "$rc" = "0" ] && { echo "[redcat] solver exited cleanly without meeting the objective (blocker written?)"; break; }
+  if [ "$rc" = "0" ]; then
+    echo "[redcat] solver exited cleanly without meeting the objective"
+    # Before accepting that, let the critic audit the blocker against the evidence.
+    # The failure this guards is a surface judged dead on a test that never reached
+    # it — bounded by critic.surrender_max so a finished run is not relaunched forever.
+    if [ "$(CFG_GET "['critic']['enabled']")" = "True" ] && [ "${NO_SURRENDER:-0}" != "1" ]; then
+      if python3 -c "
+import sys;sys.path.insert(0,'$ROOT')
+from redcat.critic import surrender_audit
+sys.exit(surrender_audit('$RUNDIR'))" 2>&1 | tail -3; then
+        echo "[redcat] surrender audit re-opened the blocker — relaunching"
+        continue
+      fi
+    fi
+    echo "[redcat] blocker stands"
+    break
+  fi
   echo "[redcat] attempt exited rc=$rc — relaunching from disk memory"
 done

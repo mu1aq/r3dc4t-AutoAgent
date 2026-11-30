@@ -252,8 +252,3 @@ def reset_target(res: dict, cfg: dict) -> tuple[bool, str]:
     r = reset(cfg, res["id"])
     msg = str(r.get("message") or r.get("error") or r)
     return ("error" not in r, msg)
-
-
-def is_complete(rundir: Path, cfg: dict) -> bool:
-    from redcat.objective import complete
-    return complete(rundir, cfg)

@@ -69,6 +69,3 @@ def outcome(result: str, exit_code: int | None, root: str,
         return ("conclusive_failure", f"exit={exit_code}")
     return ("conclusive_success", "ran-clean")
 
-
-def is_conclusive(cls: str) -> bool:
-    return cls in ("conclusive_success", "conclusive_failure")

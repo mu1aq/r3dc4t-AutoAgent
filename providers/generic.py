@@ -32,9 +32,3 @@ def active(cfg: dict) -> dict:
 
 def reset(res: dict, cfg: dict) -> tuple[bool, str]:
     return (False, "generic provider: nothing to reset")
-
-
-def is_complete(rundir: Path, cfg: dict) -> bool:
-    """Objective-driven, not flag-driven: complete when the objective says so."""
-    from redcat.objective import complete
-    return complete(rundir, cfg)

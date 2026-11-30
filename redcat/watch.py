@@ -10,6 +10,7 @@ the single state object.
 from __future__ import annotations
 
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -76,8 +77,21 @@ def flag_watcher(rundir: Path, cfg: dict, log: events.Log, stop: threading.Event
                         _mark_accepted(rundir, kind)
                     else:
                         rejected.add(f"{kind}:{val}")   # never hammer a rejected value
+                        # a rejected flag is a RESULT, not noise: the operator needs
+                        # to know the proof was not accepted
+                        sys.stderr.write(f"[flags] {kind} REJECTED by the provider: "
+                                         f"{msg[:160]}\n")
         except Exception as e:
-            log.append("note", text=f"flag watcher: {type(e).__name__}: {e}")
+            # A swallowed submission failure costs the operator a result, which is
+            # the one place in this file where silence is not acceptable.
+            msg = f"flag submission FAILED: {type(e).__name__}: {e}"
+            log.append("note", actor="watcher", level="error", text=msg)
+            sys.stderr.write(f"[flags] {msg}\n")
+            try:
+                (Path(rundir) / "logs/.flag_errors").open("a").write(
+                    f"{events.utc()} {msg}\n")
+            except Exception:
+                pass
         stop.wait(20)
 
 
@@ -161,6 +175,16 @@ def status_writer(rundir: Path, cfg: dict, log: events.Log, stop: threading.Even
 
 
 def write_status(rundir: Path, cfg: dict) -> Path:
+    db = Path(rundir) / cfg["logging"]["index"]
+    if db.exists():
+        try:
+            c = index.connect(db)
+            comp = index.complexity(c)
+            c.close()
+            with state.locked(rundir) as stw:
+                stw["complexity"] = comp
+        except Exception:
+            pass
     st = state.read(rundir)
     obj = objective.status(rundir, cfg)
     tenv = _target(rundir)
@@ -172,6 +196,11 @@ def write_status(rundir: Path, cfg: dict) -> Path:
          f"evidence: win={st['conclusive'].get('success',0)} "
          f"refuted={st['conclusive'].get('failure',0)} "
          f"inconclusive={st['conclusive'].get('inconclusive',0)}"]
+    cx = st.get("complexity") or {}
+    if cx:
+        L.append(f"complexity: {cx.get('band')} (score {cx.get('score')}: "
+                 f"{cx.get('hosts')} hosts, {cx.get('subnets')} subnets, "
+                 f"{cx.get('domains')} domains, {cx.get('surfaces')} surfaces)")
     if st.get("halted"):
         L.append("HALTED by operator")
     if st.get("debate", {}).get("open"):

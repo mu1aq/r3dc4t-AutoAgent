@@ -29,6 +29,10 @@ FRESH = {
     "debate": {"open": False, "turn": "", "owner": "", "round": 0,
                "signal": "", "last_close_experiment": -10 ** 6},
     "flags": {},
+    "parked": {},
+    "complexity": {},
+    "journal_fp": "",
+    "journal_stall": 0,
     "frozen": {},
     "conclusive": {"success": 0, "failure": 0, "inconclusive": 0},
 }

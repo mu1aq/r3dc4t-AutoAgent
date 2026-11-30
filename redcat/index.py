@@ -257,6 +257,37 @@ def metrics(c: sqlite3.Connection) -> dict:
     }
 
 
+def complexity(c: sqlite3.Connection) -> dict:
+    """Observed complexity, and the band that scales the per-hypothesis budget.
+
+    prompt/system.md tells the solver to measure complexity from what it observes
+    rather than trust a difficulty label. The harness has to agree, or the budget it
+    enforces contradicts the reasoning it asks for.
+
+    Deliberately limited to what the index can SEE: distinct hosts, subnets,
+    surfaces and domains. Privilege-hop depth lives in the solver's privilege map
+    and cannot be parsed reliably, so it is not guessed at here — the band is a
+    floor on complexity, not a full measure.
+    """
+    rows = c.execute("SELECT DISTINCT target FROM events "
+                     "WHERE target IS NOT NULL AND target != ''").fetchall()
+    hosts = {r["target"].split(":")[0] for r in rows}
+    subnets, domains = set(), set()
+    for h in hosts:
+        parts = h.split(".")
+        if len(parts) == 4 and all(x.isdigit() for x in parts):
+            subnets.add(".".join(parts[:3]))
+        elif len(parts) >= 2:
+            domains.add(".".join(parts[-2:]))
+    surfaces = {r["surface"] for r in c.execute(
+        "SELECT DISTINCT surface FROM event_surfaces")} - {"local", "research", "other"}
+    score = len(hosts) + 2 * len(subnets) + len(surfaces) + 2 * len(domains)
+    band = ("low" if score <= 4 else "medium" if score <= 10
+            else "high" if score <= 20 else "extreme")
+    return {"hosts": len(hosts), "subnets": len(subnets), "domains": len(domains),
+            "surfaces": len(surfaces), "score": score, "band": band}
+
+
 def search(c: sqlite3.Connection, q: str, limit: int = 20) -> list[sqlite3.Row]:
     return c.execute("""
       SELECT e.seq,e.ts,e.cls,e.reason,e.command,e.target,

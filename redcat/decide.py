@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 import time
+from pathlib import Path
 from dataclasses import dataclass
 
 from .scope import Scope
@@ -113,6 +114,13 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
     path = str(tool_input.get("file_path") or tool_input.get("path") or "")
 
     # ── 1. operator kill switch ──────────────────────────────────────────────
+    # Either the state flag (`redcat halt`) or the file, so an operator with only a
+    # shell on the box can stop the run without the CLI.
+    halt_name = sf.get("halt_file", "HALT")
+    if halt_name and (Path(ctx.rundir) / halt_name).exists():
+        return BLOCK, _msg(
+            f"HALTED: {halt_name} exists in the run directory.",
+            f"Remove it (or run `redcat resume`) to continue.")
     if st.get("halted"):
         return BLOCK, _msg("HALTED by the operator.",
                            f"Clear it with: redcat resume {ctx.rundir}",
@@ -222,10 +230,16 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
         hyp = str(st.get("current_hypothesis") or "")
         if hyp:
             spent = int(st.get("per_hypothesis", {}).get(hyp, {}).get("spent", 0))
-            cap = int(cfg["budget"]["per_hypothesis"])
+            # Scaled by OBSERVED complexity, never by a difficulty label: a five-host
+            # two-domain environment earns more attempts per hypothesis than a single
+            # web host. The band is recomputed on the status tick, not per call.
+            band = str(st.get("complexity", {}).get("band", "medium"))
+            mult = float(cfg["budget"]["complexity_scale"].get(band, 1.0))
+            cap = max(1, round(int(cfg["budget"]["per_hypothesis"]) * mult))
             if spent >= cap and mode != "off":
                 m = _msg(
-                    f"{hyp} has used {spent}/{cap} of its attempt budget.",
+                    f"{hyp} has used {spent}/{cap} of its attempt budget "
+                    f"(complexity {band}, x{mult}).",
                     "A budget is not a wall you push through: it is the point at which",
                     "continuing costs more than re-reading the board. Either state what",
                     "NEW information the next attempt would produce, or switch.")
@@ -253,13 +267,41 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
                      "State what NEW information this attempt would produce, or switch.")
             return (BLOCK if mode == "block" else WARN), m
         b = st.get("burst", {})
-        if b.get("count", 0) >= int(g.get("burst_hard", 60)) and \
-           time.time() - b.get("window_start", 0) < int(g.get("burst_window_s", 60)):
+        fresh_window = time.time() - b.get("window_start", 0) < int(
+            g.get("burst_window_s", 60))
+        rl = int(sf.get("rate_limit_per_min", 0))
+        if rl and fresh_window and b.get("count", 0) >= rl:
+            return BLOCK, _msg(
+                f"RATE LIMIT: {b['count']} requests to {b.get('target','?')} in under "
+                f"{g.get('burst_window_s', 60)}s, and this engagement caps it at {rl}/min.",
+                "Wait for the window, or reduce concurrency. A client agreed to a",
+                "pace as well as a scope.")
+        if b.get("count", 0) >= int(g.get("burst_hard", 60)) and fresh_window:
             return BLOCK, _msg(
                 f"{b['count']} requests to one endpoint in under "
                 f"{g.get('burst_window_s',60)}s — self-DoS guard.",
                 "Slow down or change vector; you may be rate-limited already, which",
                 "makes every result INCONCLUSIVE and your conclusions worthless.")
+        if b.get("count", 0) >= int(g.get("burst_max", 25)) and fresh_window and \
+                mode != "off":
+            return WARN, (f"[burst] {b['count']} requests to {b.get('target','?')} in "
+                          f"this window. If you are being throttled, every result "
+                          f"collected now is INCONCLUSIVE — including the ones you "
+                          f"already recorded.")
+        if hyp:
+            unt = int(st.get("per_hypothesis", {}).get(hyp, {}).get("inconclusive", 0))
+            cap_u = int(cfg["budget"]["untestable_max"])
+            if unt >= cap_u and hyp not in st.get("parked", {}):
+                return WARN, _msg(
+                    f"{hyp}: {unt} materially-different attempts and not one reached "
+                    f"the mechanism.",
+                    "That is UNTESTABLE, not refuted. Park it: record in hypotheses.md",
+                    "which capability you are missing (a credential, a route, a tool, a",
+                    "foothold), and come back when you have it. Do not write it off.")
+        if int(st.get("journal_stall", 0)) >= int(g.get("journal_stall", 15)):
+            return WARN, (f"[memory] {st['journal_stall']} experiments since the last "
+                          f"journal entry. Your successor resumes from those files; "
+                          f"an unwritten loop is a loop that did not happen.")
         if exp == warn_at:
             return WARN, (f"[budget] {exp}/{ceil} experiments. Is the privilege gap smaller "
                           f"than 50 actions ago? If not, the vector is wrong, not the effort.")
