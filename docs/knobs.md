@@ -14,6 +14,7 @@ Resolution order: `config/defaults.toml` -> `config/profiles/<name>.toml`
 | `schema` | `1` | — |
 | `name` | `"r3dc4t-AutoAgent"` | The agent's own name — what it calls itself in its prompt, its reports and its status output. ONE place, so it cannot drift the way "redcat2" survived into the redcat4 tree. The CLI command, the Python package and the skill stay `redcat`: that is the toolchain identity, and the lineage (redcat1-5) is real. |
 | `lineage` | `"redcat1-5"` | — |
+| `generation` | `5` | This generation's number. The promote-main workflow refuses to publish a branch named redcat<N> unless the branch's own copy of this file says generation = N, so pushing a branch called redcat9 cannot hijack main without also editing the repository content in the same commit. |
 
 ## `[prompt]`
 

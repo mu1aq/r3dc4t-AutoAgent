@@ -92,13 +92,21 @@ Make an unfrozen config loud, and strict for in-run processes
 load_frozen() silently fell back to a live resolve()... [why it matters]
 ```
 
-## Branches
+## Branches and PRs
 
-Work on `redcat<N>`, never on `main`. `main` is a mirror that
-`.github/workflows/promote-main.yml` force-pushes from the highest-numbered
-`redcat<N>` branch; anything committed directly to `main` is lost on the next
-promotion. A `redcat<N>-suffix` branch is excluded from promotion, so use that
-shape for work in progress.
+Work on `redcat<N>`. **Send pull requests to `redcat<N>`, never to `main`** —
+`main` is a mirror that `.github/workflows/promote-main.yml` force-pushes from the
+current generation, so anything merged into `main` is lost at the next promotion.
+GitHub may default a fork's PR to `main`; change the base with the `base:`
+dropdown.
+
+Use a `redcat<N>-suffix` name for work in progress: only an exact `redcat<N>` is
+eligible for promotion.
+
+Bumping the generation means a new branch `redcat<N+1>` **and** `generation = N+1`
+in its `config/defaults.toml`. The workflow refuses a branch whose name and
+declared number disagree, which is what stops a stray branch from taking over
+`main`.
 
 ## Never commit
 

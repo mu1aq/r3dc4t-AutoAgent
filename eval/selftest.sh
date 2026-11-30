@@ -53,6 +53,9 @@ import re
 for f in ('README.md','CLAUDE.md','prompt/system.md','prompt/roles/critic.md'):
     s=open(f).read()
     assert not re.search(r'redcat[0-9]\\b(?!.*lineage)', s) or n in s, f\""
+t "generation is declared and matches the branch" "python3 eval/replay/check_generation.py"
+t "promotion workflow keeps its guards" "python3 eval/replay/check_promotion_guards.py" "it force-pushes the default branch"
+t "PR template retargets away from main" "grep -q 'retarget' .github/pull_request_template.md"
 t "tmux prefix is rc"            "python3 -c \"
 import tomllib
 assert tomllib.load(open('config/defaults.toml','rb'))['session']['tmux_prefix']=='rc'\""

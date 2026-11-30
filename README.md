@@ -64,16 +64,24 @@ redcat --profile pentest-internal run 10.0.0.15 --engagement acme-internal
 
 Each generation is its own repository with an unrelated history, so:
 
-- **`redcat<N>`** is where that generation lives. Develop here.
-- **`main`** is a force-pushed **mirror** of the highest-numbered `redcat<N>`,
-  republished by `.github/workflows/promote-main.yml` on every push to a
-  generation branch.
+- **`redcat<N>`** is where that generation lives. **Develop and send PRs here.**
+- **`main`** is a read-only, force-pushed **mirror** of the current generation,
+  republished by `.github/workflows/promote-main.yml`.
 
-Clone `main` to get the newest generation; track `redcat<N>` if you want a stable
-history. `git pull` on `main` will refuse across a generation bump, because the
-two trees share no commits — that is inherent, not a fault. A branch like
-`redcat5-wip` is ignored by the promotion, so work in progress never becomes
-`main`.
+A PR against `main` cannot land: the next promotion overwrites it. Retarget to
+`redcat5`.
+
+Clone `main` for the newest code; track `redcat<N>` for a stable history.
+`git pull` on `main` refuses across a generation bump because the two trees share
+no commits — inherent to unrelated histories, not a fault.
+
+Promotion is deliberately hard to hijack. The workflow does not run in a fork, only
+the repository owner's push triggers it, the branch name must match `redcat<N>`
+exactly (`redcat5-wip` is ignored), and the branch must **self-declare** its
+number — `redcat<N>` is published only if that branch's own
+`config/defaults.toml` says `generation = N`. So pushing a branch called
+`redcat9` cannot take over `main` without also editing repository content, which
+is a reviewable change rather than a branch name.
 
 ## Tests
 

@@ -15,6 +15,11 @@ schema = 1
 # that is the toolchain identity, and the lineage (redcat1-5) is real.
 name = "r3dc4t-AutoAgent"
 lineage = "redcat1-5"
+# This generation's number. The promote-main workflow refuses to publish a branch
+# named redcat<N> unless the branch's own copy of this file says generation = N,
+# so pushing a branch called redcat9 cannot hijack main without also editing the
+# repository content in the same commit.
+generation = 5
 
 # ── the agent's own identity/prompt ──────────────────────────────────────────
 [prompt]

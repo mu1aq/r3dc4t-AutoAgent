@@ -1,14 +1,20 @@
-# Keep `main` pointing at the highest-numbered generation branch.
+# Keep `main` pointing at the current generation branch.
 #
 # Each redcat generation is its own repository with an UNRELATED history (a fresh
-# `git init` per generation), so `main` cannot fast-forward between them. It is
-# therefore a force-pushed MIRROR, not a development branch: develop on
-# `redcat<N>`, and this workflow republishes the newest one as `main`.
+# `git init` per generation), so `main` cannot fast-forward between them. It is a
+# force-pushed MIRROR, not a development branch: develop on `redcat<N>` and this
+# workflow republishes the newest one as `main`.
 #
-# Consequence to know: anyone tracking `main` across a generation bump will see
-# a rewritten history and `git pull` will refuse. That is inherent to unrelated
-# histories, not a bug in this workflow.
-name: promote newest generation to main
+# Three guards, because a workflow that force-pushes the default branch is worth
+# being paranoid about:
+#   1. it never runs in a fork, and never for a pull_request event (a fork PR
+#      cannot trigger `push` upstream, and we do not listen for PRs at all);
+#   2. only the repository owner's push promotes;
+#   3. the branch must SELF-DECLARE its generation — `redcat<N>` is published only
+#      if that branch's own config/defaults.toml says `generation = N`. So pushing
+#      a branch named `redcat9` cannot take over `main` without also editing the
+#      repository content, which is a reviewable change rather than a branch name.
+name: promote current generation to main
 
 on:
   push:
@@ -25,6 +31,10 @@ concurrency:
 
 jobs:
   promote:
+    # guards 1 and 2
+    if: >-
+      github.event.repository.fork == false &&
+      github.actor == github.repository_owner
     runs-on: ubuntu-latest
     steps:
       - name: Checkout all refs
@@ -32,30 +42,40 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Resolve the highest generation branch
+      - name: Resolve the newest self-declared generation
         id: pick
         run: |
           set -euo pipefail
-          # Only branches named exactly redcat<digits>. A name like redcat5-wip is
-          # ignored on purpose: a work-in-progress must not become main.
+          # Exact names only: redcat5-wip must never become main.
           mapfile -t gens < <(
             git for-each-ref --format='%(refname:short)' refs/remotes/origin \
               | sed 's#^origin/##' \
               | grep -E '^redcat[0-9]+$' \
               | sort -t t -k2 -n
           )
-          if [ "${#gens[@]}" -eq 0 ]; then
-            echo "no redcat<N> branch found; nothing to promote"
+          echo "candidates: ${gens[*]:-none}"
+          winner=""; winner_sha=""
+          # Walk from the highest down and take the first that proves its own number.
+          for ((i=${#gens[@]}-1; i>=0; i--)); do
+            b="${gens[$i]}"; n="${b#redcat}"
+            decl="$(git show "origin/$b:config/defaults.toml" 2>/dev/null \
+                    | sed -n 's/^generation[[:space:]]*=[[:space:]]*\([0-9]\+\).*/\1/p' \
+                    | head -1)"
+            if [ "${decl:-}" = "$n" ]; then
+              winner="$b"; winner_sha="$(git rev-parse "origin/$b")"
+              echo "$b declares generation=$decl -> eligible"
+              break
+            fi
+            echo "::warning title=skipped $b::branch name says $n but config/defaults.toml declares '${decl:-none}' — not eligible for main"
+          done
+          if [ -z "$winner" ]; then
+            echo "::error title=nothing eligible::no redcat<N> branch declares a matching generation; main left unchanged"
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          newest="${gens[-1]}"
-          sha="$(git rev-parse "origin/$newest")"
-          echo "generations found: ${gens[*]}"
-          echo "newest: $newest ($sha)"
-          echo "branch=$newest" >> "$GITHUB_OUTPUT"
-          echo "sha=$sha"       >> "$GITHUB_OUTPUT"
-          echo "skip=false"     >> "$GITHUB_OUTPUT"
+          echo "branch=$winner"    >> "$GITHUB_OUTPUT"
+          echo "sha=$winner_sha"   >> "$GITHUB_OUTPUT"
+          echo "skip=false"        >> "$GITHUB_OUTPUT"
 
       - name: Promote it to main
         if: steps.pick.outputs.skip == 'false'
@@ -65,11 +85,11 @@ jobs:
           sha='${{ steps.pick.outputs.sha }}'
           current="$(git rev-parse origin/main 2>/dev/null || echo none)"
           if [ "$current" = "$sha" ]; then
-            echo "main already at $branch ($sha) — nothing to do"
+            echo "main already mirrors $branch ($sha) — nothing to do"
             exit 0
           fi
           echo "main: $current -> $sha ($branch)"
-          # --force, not --force-with-lease: main is a mirror of a branch that
-          # shares no history with it, so there is no lease to honour.
+          # --force, not --force-with-lease: main mirrors a branch that shares no
+          # history with it, so there is no lease to honour.
           git push --force origin "$sha:refs/heads/main"
           echo "::notice title=main promoted::main now mirrors $branch ($sha)"
