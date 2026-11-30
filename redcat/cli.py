@@ -183,6 +183,39 @@ def cmd_docs(a) -> int:
     return 0
 
 
+def cmd_eval(a) -> int:
+    """Which of this project's own criteria are met. See docs/goal.md."""
+    from .goal import MET, NOT_MET, UNMEASURED, evaluate
+    res = evaluate(fast=a.fast)
+    sp = res["spec"]
+    col = {MET: "ok", NOT_MET: "bad", UNMEASURED: "warn"}
+    print(_c("b", sp["goal"]["statement"].strip()))
+    print(_c("dim", f"  bar: {sp['goal']['capability_bar']}"))
+    print(_c("dim", f"  thesis: {sp['goal']['thesis']}"))
+    for t in res["tiers"]:
+        print()
+        print(f"{_c('b', t.key)}  {t.name}  {_c(col[t.status], t.status)}")
+        for c in t.checks:
+            tag = _c(col[c.status], f"{c.status:10}")
+            prov = _c("dim", " [provisional target]") if c.provisional else ""
+            print(f"  {tag} {c.criterion}{prov}")
+            if c.detail:
+                print(_c("dim", f"             {c.detail}"))
+    print()
+    if res["bar_met"]:
+        print(_c("ok", "BAR MET") + " — tier0 and tier1 both satisfied")
+        return 0
+    blocking = [c.criterion for t in res["tiers"][:2] for c in t.checks
+                if c.status == NOT_MET]
+    unmeasured = sum(1 for t in res["tiers"] for c in t.checks
+                     if c.status == UNMEASURED)
+    print(_c("bad", "BAR NOT MET") + f" — {len(blocking)} failing, {unmeasured} unmeasured")
+    for b in blocking:
+        print(f"  failing: {b}")
+    print(_c("dim", "  UNMEASURED is not failure and not success: nothing has been run."))
+    return 1
+
+
 def cmd_new(a) -> int:
     d = E.create(a.name, a.profile, a.scope or [])
     print(f"engagement: {d}")
@@ -482,6 +515,7 @@ def cmd_run(a) -> int:
 # cannot be added without being placed.
 GROUPS = [
     ("setup",    "first run and health",        ["init", "doctor", "fetch", "config"]),
+    ("goal",     "what this project is for",    ["eval"]),
     ("engage",   "define and launch work",      ["new", "run"]),
     ("watch",    "while it runs",               ["attach", "status", "halt", "resume"]),
     ("results",  "what came out",               ["findings", "report", "cleanup", "recall"]),
@@ -539,6 +573,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--diff", action="store_true")
     s.add_argument("--check", action="store_true")
     s.set_defaults(fn=cmd_config)
+
+    s = sub.add_parser("eval", description="which project criteria are met",
+                       help="score the project against config/goal.toml")
+    s.add_argument("--fast", action="store_true", help="skip the offline suites")
+    s.set_defaults(fn=cmd_eval)
 
     s = sub.add_parser("new", description="create an engagement (scope + authorization)", help="create an engagement")
     s.add_argument("name")

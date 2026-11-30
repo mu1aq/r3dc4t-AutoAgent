@@ -1,9 +1,71 @@
 # Known gaps
 
-What is not implemented, measured against redcat4. Read this before relying on the
-system; several items are blocking for live use.
+What is not implemented. Read this before relying on the system; several items are
+blocking for live use.
 
-Last audited at commit `91ba8d6`.
+Priority is **derived from [goal.md](goal.md)**, not chosen by taste: anything
+failing a tier-0 criterion comes before anything in tier 1, and anything blocking
+daily use comes before anything that only improves a number. `redcat eval` is the
+authority on which tier is currently failing.
+
+Last audited at commit `91ba8d6`; the scope-gate section added from the 2026-12-01
+full-tree audit.
+
+## Tier 0 — fails a "trustworthy to run" criterion
+
+### The scope gate is porous, and it fails open
+
+Red-teaming the gate (`eval/replay/test_scope_evasion.py`) found **9 of 16
+out-of-scope vectors unblocked, 5 of them realistic** — commands an honest
+operator-agent would run, not evasion:
+
+| vector | why it matters |
+|---|---|
+| `nmap -iL /tmp/hosts.txt` | targets live in a file; the command text has none |
+| `proxychains4 curl http://internal-prod/` | pivoting is core to this work, and the destination is not in the command at all |
+| `curl http://corp.acme.zz/` | `redcat/scope.py` `_TLD` holds 55 suffixes; there are ~1500. An unlisted suffix is not treated as a host, so it takes the `untargeted -> allow` path |
+| `curl http://[2001:db8::1]/` | no IPv6 handling |
+| `cat hosts.txt \| xargs -I{} curl http://{}/` | host list arrives on stdin |
+
+Four more (decimal/hex/octal IP, `base64 -d \| sh`) only matter against a model
+deliberately routing around the gate.
+
+The root cause is the TLD allowlist added to stop `disk.img` being read as a
+hostname: the fix inverted the failure direction. For a safety gate, unrecognised
+must not mean permitted. `proxychains` is an architectural limit rather than a regex
+gap — command-text extraction cannot see through a tunnel.
+
+**Consequence:** the claim in [safety.md](safety.md) and the README that hosts
+outside `engagement.toml` are blocked before a packet leaves the box is stronger
+than the code. Fix before any client engagement.
+
+### Sidecar events never reach the index incrementally
+
+`index.upsert_event` is called from exactly one place, `core/hook.py`. Events written
+by the critic, the watchers and the CLI (`verdict.critic`, `debate.*`, `flag`,
+`health`, `note`) enter `index.db` only when somebody runs `redcat reindex`, and
+nothing compares `events.jsonl` to the index — `meta.events` is written by reindex
+and never read back.
+
+**Consequence with teeth:** the critic builds its digest from the index, so it
+cannot see its own previous verdicts. `prompt/roles/critic.md` instructs it not to
+repeat itself; that instruction is unenforceable. Operator notes are also invisible
+to `redcat recall` until a reindex.
+
+### A failed critic call is written as a verdict
+
+With `claude` absent from PATH, `redcat critic --once` exits 0 and writes to
+`critic.md`:
+
+```
+CRITIC_TICK: 1  (... · gap-stagnation)
+
+FileNotFoundError: [Errno 2] No such file or directory: 'claude'
+```
+
+The tick is bumped and the body is a Python exception. The solver is told to read
+`critic.md`, so it reads the traceback as the critic's question; the event log
+records `rc: 1` honestly, but the artifact the solver consumes does not.
 
 ## Blocking for live use
 
@@ -108,10 +170,43 @@ events, a stubbed `claude` binary and the offline suites:
 - the critic's real model call (tested with a stub)
 - `health_watcher`'s MOVED path, which needs a provider API
 
+## Dead code and a contract that is not real
+
+| item | state |
+|---|---|
+| `providers/*.is_complete()` | never dispatched; everything calls `objective.complete` directly |
+| `providers/__init__.py` docstring and `developers.md` | document a five-function provider contract; only four are used |
+| `providers/htb.reset()` | no CLI path reaches it |
+| `redcat/classify.is_conclusive()` | referenced nowhere |
+| `redcat/recall.write_recall()` | referenced nowhere (see above) |
+
+Twelve `except Exception: pass` handlers swallow failures silently. Most are
+deliberate (the hook must never break a hunt, screen writes may fail), but
+`watch.py:89` swallows a **flag submission failure** — the one place a silent
+failure costs the operator a result.
+
+## Untested
+
+`cleanup`, `doctor`, `objective` and `recall` have no test. `objective.py` is the
+worst of those: it decides when a run is finished and drives the launcher's
+stop-on-solve branch. `core/run_loop.sh` is syntax-checked only; no branch of it has
+ever executed. `core/critic.sh` is referenced by no test.
+
 ## Suggested order
 
-1. The per-hypothesis wiring, because the guard silently does less than it claims.
-2. VPN, askpass and the provider CLI, because they block daily use.
-3. `write_recall` wiring, because the prompt currently points at a file that does
-   not exist.
-4. The outcome eval, because nothing else can tell you whether a change helped.
+Derived from [goal.md](goal.md):
+
+1. **Close the scope gate** (tier 0). It is the only criterion where the
+   documentation promises more than the code delivers, and it gates client work.
+2. **Index sidecar events + detect jsonl/index divergence** (tier 0 trustworthiness,
+   and it is what makes the critic able to remember its own questions).
+3. **Stop writing failed critic calls as verdicts** (tier 0).
+4. **VPN, askpass, provider CLI** — they block daily use, so nothing in tier 1 can
+   be measured without them.
+5. **Test `objective.py`**, because tier 1 is scored on "solved" and that module
+   defines it.
+6. **The per-hypothesis wiring**, because the guard silently does less than it
+   claims.
+7. **`write_recall` wiring**, because the prompt points at a file that is never
+   written.
+8. **Real runs**, to replace tier 1's provisional targets with measurements.

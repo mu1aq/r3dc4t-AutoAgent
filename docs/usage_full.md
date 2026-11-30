@@ -3,8 +3,8 @@
 Every command and every option. Configuration values live in [knobs.md](knobs.md)
 (generated from `config/defaults.toml`) and are not repeated here.
 
-`redcat --help` lists commands in five groups: **setup** (init, doctor, fetch,
-config), **engage** (new, run), **watch** (attach, status, halt, resume),
+`redcat --help` lists commands in six groups: **setup** (init, doctor, fetch,
+config), **goal** (eval), **engage** (new, run), **watch** (attach, status, halt, resume),
 **results** (findings, report, cleanup, recall), **maintain** (learn, prune,
 reindex). `critic`, `gaps` and `prompt` still work but are hidden: `gaps` is
 `status --gaps` and `prompt` is `config prompt`.
@@ -55,6 +55,13 @@ skipped. Nothing is committed.
 - `docs` regenerates `docs/knobs.md`.
 
 ---
+
+### `redcat eval [--fast]`
+Scores the project against `config/goal.toml` and prints every criterion as
+**MET**, **NOT MET** or **UNMEASURED**, grouped by tier. Exit 1 unless tiers 0 and 1
+are both met. `--fast` skips running the offline suites. UNMEASURED is distinct from
+NOT MET on purpose: it means nothing has been run, which is neither a pass nor a
+failure. See [goal.md](goal.md).
 
 ## Engagements
 

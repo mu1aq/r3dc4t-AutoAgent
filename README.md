@@ -11,6 +11,22 @@ it from a prompt in a loop into something whose conclusions you can check.
 `core/hook.py` is the only control between the model and the network. Read
 [docs/safety.md](docs/safety.md) before pointing it at anything.
 
+## Goal
+
+> A personal penetration-testing agent that works on real authorized engagements,
+> not only lab boxes: it reasons from evidence it can be checked against, stays
+> inside the scope it was given, and produces a report somebody can act on.
+
+The bar that makes that falsifiable is **solving HTB Insane machines**, and the
+thesis is that the harness — not the prompt — is what lifts capability above the
+bare model. [docs/goal.md](docs/goal.md) states the success criteria;
+`config/goal.toml` holds the checkable form; `redcat eval` scores the project
+against it and reports **MET / NOT MET / UNMEASURED** per criterion.
+
+```bash
+redcat eval          # which of this project's own criteria are met
+```
+
 ## Quick start
 
 ```bash
@@ -51,6 +67,7 @@ redcat --profile pentest-internal run 10.0.0.15 --engagement acme-internal
 
 | | |
 |---|---|
+| [goal.md](docs/goal.md) | **what this is for and how you would know it worked** |
 | [quick_usage.md](docs/quick_usage.md) | the first ten minutes |
 | [usage_full.md](docs/usage_full.md) | every command and flag |
 | [knobs.md](docs/knobs.md) | configuration reference (generated) |
@@ -97,10 +114,20 @@ failure in the predecessor.
 
 ## Status
 
+`redcat eval` is the authority. At the last audit:
+
+| tier | | |
+|---|---|---|
+| 0 | trustworthy to run | **NOT MET** — doctor blockers on a fresh checkout, and 9 of 16 out-of-scope vectors are not blocked |
+| 1 | lab capability (the bar) | **UNMEASURED** — no real run exists yet |
+| 2 | engagement capability | **UNMEASURED** — no real engagement yet |
+| 3 | handoff | partly met; a second operator has not tried it |
+
 Working: evidence pipeline, scope and safety enforcement, the critic and its
 blocking debate, the live board, findings and reports, cleanup tracking,
 cross-engagement recall, HTB provider with hands-off token refresh.
 
-Not yet: VPN auto-connect, `sudo -A` wiring, the per-hypothesis guard layer, and
-the outcome eval — see [known_gaps.md](docs/known_gaps.md). Pro Labs are not
-supported and the design is deliberately open; see [roadmap.md](docs/roadmap.md).
+Not yet: closing the scope gate, VPN auto-connect, `sudo -A` wiring, the
+per-hypothesis guard layer, and real runs to replace the provisional targets — see
+[known_gaps.md](docs/known_gaps.md). Pro Labs are deliberately open; see
+[roadmap.md](docs/roadmap.md).

@@ -166,6 +166,14 @@ the one synchronous channel: an atomic ownership claim, turn-based, bounded by
 rounds, with a hang release so a dead critic cannot wedge the solver. The solver
 may rebut with evidence **and be right**.
 
+## What this is for
+
+`docs/goal.md` states the project goal, the capability bar (HTB Insane), the four
+tiers of success criteria and the non-goals. `config/goal.toml` is the checkable
+form and `redcat eval` scores against it, reporting MET / NOT MET / UNMEASURED per
+criterion. When deciding whether a change is worth making, that file is the
+authority — not taste.
+
 ## Invariants
 
 1. No absolute path in generated state.
@@ -188,7 +196,7 @@ may rebut with evidence **and be right**.
 | what counts as conclusive | `config/surfaces.toml` `[[classify]]` |
 | surface labels | `config/surfaces.toml` `[match]` (closed whitelist) |
 | a knob | `config/defaults.toml` only, then `redcat config docs` |
-| a lab or platform | `providers/<name>.py` — `resolve`, `start`, `stop`, `submit_proof`, `is_complete` |
+| a lab or platform | `providers/<name>.py` — `resolve`, `start`, `stop`, `submit_proof`. (`is_complete` is declared in both providers but never dispatched; `objective.complete` is called directly. See known_gaps.md.) |
 | what "done" means | `redcat/objective.py` |
 | a dependency | `config/toolchain.toml`, with `loses:` if optional |
 | the live board | `redcat/tui.py` (curses, stdlib only) |

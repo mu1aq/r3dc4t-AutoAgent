@@ -1,6 +1,8 @@
 # CLAUDE.md — working ON r3dc4t-AutoAgent (redcat5)
 
-Short orientation for editing this codebase. The full architecture, data
+Short orientation for editing this codebase. **What this project is for and
+how you would know it worked is `docs/goal.md`** (checkable form:
+`config/goal.toml`, scored by `redcat eval`). The full architecture, data
 model and invariants are in `docs/developers.md`; conventions and tests in
 `docs/contribute.md`; what does not work yet in `docs/known_gaps.md`; open
 design questions (Pro Labs, setup customisation) in `docs/roadmap.md`.
@@ -9,7 +11,9 @@ Operator docs start at `README.md`.
 ## What it is
 
 A harness around Claude Code headless (`claude -p`) that runs one authorized
-engagement autonomously. The model supplies reasoning; this folder supplies
+engagement autonomously. The bar it is aiming at is solving HTB Insane machines,
+and the thesis is that the harness — not the prompt — is what lifts capability
+above the bare model; `docs/goal.md` says how that is judged. The model supplies reasoning; this folder supplies
 evidence, memory, scope enforcement and measurement. Lineage: redcat1-4; redcat5
 keeps their proven engine and replaces the data and config layers.
 
