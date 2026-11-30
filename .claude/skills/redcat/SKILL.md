@@ -1,6 +1,6 @@
 ---
 name: redcat
-description: Route a red-team operator to the one reference, probe or recipe that answers a specific open question — what an error or protocol means, how to design a test that falsifies a hypothesis, or how to get a mechanically fiddly step (request signing, ticket handling, PTY upgrade, encoding) right. Use when you hit something you do not know. Not a playbook library: it contains no attack procedures.
+description: Route r3dc4t-AutoAgent (red-team operator) to the one reference, probe or recipe that answers a specific open question — what an error or protocol means, how to design a test that falsifies a hypothesis, or how to get a mechanically fiddly step (request signing, ticket handling, PTY upgrade, encoding) right. Use when you hit something you do not know. Not a playbook library: it contains no attack procedures.
 allowed-tools: Read, Grep, Glob, Bash, WebSearch, WebFetch
 ---
 

@@ -151,7 +151,7 @@ def write_status(rundir: Path, cfg: dict) -> Path:
     st = state.read(rundir)
     obj = objective.status(rundir, cfg)
     tenv = _target(rundir)
-    L = [f"# status — {events.utc()}", "",
+    L = [f"# {cfg.get('meta', {}).get('name', 'redcat')} status — {events.utc()}", "",
          f"target: {tenv.get('target_name','?')} ({tenv.get('target_ip','?')})",
          f"objective ({obj['kind']}): {'MET' if obj['done'] else 'open'} "
          f"need={obj['need']} have={obj['have']}",

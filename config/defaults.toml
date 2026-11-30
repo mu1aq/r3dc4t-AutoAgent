@@ -9,6 +9,12 @@
 
 [meta]
 schema = 1
+# The agent's own name — what it calls itself in its prompt, its reports and its
+# status output. ONE place, so it cannot drift the way "redcat2" survived into the
+# redcat4 tree. The CLI command, the Python package and the skill stay `redcat`:
+# that is the toolchain identity, and the lineage (redcat1-5) is real.
+name = "r3dc4t-AutoAgent"
+lineage = "redcat1-5"
 
 # ── the agent's own identity/prompt ──────────────────────────────────────────
 [prompt]
@@ -161,7 +167,7 @@ ip_recheck_s = 90          # while DOWN, re-ask the provider whether the box mov
 
 # ── sessions ─────────────────────────────────────────────────────────────────
 [session]
-tmux_prefix = "rc5"
+tmux_prefix = "rc"
 status_interval_s = 120    # status snapshot (redcat4 used 600s — too stale to steer)
 
 # ── HTB provider (one provider among several) ────────────────────────────────

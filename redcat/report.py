@@ -27,7 +27,9 @@ def render(rundir: Path | str, out: Path | None = None) -> Path:
 
     a = eng.get("authorization", {})
     L: list[str] = []
+    agent = cfg.get("meta", {}).get("name", "redcat")
     L.append(f"# {eng.get('engagement', {}).get('name', rundir.name)} — engagement report")
+    L.append(f"_prepared by {agent} ({cfg.get('meta', {}).get('lineage', '')})_")
     L.append("")
     L.append(f"_generated {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}_")
     L.append("")

@@ -37,6 +37,21 @@ labels=set(d['labels'])
 bad=[v for v in d['match'].values() if v not in labels]
 assert not bad, bad\""
 
+t "agent name has ONE source and no drift" "python3 -c \"
+import tomllib,glob
+d=tomllib.load(open('config/defaults.toml','rb'))['meta']
+n=d['name']
+assert n=='r3dc4t-AutoAgent', n
+# the name must appear in the prompt the agent reads, and nowhere stale
+assert n in open('prompt/system.md').read(), 'operator prompt does not name the agent'
+import re
+for f in ('README.md','CLAUDE.md','prompt/system.md','prompt/roles/critic.md'):
+    s=open(f).read()
+    assert not re.search(r'redcat[0-9]\\b(?!.*lineage)', s) or n in s, f\""
+t "tmux prefix is rc"            "python3 -c \"
+import tomllib
+assert tomllib.load(open('config/defaults.toml','rb'))['session']['tmux_prefix']=='rc'\""
+
 echo "── model policy (PORTED VERBATIM — must not drift) ──"
 t "orchestrator pinned to opus-4-8" "python3 -c \"
 import sys,tomllib;sys.path.insert(0,'.')

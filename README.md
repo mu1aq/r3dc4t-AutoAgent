@@ -1,4 +1,6 @@
-# redcat5
+# r3dc4t-AutoAgent
+
+`redcat5` — fifth generation of the redcat lineage.
 
 An autonomous red-team operator harness. The engine is Claude Code headless; this
 folder is the infrastructure that makes it reason from evidence, keeps it inside

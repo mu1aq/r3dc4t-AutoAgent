@@ -1,4 +1,4 @@
-# CLAUDE.md — working ON redcat5
+# CLAUDE.md — working ON r3dc4t-AutoAgent (redcat5)
 
 Orientation for editing this codebase. Operator docs are `README.md`.
 

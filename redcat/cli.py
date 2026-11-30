@@ -398,7 +398,8 @@ def cmd_run(a) -> int:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser("redcat", description="autonomous red-team operator harness")
+    p = argparse.ArgumentParser(
+        "redcat", description="r3dc4t-AutoAgent — autonomous red-team operator harness")
     p.add_argument("--profile", default="htb-box", help="config/profiles/<name>.toml")
     sub = p.add_subparsers(dest="cmd", required=True)
 
