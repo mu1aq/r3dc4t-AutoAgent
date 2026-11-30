@@ -95,14 +95,27 @@ def freeze(cfg: dict, dest: Path) -> Path:
     return dest
 
 
-def load_frozen(engagement_dir: Path | str) -> dict:
-    """What every in-run process calls. Falls back to live resolution for CLI use."""
+def load_frozen(engagement_dir: Path | str, strict: bool = False) -> dict:
+    """What every in-run process calls.
+
+    The fallback to a live resolve() is for CLI convenience outside a run. Inside
+    a run it is a correctness hazard: the hook would enforce a config the launch
+    never froze, so a knob changed mid-engagement would take effect silently and
+    the run's own config.json would no longer describe what happened. strict=True
+    refuses instead, and the frozen dict records when a fallback happened.
+    """
     p = Path(engagement_dir).resolve()
     for cand in [p, *list(p.parents)[:4]]:
         f = cand / "config.json"
         if f.is_file():
             return json.loads(f.read_text())
-    return resolve()
+    if strict:
+        raise SystemExit(
+            f"no frozen config.json at or above {p} — this process must run inside a "
+            f"target directory created by `redcat run`, not resolve its own config")
+    cfg = resolve()
+    cfg["_resolved"]["fallback"] = str(p)
+    return cfg
 
 
 def diff_from_default(cfg: dict, r: Path | None = None) -> dict:

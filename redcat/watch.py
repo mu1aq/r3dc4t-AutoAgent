@@ -181,7 +181,7 @@ def write_status(rundir: Path, cfg: dict) -> Path:
 
 def run(rundir: str | Path) -> int:
     rundir = Path(rundir).resolve()
-    cfg = config.load_frozen(rundir)
+    cfg = config.load_frozen(rundir, strict=True)
     log = events.Log(rundir, cfg)
     stop = threading.Event()
     ts = [threading.Thread(target=f, args=(rundir, cfg, log, stop), daemon=True)

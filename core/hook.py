@@ -62,6 +62,13 @@ def main() -> int:
     (rundir / "logs/.hook_alive").write_text(str(int(time.time())))
 
     cfg = config.load_frozen(rundir)
+    if cfg.get("_resolved", {}).get("fallback"):
+        # Loud on purpose: the hook is the ONLY control, so enforcing an unfrozen
+        # config means enforcing something the operator never launched.
+        sys.stderr.write(
+            "[hook] WARNING: no frozen config.json found — falling back to live "
+            "defaults. Scope and budgets may not match this run. Fix: relaunch via "
+            "`redcat run`, or `redcat doctor --fix`.\n")
     log = events.Log(rundir, cfg)
     tool = data.get("tool_name") or "?"
     tin = data.get("tool_input") or {}

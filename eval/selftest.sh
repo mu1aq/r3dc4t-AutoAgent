@@ -71,6 +71,15 @@ for f in glob.glob('.claude/agents/*.md'):
     m=re.search(r'^model: (.+)$',s,re.M).group(1).strip()
     assert want.get(n)==m, (n,m,want.get(n))\""
 
+t "in-run processes refuse an unfrozen config" "python3 -c \"
+import sys,tempfile;sys.path.insert(0,'.')
+from redcat import config
+try:
+    config.load_frozen(tempfile.mkdtemp(), strict=True); raise AssertionError('should have refused')
+except SystemExit: pass
+c=config.load_frozen(tempfile.mkdtemp())
+assert c['_resolved'].get('fallback'), 'a fallback must be recorded, not silent'\"" "the hook enforcing an unfrozen config enforces what was never launched"
+
 echo "── prompt ──"
 t "core prompt exists and is lean" "python3 -c \"
 import os;s=os.path.getsize('prompt/system.md')

@@ -189,7 +189,7 @@ def drive_debate(rundir: Path, cfg: dict, log: events.Log, sysf: Path) -> str:
 def loop(rundir: str | Path, once: bool = False) -> int:
     rundir = Path(rundir).resolve()
     root = run_root(rundir)
-    cfg = config.load_frozen(rundir)
+    cfg = config.load_frozen(rundir, strict=True)
     log = events.Log(rundir, cfg)
     sysf = root / "prompt/roles/critic.md"
     interval = int(cfg["critic"]["interval_s"])
