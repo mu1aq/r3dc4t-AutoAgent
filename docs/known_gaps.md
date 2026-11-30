@@ -71,33 +71,44 @@ launcher and both shown by `--dry-run`:
 
 ## Blocking for live use
 
-| gap | detail |
-|---|---|
-| **`recall.md` is never written** | `redcat/recall.py:write_recall()` is defined and never called, so the file the prompt tells the agent to read does not exist during a run. `redcat recall` from the CLI does work |
+Nothing currently blocks daily use. What remains is measurement and cleanup, below.
 
-## Structural: the per-hypothesis layer is unwired
+### The per-hypothesis layer — wired
+`decide()` read `current_hypothesis`, `frozen` and `guard_live` while nothing wrote
+them, so freezes and per-hypothesis budgets could never fire and
+`wasted_effort_ratio` was structurally `0.0` — which read as "no waste" rather than
+"not measurable".
 
-These state keys are read by `decide()` and written by nothing:
+The solver keeps a `FOCUS:` line at the top of `hypotheses.md`; the hook reads it,
+records it in state, accrues per-hypothesis spend, and stamps every event with
+`hyp`. `decide()` now enforces the per-hypothesis budget, and the critic owns the
+two mechanical levers: `FREEZE: H3 — reason` freezes a hypothesis (resumable with
+new evidence) and `GUARD: warn|block` raises the live level, honoured only after
+`guard.gate_n` consecutive stuck verdicts on the same focus so one bad read cannot
+clamp legitimate deep work. Relaxing with `GUARD: off` is immediate.
 
-```
-state["current_hypothesis"]   read only
-state["frozen"]               read only
-state["guard_live"]           read only  (no escalation path)
-events.hyp                    never populated
-```
+Judgement stays with the model — a number cannot tell deep enumeration from
+grinding — but the consequence is mechanical, because a solver can ride through a
+question. `eval/replay/test_hypothesis_layer.py` covers all of it, including that
+`wasted_effort_ratio` is no longer structurally zero.
 
-Consequences:
+### `recall.md` is written
+Terms are derived from the surfaces the run has actually touched plus the
+service/version facts in `worldmodel.md`, refreshed on the status tick only when
+those change. A surface label is metadata rather than text, so surface precedent is
+queried by metadata — the full-text path cannot find "kerberos" in
+`getuserspns.py ...`. The file now exists from scaffold time, so the instruction in
+`prompt/system.md` is never a dead pointer, and it says plainly when no prior
+engagement touched the technology.
 
-- Per-hypothesis freezes and budgets **never fire**. The global ceiling, repeat
-  block, burst guard, scope, destructive gates and the debate all work.
-- The guard's live-level escalation ladder does not exist.
-- `wasted_effort_ratio` is structurally always `0.0`. Earlier output showing `0.0`
-  meant *not measurable*, not *no waste*.
-
-redcat4 had this working through `ledger.json` (the agent's machine-readable
-intent mirror) plus `accounting.json`. redcat5 has no `ledger.json` and no
-replacement. Fixing it means deciding who writes the current hypothesis — the
-agent via a small CLI, or the hook by parsing `hypotheses.md`.
+### `objective.py` is tested, and had a false-win bug
+It decides when a run is finished, so the launcher kills the solver and the provider
+stops a paid machine on it — and it had no test. Writing one found that a
+`flags.txt` holding `user=` and `root=` with **empty values** read as solved,
+because key presence was the whole check. That is the false-win class redcat4's flag
+integrity guard was built for. `eval/replay/test_objective.py` pins it along with
+the property that matters most: a flag that was CAPTURED but not ACCEPTED is not a
+solve.
 
 ## Declared but not enforced
 
@@ -186,10 +197,10 @@ failure costs the operator a result.
 
 ## Untested
 
-`cleanup`, `doctor`, `objective` and `recall` have no test. `objective.py` is the
-worst of those: it decides when a run is finished and drives the launcher's
-stop-on-solve branch. `core/run_loop.sh` is syntax-checked only; no branch of it has
-ever executed. `core/critic.sh` is referenced by no test.
+`cleanup` and `doctor` have no test. `core/run_loop.sh` is syntax-checked only; no
+branch of it has ever executed, and `core/critic.sh` is referenced by no test. Those
+two shell files are where the remaining risk sits: relaunch, usage-limit backoff,
+sidecar teardown and the VPN pre-flight have only been exercised by `--dry-run`.
 
 ## Suggested order
 
@@ -199,10 +210,8 @@ Derived from [goal.md](goal.md). Items 1-3 are done; see "Resolved since the aud
 2. ~~Index sidecar events + detect divergence~~ — done.
 3. ~~Stop writing failed critic calls as verdicts~~ — done.
 4. ~~VPN, askpass, provider CLI~~ — done.
-5. **Test `objective.py`**, because tier 1 is scored on "solved" and that module
-   defines it.
-6. **The per-hypothesis wiring**, because the guard silently does less than it
-   claims.
-7. **`write_recall` wiring**, because the prompt points at a file that is never
-   written.
-8. **Real runs**, to replace tier 1's provisional targets with measurements.
+5. ~~Test `objective.py`~~ — done, and it found a false-win bug.
+6. ~~The per-hypothesis wiring~~ — done.
+7. ~~`write_recall` wiring~~ — done.
+8. **Real runs**, to replace tier 1's provisional targets with measurements. This is
+   now the only thing standing between the project and a measured tier 1.

@@ -56,7 +56,14 @@ sets how much enumeration and research this target deserves. A five-hop gap
 across two trust boundaries earns research before every hop. A one-hop gap does
 not.
 
-**HYPOTHESIZE.** Each entry on the board carries four things: the claim, the
+**HYPOTHESIZE.** Keep the `FOCUS:` line at the top of `hypotheses.md` naming the
+hypothesis you are testing right now, and update it the moment you switch. The
+harness attributes every action to it: that is how a per-hypothesis budget, a
+freeze, and your own wasted-effort measure become possible. Actions taken with no
+focus are counted as unattributed effort, which is how a run looks busy and proves
+nothing.
+
+Each entry on the board carries four things: the claim, the
 observation that suggests it, **the single test whose result would kill it**, and
 the privilege it would gain. A hypothesis you cannot falsify is a wish. Rank by
 (gap closed) ÷ (cost to test).

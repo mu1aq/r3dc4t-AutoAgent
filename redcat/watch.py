@@ -139,9 +139,22 @@ def health_watcher(rundir: Path, cfg: dict, log: events.Log, stop: threading.Eve
 
 
 def status_writer(rundir: Path, cfg: dict, log: events.Log, stop: threading.Event) -> None:
+    """status.md plus recall.md. recall was defined and never called, so the file
+    prompt/system.md tells the agent to read did not exist during a run."""
+    last_terms: list[str] = []
     while not stop.is_set():
         try:
             write_status(rundir, cfg)
+        except Exception:
+            pass
+        try:
+            from . import recall
+            terms = recall.terms_for(rundir, cfg)
+            # only rewrite when the observed surfaces changed: redcat4 regenerated
+            # this every tick regardless, which is noise in the run dir
+            if terms and terms != last_terms:
+                recall.write_recall(Path(rundir), terms)
+                last_terms = terms
         except Exception:
             pass
         stop.wait(int(cfg["session"].get("status_interval_s", 120)))

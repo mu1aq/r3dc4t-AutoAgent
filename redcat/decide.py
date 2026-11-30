@@ -220,6 +220,16 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
                 "Write your blocker (what is unproven and what capability is missing),",
                 "then stop. A ceiling is not a failure — it is the end of this budget.")
         hyp = str(st.get("current_hypothesis") or "")
+        if hyp:
+            spent = int(st.get("per_hypothesis", {}).get(hyp, {}).get("spent", 0))
+            cap = int(cfg["budget"]["per_hypothesis"])
+            if spent >= cap and mode != "off":
+                m = _msg(
+                    f"{hyp} has used {spent}/{cap} of its attempt budget.",
+                    "A budget is not a wall you push through: it is the point at which",
+                    "continuing costs more than re-reading the board. Either state what",
+                    "NEW information the next attempt would produce, or switch.")
+                return (BLOCK if mode == "block" else WARN), m
         if hyp and hyp in st.get("frozen", {}):
             fr = st["frozen"][hyp]
             if mode == "block":

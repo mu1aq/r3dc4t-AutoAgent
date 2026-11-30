@@ -287,6 +287,9 @@ from redcat import events
 l=events.Log(Path(tempfile.mkdtemp()),{'logging':{}})
 for i in range(5): l.append('note',i=i)
 assert [e['seq'] for e in l.read()]==[1,2,3,4,5]\""
+t "hypothesis-layer suite passes" "python3 eval/replay/test_hypothesis_layer.py" "focus attribution, per-hypothesis budget, freeze, guard escalation"
+t "recall suite passes" "python3 eval/replay/test_recall.py" "the prompt points at recall.md; it must exist and carry precedent"
+t "objective suite passes" "python3 eval/replay/test_objective.py" "it defines solved, and the launcher kills the solver on it"
 t "index integrity suite passes" "python3 eval/replay/test_index_integrity.py" "sidecar events, drift detection, findings survive a rebuild"
 t "index rebuilds from events alone" "python3 -c \"
 import sys,tempfile;sys.path.insert(0,'.')

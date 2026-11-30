@@ -94,6 +94,7 @@ anti-grind guard (signals stay; enforcement is ONE decide())
 | `identical_result_limit` | `2` | same cmd returned the same bytes this many times -> block |
 | `stall_experiments` | `12` | experiments on one hypothesis with no new evidence -> ask judge |
 | `journal_stall` | `15` | experiments with no journal write -> nudge |
+| `gate_n` | `2` | consecutive stuck verdicts on the SAME focus before the critic's GUARD escalation is honoured. One bad read must not clamp a legitimate deep line of work. |
 | `burst_window_s` | `60` | — |
 | `burst_max` | `25` | varying-payload flood to one endpoint |
 | `burst_hard` | `60` | — |

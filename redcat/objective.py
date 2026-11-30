@@ -13,13 +13,24 @@ KINDS = ("flags", "access", "coverage", "report")
 
 
 def _flags(rundir: Path) -> dict:
+    """Captured proof values. An EMPTY value is not a capture.
+
+    Key presence used to be enough, so a flags.txt holding `user=` and `root=` read
+    as solved — the launcher would kill the solver and, with a provider, terminate
+    the machine. A false win is the one failure mode this check exists to prevent.
+    """
     f = rundir / "flags.txt"
     out: dict[str, str] = {}
-    if f.is_file():
-        for line in f.read_text(errors="replace").splitlines():
-            if "=" in line:
-                k, v = line.split("=", 1)
-                out[k.strip().lower()] = v.strip()
+    if not f.is_file():
+        return out
+    for line in f.read_text(errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k, v = k.strip().lower(), v.strip()
+        if k and v:
+            out[k] = v
     return out
 
 

@@ -141,7 +141,7 @@ def scaffold_target(engdir: Path, res: dict, cfg: dict, r: Path | None = None) -
         }.items()))
     seeds = {
         "worldmodel.md": _WORLDMODEL, "hypotheses.md": _HYPOTHESES,
-        "journal.md": _JOURNAL, "flags.txt": "",
+        "journal.md": _JOURNAL, "flags.txt": "", "recall.md": _RECALL,
     }
     for name, body in seeds.items():
         p = d / name
@@ -186,7 +186,15 @@ _WORLDMODEL = """# worldmodel — VERIFIED facts only. An unverified claim belon
 
 _HYPOTHESES = """# hypotheses — the ranked board. Each entry carries what would FALSIFY it.
 
-<!-- H<n> | state: live|frozen|parked|refuted|confirmed | spend: n/budget
+FOCUS: -
+
+<!-- Keep the FOCUS line above naming the hypothesis you are testing RIGHT NOW
+     (e.g. `FOCUS: H3`, or `-` while orienting). The harness reads it to attribute
+     every action to a hypothesis: that is what makes per-hypothesis budgets, a
+     freeze, and the wasted-effort measure possible. An action with no focus is
+     counted as unattributed effort.
+
+     H<n> | state: live|frozen|parked|refuted|confirmed | spend: n/budget
      claim:      what is true if this holds
      because:    the observation that suggests it (cite evidence)
      falsify by: the single test whose result would kill it
@@ -194,4 +202,10 @@ _HYPOTHESES = """# hypotheses — the ranked board. Each entry carries what woul
 """
 
 _JOURNAL = """# journal — append-only decision trail. One entry per loop, newest last.
+"""
+
+_RECALL = """# recall — what PRIOR engagements proved about this technology.
+# Precedent, not procedure. Verify before you rely on it.
+
+_Not populated yet: refreshed on the status tick once a surface has been touched._
 """

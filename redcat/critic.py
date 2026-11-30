@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -217,6 +218,50 @@ def drive_debate(rundir: Path, cfg: dict, log: events.Log, sysf: Path) -> str:
 
 # ── main loop (one tmux sidecar) ─────────────────────────────────────────────
 MAX_CONSECUTIVE_FAILURES = 3
+FREEZE_RE = re.compile(r"^FREEZE:\s*([A-Za-z0-9_.-]+)\s*(?:[-—:]\s*(.*))?$", re.M)
+GUARD_RE = re.compile(r"^GUARD:\s*(off|warn|block)\s*$", re.M | re.I)
+
+
+def apply_levers(rundir: Path, cfg: dict, log: events.Log, text: str,
+                 focus: str = "") -> list[str]:
+    """Act on the critic's two mechanical levers.
+
+    The judgement stays with the model — a number cannot tell deep enumeration from
+    grinding — but the consequence has to be mechanical or the solver can ride
+    through it. redcat4 had this as a separate "arbiter" sidecar writing freezes
+    into accounting.json; here the one critic owns it.
+
+    Escalating the live guard needs guard.gate_n consecutive stuck verdicts on the
+    SAME focus, so a single bad read cannot clamp a legitimate line of work.
+    """
+    acted: list[str] = []
+    for m in FREEZE_RE.finditer(text):
+        hyp, reason = m.group(1), (m.group(2) or "").strip()
+        with state.locked(rundir) as st:
+            st.setdefault("frozen", {})[hyp] = {
+                "reason": reason or "frozen by the critic",
+                "at_experiment": st.get("experiments", 0), "by": "critic"}
+        log.append("guard.freeze", hyp=hyp, reason=reason or None,
+                   index_text=f"freeze {hyp} {reason}")
+        acted.append(f"froze {hyp}")
+    g = GUARD_RE.search(text)
+    if g:
+        want = g.group(1).lower()
+        need = int(cfg.get("guard", {}).get("gate_n", 2))
+        with state.locked(rundir) as st:
+            cr = st.setdefault("critic", {})
+            same = cr.get("last_focus") == focus and focus
+            cr["consecutive_stuck"] = (cr.get("consecutive_stuck", 0) + 1) if same else 1
+            cr["last_focus"] = focus
+            if cr["consecutive_stuck"] >= need or want == "off":
+                st["guard_live"] = want
+                acted.append(f"guard_live={want}")
+            else:
+                acted.append(f"guard escalation held ({cr['consecutive_stuck']}/{need}"
+                             f" consecutive on {focus or 'no focus'})")
+        if acted and acted[-1].startswith("guard_live"):
+            log.append("guard.escalate", mode=want, focus=focus or None)
+    return acted
 
 
 def _publish(rundir: Path, log: events.Log, tick: int, tag: str,
@@ -286,6 +331,10 @@ def loop(rundir: str | Path, once: bool = False) -> int:
             rc, text = ask(cfg, sysf, prompt)
             ok = _publish(rundir, log, tick, names, rc, text, signals=names)
             failures = 0 if ok else failures + 1
+            if ok:
+                focus = state.read(rundir).get("current_hypothesis", "")
+                for act in apply_levers(rundir, cfg, log, text, focus):
+                    sys.stderr.write(f"[critic] {act}\n")
             if rc == 0 and "DEBATE: OPEN" in text.upper():
                 q = text.split("DEBATE: OPEN", 1)[-1].strip() or text
                 if claim_debate(rundir, names, q[:4000]):
@@ -301,6 +350,10 @@ def loop(rundir: str | Path, once: bool = False) -> int:
             rc, text = ask(cfg, sysf, prompt)
             ok = _publish(rundir, log, tick, "routine", rc, text)
             failures = 0 if ok else failures + 1
+            if ok:
+                focus = state.read(rundir).get("current_hypothesis", "")
+                for act in apply_levers(rundir, cfg, log, text, focus):
+                    sys.stderr.write(f"[critic] {act}\n")
         if failures >= MAX_CONSECUTIVE_FAILURES:
             # A critic that cannot reach a model is not a critic. Stop rather than
             # spin: the hunt continues without review, and the operator sees why in

@@ -28,6 +28,7 @@ from redcat.decide import ALLOW, BLOCK, Ctx, WARN, _fp, decide  # noqa: E402
 from redcat.scope import Scope  # noqa: E402
 
 FLAG_RE = re.compile(r"\b[0-9a-f]{32}\b", re.I)
+FOCUS_RE = re.compile(r"^FOCUS:\s*([A-Za-z0-9_.-]+)\s*$", re.M)
 TARGET_WRITE = re.compile(
     r"(?:curl\s[^|]*-o\s+(\S+)|wget\s[^|]*-O\s+(\S+)|"
     r"(?:smbclient|smbmap)[^|]*\bput\s+(\S+)|"
@@ -41,6 +42,25 @@ def _read_stdin() -> dict:
         return json.loads(sys.stdin.read() or "{}")
     except Exception:
         return {}
+
+
+def _focus(rundir: Path) -> str:
+    """The hypothesis the solver says it is testing, from hypotheses.md.
+
+    Without this the per-hypothesis layer was dead: decide() read
+    state["current_hypothesis"] and state["frozen"], and nothing ever wrote them,
+    so freezes and per-hypothesis budgets could never fire and
+    wasted_effort_ratio was structurally always 0.
+    """
+    p = rundir / "hypotheses.md"
+    if not p.is_file():
+        return ""
+    try:
+        m = FOCUS_RE.search(p.read_text(errors="replace")[:8000])
+    except Exception:
+        return ""
+    v = (m.group(1) if m else "").strip()
+    return "" if v in ("", "-", "none", "None") else v
 
 
 def _engagement(rundir: Path) -> dict:
@@ -78,8 +98,11 @@ def main() -> int:
     surfaces = classify.surfaces(cmd, cfg["_resolved"]["root"], tool)
     target = classify.target_key(cmd, cfg["_resolved"]["root"])
 
+    focus = _focus(rundir)
+
     if phase == "pre":
         with state.locked(rundir) as st:
+            st["current_hypothesis"] = focus
             ctx = Ctx(cfg=cfg, state=st, scope=scope, rundir=str(rundir),
                       root=cfg["_resolved"]["root"], authorized=_authorized(eng) or
                       not cfg.get("safety", {}).get("require_authorization", True),
@@ -87,6 +110,11 @@ def main() -> int:
                       .get("block_target_destructive", True))
             verdict, msg = decide(tool, cmd, tin, ctx)
             st["experiments"] = int(st.get("experiments", 0)) + 1
+            if focus:
+                ph = st.setdefault("per_hypothesis", {}).setdefault(
+                    focus, {"spent": 0, "first_experiment": st["experiments"]})
+                ph["spent"] = int(ph.get("spent", 0)) + 1
+                ph["last_experiment"] = st["experiments"]
             fp = _fp(tool, cmd)
             r = st.setdefault("repeat", {}).setdefault(fp, {"count": 0, "same_result": 0})
             r["count"] += 1
@@ -100,11 +128,11 @@ def main() -> int:
                     b["count"] = b.get("count", 0) + 1
             exp = st["experiments"]
         log.append("tool.pre", tool=tool, command=cmd or None, target=target or None,
-                   surfaces=surfaces, exp=exp,
+                   surfaces=surfaces, exp=exp, hyp=focus or None,
                    verdict=None if verdict == ALLOW else verdict)
         if verdict == BLOCK:
             log.append("guard.block", tool=tool, command=cmd or None,
-                       target=target or None, surfaces=surfaces,
+                       target=target or None, surfaces=surfaces, hyp=focus or None,
                        reason=msg.splitlines()[1] if "\n" in msg else msg)
             sys.stderr.write(msg + "\n")
             return 2
@@ -140,7 +168,8 @@ def main() -> int:
     # index_text makes the full result searchable even when it went to a blob;
     # Log.append owns the upsert now, so sidecar writers are covered too.
     ev = log.append("tool.post", index_text=text, tool=tool, command=cmd or None,
-                    target=target or None, surfaces=surfaces, exit=exit_code,
+                    target=target or None, surfaces=surfaces, hyp=focus or None,
+                    exit=exit_code,
                     cls=cls, reason=reason, bytes=nbytes, blob=blob, result=inline,
                     dur_ms=data.get("duration_ms"))
 
