@@ -140,11 +140,20 @@ def check(cfg: dict, r: Path | None = None) -> list[tuple[str, str, str]]:
     if g.get("mode") not in ("off", "warn", "block"):
         out.append(("blocker", "guard.mode", f"{g.get('mode')!r} not in off|warn|block"))
     if cfg.get("prompt", {}).get("mode") == "replace":
-        ver = cfg.get("claude", {}).get("cli_version", "")
-        snap = r / f"prompt/baseline/{ver}.txt"
-        if not snap.is_file():
+        # Claude Code's default system prompt is NOT retrievable locally (not in
+        # stream-json, --debug or the transcript; --system-prompt-snapshot records
+        # it server-side). So replace mode cannot fork it — it must restate the
+        # conventions it discards, which is prompt/harness.md.
+        sup = r / cfg["prompt"].get("harness", "prompt/harness.md")
+        if not sup.is_file():
             out.append(("blocker", "prompt.mode=replace",
-                        f"no captured baseline at {snap} — run: redcat prompt snapshot"))
+                        f"missing {sup} — replace mode discards Claude Code's tool-use "
+                        f"conventions and must restate them"))
+        if not cfg["prompt"].get("replace_acknowledged"):
+            out.append(("blocker", "prompt.replace_acknowledged",
+                        "replace mode drops the default system prompt wholesale and is "
+                        "not eval-validated; set prompt.replace_acknowledged = true to "
+                        "accept that trade explicitly"))
     if not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") and not (r / ".env").is_file():
         out.append(("blocker", "CLAUDE_CODE_OAUTH_TOKEN",
                     "missing — run `claude setup-token` and put it in .env"))

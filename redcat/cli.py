@@ -292,6 +292,51 @@ def cmd_cleanup(a) -> int:
     return 0
 
 
+def cmd_attach(a) -> int:
+    from .tui import attach
+    td = _resolve_target_dir(a.target)
+    if not td:
+        return 1
+    return attach(td)
+
+
+def cmd_learn(a) -> int:
+    from .learn import write
+    td = _resolve_target_dir(a.target)
+    if not td:
+        return 1
+    out = write(td)
+    print(f"proposals -> {out}")
+    print(_c("dim", "  nothing is applied; review the diff and copy what you accept"))
+    return 0
+
+
+def cmd_prune(a) -> int:
+    from .prune import apply as do, plan
+    td = _resolve_target_dir(a.target)
+    if not td:
+        return 1
+    p = plan(td, a.keep_days)
+    mb = p["bytes_freed"] / 1e6
+    print(f"  blobs: {p['kept']} kept ({p['protected']} evidence-protected), "
+          f"{len(p['drop'])} droppable, {len(p['gzip'])} to compress "
+          f"= {mb:.1f} MB freed")
+    if not a.yes:
+        print(_c("warn", "  dry run. Re-run with --yes to delete."))
+        return 0
+    do(td, a.keep_days)
+    print(_c("ok", f"  pruned {mb:.1f} MB; every blob referenced by a finding was kept"))
+    return 0
+
+
+def cmd_critic(a) -> int:
+    from .critic import loop
+    td = _resolve_target_dir(a.target)
+    if not td:
+        return 1
+    return loop(td, once=a.once)
+
+
 def cmd_reindex(a) -> int:
     td = _resolve_target_dir(a.target)
     if not td:
@@ -317,11 +362,17 @@ def cmd_prompt(a) -> int:
     ver = cfg["claude"]["cli_version"]
     base = r / f"prompt/baseline/{ver}.txt"
     if a.action == "snapshot":
-        print(f"To capture the effective system prompt for {ver}:")
-        print(f"  claude -p --system-prompt-snapshot on --verbose "
-              f"--output-format stream-json 'exit' > {base}.raw")
-        print(f"then extract the system prompt block into {base}")
-        print(_c("dim", "  Needed only for prompt.mode=replace. mode=append does not use it."))
+        print("Claude Code's default system prompt is NOT retrievable locally:")
+        print("  - absent from --output-format stream-json and --debug")
+        print("  - absent from the session transcript")
+        print("  - --system-prompt-snapshot records it server-side only")
+        print("  (verified against CLI 2.1.326)")
+        print()
+        print("So replace mode cannot fork the original. It instead concatenates")
+        print(f"  {cfg['prompt']['core']}  +  {cfg['prompt'].get('harness')}")
+        print("where the second file restates the tool-use conventions that")
+        print("--system-prompt discards. Enable it with:")
+        print("  prompt.mode = \"replace\"  and  prompt.replace_acknowledged = true")
         return 0
     print(f"mode       {cfg['prompt']['mode']}")
     print(f"core       {cfg['prompt']['core']} "
@@ -381,6 +432,25 @@ def main(argv=None) -> int:
     s.add_argument("--fresh", action="store_true")
     s.add_argument("--dry-run", action="store_true")
     s.set_defaults(fn=cmd_run)
+
+    s = sub.add_parser("attach", help="live board (curses TUI)")
+    s.add_argument("target", nargs="?")
+    s.set_defaults(fn=cmd_attach)
+
+    s = sub.add_parser("learn", help="propose recipes/labels from this run (never applies)")
+    s.add_argument("target", nargs="?")
+    s.set_defaults(fn=cmd_learn)
+
+    s = sub.add_parser("prune", help="drop noise blobs; evidence is always kept")
+    s.add_argument("target", nargs="?")
+    s.add_argument("--keep-days", type=int)
+    s.add_argument("--yes", action="store_true", help="actually delete")
+    s.set_defaults(fn=cmd_prune)
+
+    s = sub.add_parser("critic", help="run the critic loop (normally a sidecar)")
+    s.add_argument("target", nargs="?")
+    s.add_argument("--once", action="store_true")
+    s.set_defaults(fn=cmd_critic)
 
     for name, fn, help_ in (("status", cmd_status, "where the run stands"),
                             ("gaps", cmd_gaps, "surface coverage + enumeration gaps"),

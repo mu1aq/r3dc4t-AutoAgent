@@ -139,7 +139,10 @@ CLAUDE_ARGS=(
   --system-prompt-snapshot "$(CFG_GET "['prompt']['snapshot']")"
 )
 if [ "$PROMPT_MODE" = "replace" ]; then
-  CLAUDE_ARGS+=( --system-prompt "$(cat "$CORE")" )
+  # replace DISCARDS Claude Code's defaults, which cannot be read back, so the
+  # harness-convention supplement is appended to the fork. See prompt/harness.md.
+  HARNESS="$ROOT/$(CFG_GET "['prompt']['harness']")"
+  CLAUDE_ARGS+=( --system-prompt "$(cat "$CORE" "$HARNESS")" )
 else
   CLAUDE_ARGS+=( --append-system-prompt "$(cat "$CORE")" )
   [ "$(CFG_GET "['prompt']['exclude_dynamic_sections']")" = "True" ] && \
@@ -168,6 +171,17 @@ fi
 rc_tmux_up "${TMUX_BASE}_main"
 export RC_TMUX="${TMUX_BASE}_main"
 
+# ── sidecars: ONE critic + ONE watcher process (redcat4 ran five model sidecars
+#    across two tmux sessions plus four backgrounded shell watchers whose PIDs the
+#    launcher tracked by hand). Both read the frozen config and the state object.
+if [ "$(CFG_GET "['critic']['enabled']")" = "True" ]; then
+  rc_sidecar "${TMUX_BASE}_critic" "bash '$ROOT/core/critic.sh' '$RUNDIR'"
+  echo "[redcat] critic sidecar -> tmux attach -t ${TMUX_BASE}_critic"
+fi
+rc_sidecar "${TMUX_BASE}_watch" "python3 -c \"import sys;sys.path.insert(0,'$ROOT');from redcat.watch import run;run('$RUNDIR')\""
+echo "[redcat] watchers (flag/health/status) -> tmux attach -t ${TMUX_BASE}_watch"
+echo "[redcat] live board:  redcat attach $(basename "$RUNDIR")"
+
 # ── hook-alive assertion: refuse to run blind ───────────────────────────────
 rm -f "$LOGD/.hook_alive"
 HOOK_DEADLINE=$(( $(date +%s) + 120 ))
@@ -189,12 +203,22 @@ st = objective.status(rd, cfg)
 print(f"[redcat] objective {st['kind']}: {'MET' if st['done'] else 'NOT met'} "
       f"(need {st['need']}, have {st['have']})")
 PY
+  # stop the sidecars, then run the retrospectives
+  python3 -c "
+import sys;sys.path.insert(0,'$ROOT')
+from redcat import state
+with state.locked('$RUNDIR') as st: st['watchers_stop']=True
+" 2>/dev/null || true
+  rc_tmux_down "${TMUX_BASE}_critic"
+  rc_tmux_down "${TMUX_BASE}_watch"
   python3 -c "
 import sys;sys.path.insert(0,'$ROOT')
 from pathlib import Path
-from redcat import config, report
-try: print('[redcat] report ->', report.render(Path('$RUNDIR')))
-except Exception as e: print('[redcat] report skipped:', type(e).__name__)
+from redcat import learn, report
+rd=Path('$RUNDIR')
+for name,fn in (('report',report.render),('proposals',learn.write)):
+    try: print(f'[redcat] {name} ->', fn(rd))
+    except Exception as e: print(f'[redcat] {name} skipped:', type(e).__name__, e)
 "
   echo "[redcat] state preserved for resume: $RUNDIR"
   echo "[redcat] re-run:  redcat run $TARGET --profile $PROFILE"

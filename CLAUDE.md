@@ -57,6 +57,9 @@ keeps their proven engine and replaces the data and config layers.
 | surface labels | `config/surfaces.toml` `[match]` (closed whitelist) |
 | a knob | `config/defaults.toml` only |
 | a new lab/platform | `providers/<name>.py`, five functions |
+| what the critic asks / when it opens a debate | `prompt/roles/critic.md`, `redcat/critic.py` |
+| the live board | `redcat/tui.py` (curses, stdlib only — no new dependency) |
+| what gets promoted to a recipe | `redcat/learn.py` `MECHANICAL` |
 | what "done" means | `redcat/objective.py` |
 | a dependency | `config/toolchain.toml`, with a `loses:` note if optional |
 
@@ -70,5 +73,13 @@ keeps their proven engine and replaces the data and config layers.
   line and reads a good multi-line scan as empty.
 - `engagement.toml` sits two levels above the target dir; use
   `engagement.find_file`, not a fixed parent.
+- Claude Code's default system prompt is not retrievable locally, so
+  `prompt.mode="replace"` cannot fork it — it concatenates `prompt/harness.md` to
+  restate the conventions it discards, and is gated behind
+  `prompt.replace_acknowledged`.
+- `redcat/tui.py` must route every screen write through `_put`; a raw `addnstr`
+  crashes on the bottom-right cell and takes the whole board down.
+- Watchers exit on `state["watchers_stop"]`, never on a `.stop` file — a stale one
+  is what silently killed every redcat4 watcher at t=0 on resume.
 - The hook runs twice per tool call (~65 ms each, vs 47 ms for the predecessor's
   bash hook). Keep it stdlib-only and do not add imports casually.

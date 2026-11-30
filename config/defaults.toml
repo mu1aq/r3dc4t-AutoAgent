@@ -17,6 +17,13 @@ schema = 1
 # (prompt/baseline/<cli_version>.txt) and an eval pass. See docs: prompt fork.
 mode = "append"
 core = "prompt/system.md"
+# Concatenated after `core` ONLY in replace mode. Claude Code's default system
+# prompt cannot be read locally (verified on CLI 2.1.326: absent from stream-json,
+# --debug and the transcript; --system-prompt-snapshot is server-side), so a
+# replacement cannot fork it and must restate what it discards.
+harness = "prompt/harness.md"
+# replace mode is a deliberate, un-eval-validated trade. It will not run without this.
+replace_acknowledged = false
 # record the effective system prompt once per session instead of per request
 snapshot = "on"
 # move cwd/env/git/memory sections out of the system prompt into the first user

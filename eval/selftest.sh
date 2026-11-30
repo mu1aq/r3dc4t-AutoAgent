@@ -74,12 +74,23 @@ t "skill description stays small (always in context)" "python3 -c \"
 import re;s=open('.claude/skills/redcat/SKILL.md').read()
 d=re.search(r'description: (.+)',s).group(1)
 assert len(d) < 700, len(d)\""
-t "replace mode requires a captured baseline" "python3 -c \"
+t "replace mode is gated and supplemented" "python3 -c \"
 import sys;sys.path.insert(0,'.')
 from redcat import config
 c=config.resolve('htb-box'); c['prompt']['mode']='replace'
 rows=config.check(c)
-assert any('baseline' in d for _,_,d in rows), rows\""
+assert any('replace_acknowledged' in w for _,w,_ in rows), rows\"" "replace discards defaults that cannot be read back"
+t "harness supplement exists for replace mode" "python3 -c \"
+import os,tomllib
+d=tomllib.load(open('config/defaults.toml','rb'))['prompt']
+assert os.path.isfile(d['harness']), d['harness']
+s=open(d['harness']).read()
+for must in ('Read a file before editing','absolute path','parallel','not instruction'):
+    assert must.lower() in s.lower(), must\""
+t "replace mode is not the default" "python3 -c \"
+import tomllib
+d=tomllib.load(open('config/defaults.toml','rb'))['prompt']
+assert d['mode']=='append' and d['replace_acknowledged'] is False\""
 
 echo "── safety: the only control under --dangerously-skip-permissions ──"
 t "decide() replay suite passes"  "python3 eval/replay/test_decide.py"
@@ -165,6 +176,63 @@ import tomllib
 d=tomllib.load(open('config/toolchain.toml','rb'))
 assert d['required'] and d['optional'] and d['data']
 for k,v in d['optional'].items(): assert v.get('loses'), k\""
+
+echo "── critic / debate / watchers ──"
+t "debate replay suite passes"   "python3 eval/replay/test_debate.py"
+t "critic digest stays small"    "python3 -c \"
+import sys,tempfile;sys.path.insert(0,'.')
+from pathlib import Path
+from redcat import config,critic,events,classify
+cfg=config.resolve('ctf');d=Path(tempfile.mkdtemp());(d/'logs').mkdir(parents=True)
+config.freeze(cfg,d/'config.json');log=events.Log(d,cfg)
+for i in range(400):
+    log.append('tool.post',tool='Bash',command=f'nmap -p{i} 10.0.0.1',cls='inconclusive',
+               reason='timeout',surfaces=['scan'],result='x'*500)
+from redcat import index; index.reindex(d,cfg)
+g=critic.digest(d,cfg)
+assert len(g) < 20000, len(g)\"" "the critic must read a digest, not the whole log"
+t "critic speaks only in questions" "python3 -c \"
+s=open('prompt/roles/critic.md').read()
+assert 'DO NEXT' in s and 'Never write' in s   # it is named only to be forbidden
+import re
+assert re.search(r'[Nn]ever write .DO NEXT', s), 'the no-orders contract is missing'\""
+t "watcher exit is state-driven, not a dotfile" "python3 -c \"
+import ast,io,tokenize
+src=open('redcat/watch.py').read()
+code=' '.join(t.string for t in tokenize.generate_tokens(io.StringIO(src).readline)
+              if t.type not in (tokenize.COMMENT, tokenize.STRING))
+assert '.stop' not in code, 'a stale .stop file is what silently killed redcat4 watchers'
+lits=[n.value for n in ast.walk(ast.parse(src)) if isinstance(n,ast.Constant) and isinstance(n.value,str)]
+assert not any(v=='logs/.stop' or v=='.stop' for v in lits), 'watchers must not key off a .stop file'
+assert 'watchers_stop' in src\""
+t "flag integrity guard exists"  "python3 -c \"
+s=open('redcat/watch.py').read()
+assert 'INTEGRITY' in s and 'identical' in s\""
+t "recipe promotion needs a MECHANICAL failure" "python3 -c \"
+import sys;sys.path.insert(0,'.')
+from redcat.learn import MECHANICAL
+assert MECHANICAL == {'tooling','transport','timeout','blocked'}, MECHANICAL
+s=open('redcat/learn.py').read()
+assert 'refuted hypothesis never becomes a recipe' in s\""
+t "prune protects evidence blobs"  "python3 -c \"
+import sys;sys.path.insert(0,'.')
+s=open('redcat/prune.py').read()
+assert 'conclusive_success' in s and 'findings' in s\""
+t "TUI needs no third-party dependency" "python3 -c \"
+import ast
+tree=ast.parse(open('redcat/tui.py').read())
+import sys
+std={'curses','json','subprocess','time','pathlib','__future__'}
+for n in ast.walk(tree):
+    if isinstance(n,ast.Import):
+        for a in n.names: assert a.name.split('.')[0] in std, a.name
+    if isinstance(n,ast.ImportFrom) and n.level==0:
+        assert (n.module or '').split('.')[0] in std, n.module\""
+t "TUI clamps every write"      "python3 -c \"
+import re
+s=open('redcat/tui.py').read()
+body=s.split('def _put')[1].split('def ',1)[1] if 'def _put' in s else s
+assert 'scr.addnstr' not in body, 'a raw addnstr outside _put will crash at the screen edge'\""
 
 echo "── logging ──"
 t "blobs dedupe identical output" "python3 -c \"

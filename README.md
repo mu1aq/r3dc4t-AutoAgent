@@ -57,6 +57,7 @@ to `var/state/htb_token`. Nothing ever machine-writes `.env`.
 ## Watching and steering
 
 ```bash
+redcat attach          # live board (curses, one screen, stdlib only)
 redcat status          # objective, budget, evidence quality, surfaces, debate
 redcat gaps            # per-surface effort AND whether it reached a verdict
 redcat recall nginx    # what prior engagements PROVED about this tech
@@ -65,7 +66,32 @@ redcat resume
 redcat findings        # evidence-backed only
 redcat report          # the deliverable
 redcat cleanup         # what you wrote to their hosts, and how to remove it
+redcat learn           # propose recipes/labels from this run (never applies)
+redcat prune --yes     # drop noise blobs; evidence is always kept
 ```
+
+`redcat attach` keys: `j/k` move, `e` full output of the selected event, `f`
+filter by surface, `p` halt/resume, `r` reindex, `g` gaps, `n` inject an operator
+note into the journal and the event log. The note key is the cheapest accuracy
+lever here: a human reading the board can redirect in five seconds what the critic
+needs a tick to half-detect.
+
+A run starts two sidecars in tmux: `<prefix>_critic` (the single reviewer) and
+`<prefix>_watch` (flag submission, target health, status snapshots).
+
+## The system prompt
+
+`prompt.mode = "append"` (default) adds `prompt/system.md` to Claude Code's
+defaults. `"replace"` discards them.
+
+Claude Code's default system prompt **cannot be read locally** — it is absent from
+`--output-format stream-json`, from `--debug` and from the session transcript, and
+`--system-prompt-snapshot on` records it server-side only (verified on CLI
+2.1.326). A replacement therefore cannot fork the original; it has to restate what
+it drops, which is `prompt/harness.md` (tool conventions, result semantics, hook
+messages). Replace mode will not start without that file and an explicit
+`prompt.replace_acknowledged = true`, because the trade is real and not yet
+eval-validated.
 
 ## Configuration
 

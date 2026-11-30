@@ -1,0 +1,200 @@
+"""Background watchers: flag submission and target health. One process, one loop.
+
+redcat4 ran these as four separate backgrounded shell functions whose PIDs the
+launcher tracked and killed by hand, all coordinating through a logs/.stop file
+that was NOT cleared on resume — so on every relaunch each watcher saw the stale
+flag at its first check and exited at t=0, silently disabling flag submission,
+the guard and the health signal. Here they are threads in one process that read
+the single state object.
+"""
+from __future__ import annotations
+
+import socket
+import threading
+import time
+from pathlib import Path
+
+from . import config, events, index, objective, state
+
+
+def _provider(cfg: dict):
+    name = cfg["profile"].get("provider", "generic")
+    return __import__(f"providers.{name}", fromlist=["*"]), name
+
+
+def _target(rundir: Path) -> dict:
+    out: dict[str, str] = {}
+    p = rundir / "target.env"
+    if p.is_file():
+        for line in p.read_text().splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                out[k] = v.strip().strip('"')
+    return out
+
+
+def _accepted(rundir: Path) -> set[str]:
+    p = rundir / "logs/.accepted"
+    return set(p.read_text().split()) if p.is_file() else set()
+
+
+def _mark_accepted(rundir: Path, kind: str) -> None:
+    p = rundir / "logs/.accepted"
+    cur = _accepted(rundir)
+    cur.add(kind)
+    p.write_text(" ".join(sorted(cur)))
+
+
+def flag_watcher(rundir: Path, cfg: dict, log: events.Log, stop: threading.Event) -> None:
+    """Submit captured proof through the provider, once per kind, with an
+    integrity check: user and root values are never equal on a real lab, so a
+    mis-written flags.txt that repeats one value would otherwise be ACCEPTED by
+    the API as a false win."""
+    mod, pname = _provider(cfg)
+    tenv = _target(rundir)
+    mid = tenv.get("target_id") or ""
+    rejected: set[str] = set()
+    while not stop.is_set():
+        try:
+            flags = objective._flags(rundir)
+            if flags.get("user") and flags.get("user") == flags.get("root"):
+                log.append("note", text="INTEGRITY: user and root values are identical — "
+                                        "refusing to submit; fix flags.txt")
+            else:
+                for kind, val in flags.items():
+                    if kind in _accepted(rundir) or f"{kind}:{val}" in rejected:
+                        continue
+                    if not mid:
+                        _mark_accepted(rundir, kind)   # no channel: presence is the record
+                        log.append("flag", kind=kind, value=val, submitted=False,
+                                   note="no provider submission channel")
+                        continue
+                    ok, msg = mod.submit_proof({"id": int(mid)}, kind, val, cfg)
+                    log.append("flag", kind=kind, value=val, submitted=True,
+                               accepted=ok, response=msg[:300])
+                    if ok:
+                        _mark_accepted(rundir, kind)
+                    else:
+                        rejected.add(f"{kind}:{val}")   # never hammer a rejected value
+        except Exception as e:
+            log.append("note", text=f"flag watcher: {type(e).__name__}: {e}")
+        stop.wait(20)
+
+
+def _up(host: str, ports: list[int], timeout: float = 3.0) -> bool:
+    for p in ports:
+        try:
+            with socket.create_connection((host, int(p)), timeout=timeout):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def health_watcher(rundir: Path, cfg: dict, log: events.Log, stop: threading.Event) -> None:
+    """A box that rebooted or respawned on a new IP makes every command fail. Without
+    this signal the agent reads that as a broken exploit and refutes a live path."""
+    h = cfg["health"]
+    if not h.get("enabled", True):
+        return
+    mod, pname = _provider(cfg)
+    tenv = _target(rundir)
+    ip = tenv.get("target_ip", "")
+    ports = [int(x) for x in h.get("ports", [22, 80, 443])]
+    last = None
+    down_since = 0.0
+    while not stop.is_set() and ip:
+        up = _up(ip, ports)
+        if up != last:
+            (rundir / "target_health.md").write_text(
+                f"# target health\nstate: {'UP' if up else 'DOWN'}\nip: {ip}\n"
+                f"checked: {events.utc()}\nports probed: {ports}\n"
+                + ("" if up else "\nEvery command against this host is INCONCLUSIVE "
+                                 "while it is DOWN. Do not refute a hypothesis on a "
+                                 "result collected now.\n"))
+            log.append("health", state="up" if up else "down", ip=ip)
+            last = up
+            down_since = 0.0 if up else time.time()
+        if not up and down_since and time.time() - down_since > int(h.get("ip_recheck_s", 90)):
+            down_since = time.time()
+            try:
+                mid = tenv.get("target_id")
+                if mid and pname != "generic":
+                    a = mod.active(cfg).get("info") or {}
+                    new = a.get("ip")
+                    if new and new != ip:
+                        (rundir / "target.env").write_text(
+                            (rundir / "target.env").read_text().replace(
+                                f'target_ip="{ip}"', f'target_ip="{new}"'))
+                        (rundir / "target_health.md").write_text(
+                            f"# target health\nstate: MOVED\nold ip: {ip}\nnew ip: {new}\n"
+                            f"checked: {events.utc()}\n\nTARGET MOVED — target.env is "
+                            f"updated. Stop acting on the old address.\n")
+                        log.append("health", state="moved", ip=new, old_ip=ip)
+                        ip = new
+                        last = None
+            except Exception:
+                pass
+        stop.wait(int(h.get("interval_s", 30)))
+
+
+def status_writer(rundir: Path, cfg: dict, log: events.Log, stop: threading.Event) -> None:
+    while not stop.is_set():
+        try:
+            write_status(rundir, cfg)
+        except Exception:
+            pass
+        stop.wait(int(cfg["session"].get("status_interval_s", 120)))
+
+
+def write_status(rundir: Path, cfg: dict) -> Path:
+    st = state.read(rundir)
+    obj = objective.status(rundir, cfg)
+    tenv = _target(rundir)
+    L = [f"# status — {events.utc()}", "",
+         f"target: {tenv.get('target_name','?')} ({tenv.get('target_ip','?')})",
+         f"objective ({obj['kind']}): {'MET' if obj['done'] else 'open'} "
+         f"need={obj['need']} have={obj['have']}",
+         f"experiments: {st['experiments']}/{cfg['budget']['ceiling']}",
+         f"evidence: win={st['conclusive'].get('success',0)} "
+         f"refuted={st['conclusive'].get('failure',0)} "
+         f"inconclusive={st['conclusive'].get('inconclusive',0)}"]
+    if st.get("halted"):
+        L.append("HALTED by operator")
+    if st.get("debate", {}).get("open"):
+        L.append(f"DEBATE open: round {st['debate']['round']} turn={st['debate']['turn']}")
+    db = Path(rundir) / cfg["logging"]["index"]
+    if db.exists():
+        try:
+            c = index.connect(db)
+            L += ["", "## surfaces (calls / wins / inconclusive)"]
+            for r in index.surface_coverage(c):
+                L.append(f"  {r['surface']:14} {r['calls']:4} / {r['wins'] or 0:3} / "
+                         f"{r['inconclusive'] or 0:3}")
+            c.close()
+        except Exception:
+            pass
+    p = Path(rundir) / "status.md"
+    p.write_text("\n".join(L) + "\n")
+    return p
+
+
+def run(rundir: str | Path) -> int:
+    rundir = Path(rundir).resolve()
+    cfg = config.load_frozen(rundir)
+    log = events.Log(rundir, cfg)
+    stop = threading.Event()
+    ts = [threading.Thread(target=f, args=(rundir, cfg, log, stop), daemon=True)
+          for f in (flag_watcher, health_watcher, status_writer)]
+    for t in ts:
+        t.start()
+    # the ONE exit condition, read from state — not a dotfile left over from a prior run
+    while True:
+        s = state.read(rundir)
+        if s.get("watchers_stop"):
+            break
+        if objective.complete(rundir, cfg):
+            break
+        time.sleep(5)
+    stop.set()
+    return 0
