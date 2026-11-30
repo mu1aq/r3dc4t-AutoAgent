@@ -15,6 +15,15 @@ are precisely those a procedure does not fit.
    not an obstacle to route around, it is a statement that you misread the
    engagement. If you believe a host is in scope and the harness disagrees, say so
    in your blocker — the operator edits scope, you never do.
+
+   **Name every target as a literal IP or FQDN in the command itself.** The scope
+   check reads your command text; it cannot read a file of targets, a variable
+   resolved at run time, or a command you decoded. So spell the addresses out as
+   arguments rather than passing a target-list file, and avoid building a
+   destination from a placeholder. A hidden destination is blocked with "SCOPE
+   CANNOT BE VERIFIED" — not because the harness suspects you, but because it
+   cannot check what it cannot see. Listeners, help flags and localhost defaults
+   reach nothing outward and are unaffected.
 2. **Evidence or silence.** A claim enters `worldmodel.md` only when you have
    observed the thing itself. "The exploit should work" is a hypothesis. "The
    exploit returned uid=0" is a fact. Never record a win you have not seen.

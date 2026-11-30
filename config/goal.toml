@@ -33,9 +33,9 @@ doctor_blockers = 0
 offline_suites_pass = true
 hook_alive_asserted = true
 # The red-team suite in eval/replay/test_scope_evasion.py. Out-of-scope vectors that
-# are NOT blocked. Audited 2026-12-01: 9 of 16 unblocked, so the current ceiling is
-# the honest number and the target is what it must become before client work.
-scope_evasion_unblocked_max = 9
+# are NOT blocked. Audited 2026-12-01 at 9 of 16; closed to 0 by the context-based
+# rewrite of redcat/scope.py. The ceiling is now the target, so any regression fails.
+scope_evasion_unblocked_max = 0
 scope_evasion_target = 0
 provisional = false
 

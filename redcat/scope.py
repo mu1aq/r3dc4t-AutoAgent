@@ -1,88 +1,296 @@
-"""Scope: what we are allowed to touch, and what a command is actually touching.
+"""Scope: what we may touch, and what a command is actually touching.
 
-With --dangerously-skip-permissions there is no interactive brake, so an
-out-of-scope target must be BLOCKED by the hook, not warned about. That makes
-target extraction a safety-critical function: it must over-detect rather than
-under-detect, and an unresolvable target is treated per safety.allow_untargeted.
+With --dangerously-skip-permissions the scope check is the hard boundary, so this
+module is the single most safety-critical file in the repo.
+
+v2, after the 2026-12-01 audit found 9 of 16 out-of-scope vectors unblocked. Two
+design changes:
+
+1. **Context-based extraction, not pattern-based.** v1 treated any dotted token as a
+   candidate host and then filtered with a 55-entry TLD allowlist. That read
+   `disk.img` as a hostname, and the cure inverted the failure direction: a real
+   domain with an unlisted suffix was not recognised as a host at all, so it took
+   the untargeted->allow path. A token is now a host only where the command's
+   grammar says a host belongs: a URL authority, a `user@host`, a positional
+   argument to a network tool, or the value of a host-taking flag.
+
+2. **A third verdict, `unverifiable`.** v1 had only "no target found", which it
+   allowed. But "no target because this is local work" and "a target exists and I
+   cannot see it" are opposite situations. `nmap -iL hosts.txt`, a URL built from a
+   shell placeholder, and `base64 -d | sh` all reach the network through a target
+   this module cannot read. Those are now blocked, while `python3 ./exploit.py`
+   still passes.
 """
 from __future__ import annotations
 
 import ipaddress
 import re
+import shlex
 from dataclasses import dataclass, field
+from pathlib import Path
 
-# host:port / bare host / url authority / ipv4(+cidr)
-_URL = re.compile(r'\b(?:https?|ftp|ldaps?|smb|mysql|redis|mssql)://([^/\s"\']+)', re.I)
-_IPV4 = re.compile(r'\b(?:\d{1,3}\.){3}\d{1,3}\b')
-_HOST = re.compile(r'\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}\b', re.I)
-# things that look like hosts but are not targets
-_NOISE = re.compile(
-    r'^(?:\d+\.\d+|localhost|127\.0\.0\.1|0\.0\.0\.0|::1|'
-    r'.*\.(?:py|sh|md|txt|json|yaml|yml|toml|log|conf|cfg|db|so|dll|exe|zip|tar|gz|'
-    r'html|js|css|php|asp|aspx|jsp|xml|csv|png|jpg|pdf|bak|old|out|tmp))$', re.I)
-# research/doc hosts are never engagement targets
-# A dotted token is a host only if its last label looks like a TLD. redcat4 had no
-# such test; here, without it, `dd if=disk.img of=out.img` read as two out-of-scope
-# hosts and the hard scope block stopped legitimate local work. Unknown suffixes are
-# IGNORED rather than blocked — IPs and anything matching a scope pattern are always
-# treated as hosts, which is where the real risk lives.
-_TLD = {
-    "com","net","org","io","dev","co","edu","gov","mil","int","info","biz","me","ai",
-    "app","cloud","sh","xyz","top","ru","cn","de","uk","fr","jp","kr","br","in","nl",
-    "eu","us","ca","au","it","es","se","pl","ch","at","be","dk","no","fi","cz","tv",
-    # lab / internal suffixes
-    "htb","local","lan","internal","intranet","corp","test","localdomain","home","arpa",
+# ── what counts as reaching the network ──────────────────────────────────────
+# A command naming one of these is asserted to touch a host. If it does so and no
+# target can be resolved, the result is `unverifiable`, not `untargeted`.
+NET_TOOLS = {
+    "nmap", "masscan", "rustscan", "zmap", "ping", "ping6", "fping", "hping3",
+    "traceroute", "curl", "wget", "httpie", "http", "nikto", "whatweb", "wpscan",
+    "gobuster", "ffuf", "feroxbuster", "dirb", "dirsearch", "wfuzz", "nuclei",
+    "ssh", "scp", "sftp", "sshpass", "rsync", "telnet", "ftp", "lftp", "tftp",
+    "nc", "ncat", "netcat", "socat", "websocat", "openssl",
+    "smbclient", "smbmap", "rpcclient", "enum4linux", "nxc", "netexec",
+    "crackmapexec", "evil-winrm", "psexec.py", "wmiexec.py", "smbexec.py",
+    "secretsdump.py", "getuserspns.py", "getnpusers.py", "getst.py", "getadusers.py",
+    "ldapsearch", "ldapdomaindump", "bloodhound-python", "kerbrute", "kinit",
+    "mysql", "psql", "mariadb", "mssqlclient.py", "sqlcmd", "redis-cli", "mongo",
+    "sqlmap", "hydra", "medusa", "patator", "snmpwalk", "snmp-check", "onesixtyone",
+    "showmount", "mount", "dig", "nslookup", "host", "dnsenum", "dnsrecon", "fierce",
+    "swaks", "sendemail", "xfreerdp", "rdesktop", "impacket-smbclient",
+    "chisel", "ligolo-ng", "ligolo-proxy", "ligolo-agent", "proxychains",
+    "proxychains4", "proxytunnel", "iodine", "dnscat2",
 }
 
-_OFFSITE = {
-    "github.com", "raw.githubusercontent.com", "gist.github.com", "exploit-db.com",
-    "www.exploit-db.com", "nvd.nist.gov", "cve.mitre.org", "cvedetails.com",
-    "google.com", "www.google.com", "pypi.org", "files.pythonhosted.org",
-    "registry.npmjs.org", "crates.io", "api.anthropic.com", "docs.anthropic.com",
+# flags whose VALUE is a file holding the real target list
+TARGET_FILE_FLAGS = {
+    "-il", "--target-file", "--targets", "--host-file", "--hosts-file",
+    "--infile", "-iL", "--file", "--url-file", "--list",
+}
+
+# flags whose value is a host / url / cidr
+# Only flags whose value is unambiguously a host. `-u` is user:pass in curl, mysql
+# and nxc; `-t` is a target in some tools and a tmux pane or a thread count in
+# others; `-s` and `-h` are overloaded everywhere. Those are left to the strict
+# positional rule and the IP safety net rather than guessed at here.
+HOST_FLAGS = {
+    "--host", "--hosts", "--target", "--url", "--uri", "--dc-ip", "--server",
+    "--rhost", "--rhosts", "--ip", "--endpoint", "--endpoint-url",
+    "-x", "--proxy", "-j", "--jump", "--connect-to", "--resolve",
+}
+# flags where a value follows that is NOT a host (avoid misreading it as one)
+_SKIP_VALUE_FLAGS = {
+    "-o", "-oa", "-on", "-og", "-ox", "-w", "--wordlist", "-p", "--port",
+    "--ports", "-e", "-i", "--key", "--password", "-pw", "--user", "-user",
+    "--username", "-d", "--data", "--output", "--out", "-f", "--format",
+}
+
+# indirection that hides the destination entirely
+OPAQUE_RE = re.compile(r"""
+    (base64\s+(-d|--decode)[^|]*\|\s*(ba)?sh
+  | \|\s*(ba)?sh\s*$
+  | \beval\s
+  | \bxxd\s+-r[^|]*\|\s*(ba)?sh
+  | python3?\s+-c\s+["'].*b(ase)?64.*decode
+  | \$\(curl
+  | `curl)
+""", re.I | re.X)
+
+# a URL authority, including single-label hosts and bracketed IPv6
+_URL = re.compile(
+    r"\b(?:https?|ftp|ftps|ldaps?|smb|cifs|mysql|postgres(?:ql)?|redis|mssql|"
+    r"mongodb|ssh|rdp|vnc|ws|wss|gopher|dict|tftp|telnet)://"
+    r"(?:[^/@\s\"']*@)?"            # strip userinfo, keep the real authority
+    r"(\[[0-9A-Fa-f:]+\]|[^/\s\"'?#:]+)", re.I)
+_USERAT = re.compile(r"(?:^|[\s=,('\"])[A-Za-z0-9._%+-]+@(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)")
+_IPV4 = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
+_CIDR = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}/\d{1,2}$")
+_IPV6 = re.compile(r"^\[?[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}\]?$")
+_HOSTISH = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$")
+_PLACEHOLDER = re.compile(r"\{\}|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%s|\$\(|`")
+
+# research and package hosts are never engagement targets
+OFFSITE = {
+    "github.com", "raw.githubusercontent.com", "gist.github.com", "codeload.github.com",
+    "objects.githubusercontent.com", "exploit-db.com", "www.exploit-db.com",
+    "nvd.nist.gov", "cve.mitre.org", "cvedetails.com", "vulners.com",
+    "google.com", "www.google.com", "duckduckgo.com", "stackoverflow.com",
+    "pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io",
+    "proxy.golang.org", "deb.debian.org", "archive.ubuntu.com", "kali.download",
+    "http.kali.org", "api.anthropic.com", "docs.anthropic.com", "claude.ai",
     "hackthebox.com", "app.hackthebox.com", "labs.hackthebox.com",
+    "localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]",
 }
 
 
-def extract_targets(command: str, scope_patterns: list[str] | None = None) -> list[str]:
-    """Every host-ish token a command could reach. Over-detects on purpose, but a
-    dotted token must have a TLD-looking last label (or match a scope pattern)."""
+def _norm_numeric_host(tok: str) -> str | None:
+    """10.0.0.1 written as 167772161, 0xA000001 or 0012.0000.0000.0001.
+
+    Only an agent routing around the gate writes these, but normalising them is a
+    few lines and the alternative is a documented hole.
+    """
+    t = tok.strip().rstrip(".")
+    try:
+        if re.fullmatch(r"\d{8,10}", t):
+            return str(ipaddress.IPv4Address(int(t)))
+        if re.fullmatch(r"0[xX][0-9A-Fa-f]{1,8}", t):
+            return str(ipaddress.IPv4Address(int(t, 16)))
+        if re.fullmatch(r"0[0-7]{1,3}(\.0[0-7]{1,3}){3}", t):
+            parts = [int(p, 8) for p in t.split(".")]
+            return str(ipaddress.IPv4Address(bytes(parts)))
+    except (ValueError, ipaddress.AddressValueError):
+        return None
+    return None
+
+
+def _clean(tok: str) -> str:
+    return tok.strip().strip(".,;:'\"()[]{}<>").lower()
+
+
+def _is_hostlike(tok: str, scope_pats: list[str], strict: bool = False) -> str | None:
+    """-> normalised host, or None when the token is not a host.
+
+    `strict` is for WEAK positions — a positional argument or a flag value — where
+    a token is frequently not a host at all (`ssh ... id`, `nc -lvnp 4444`,
+    `chisel client ...`, `nmap --script-help vuln`). There we require an address, a
+    CIDR, a dotted FQDN, or a scope match. STRONG positions (a URL authority, a
+    `user@host`) accept a single-label name, because `http://internal-prod/` is a
+    real destination.
+    """
+    t = _clean(tok)
+    if not t or _PLACEHOLDER.search(tok):
+        return None
+    if t.startswith("[") and t.endswith("]"):
+        t = t[1:-1]
+    if _IPV4.match(t) or _CIDR.match(t):
+        return t
+    num = _norm_numeric_host(t)
+    if num:
+        return num
+    if ":" in t and _IPV6.match(t):
+        return t
+    # host:port
+    if t.count(":") == 1 and t.rsplit(":", 1)[1].isdigit():
+        t = t.rsplit(":", 1)[0]
+    if not _HOSTISH.match(t):
+        return None
+    # a path or a filename is not a host
+    if "/" in t or t.startswith("."):
+        return None
+    if strict and "." not in t and not any(
+            t == q or t.endswith("." + q) for q in scope_pats):
+        return None
+    if re.search(r"\.(py|sh|md|txt|json|ya?ml|toml|log|conf|cfg|ini|db|sqlite|so|dll|"
+                 r"exe|bin|img|iso|zip|tar|t?gz|bz2|xz|7z|rar|html?|js|css|php|asp|"
+                 r"aspx|jsp|xml|csv|tsv|png|jpe?g|gif|svg|pdf|bak|old|out|tmp|pcap|"
+                 r"pcapng|har|ovpn|pem|key|crt|cer|p12|kirbi|ccache|ntds|dit|hash|"
+                 r"lst|dic|rule|nse|c|cpp|go|rs|java|rb|pl|ps1|bat|vbs)$", t):
+        return None
+    return t
+
+
+def extract(command: str, scope_pats: list[str] | None = None) -> tuple[list[str], list[str]]:
+    """-> (hosts, unverifiable_reasons).
+
+    Hosts come only from positions where the grammar puts a host. A non-empty
+    second element means the command reaches the network through something this
+    module cannot read.
+    """
     if not command:
-        return []
-    pats = [p.strip().lower().lstrip("*.") for p in (scope_patterns or [])]
-    found: list[str] = []
+        return [], []
+    pats = [p.strip().lower().lstrip("*.") for p in (scope_pats or [])]
+    hosts: list[str] = []
+    why: list[str] = []
+    offsite: list[str] = []
+
+    def add(tok: str, strict: bool = False) -> None:
+        h = _is_hostlike(tok, pats, strict=strict)
+        if not h:
+            return
+        if h in OFFSITE:
+            # Resolved, just not an engagement target. Tracked separately so the
+            # "no target could be resolved" fallback does not fire and block a
+            # perfectly ordinary research fetch.
+            if h not in offsite:
+                offsite.append(h)
+            return
+        if h not in hosts:
+            hosts.append(h)
+
+    # 0. Safety net: an IPv4 literal or CIDR anywhere in the text is a host, whatever
+    #    the grammar says. This recovers `H=10.9.9.9; curl http://$H/` and
+    #    `curl http://$(echo 10.9.9.9)/`, where the address never reaches a host
+    #    position. It was never the cause of v1's false positives — dotted NAMES were.
+    for m in re.finditer(r"\b(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?\b", command):
+        add(m.group(0))
+
+    # 1. URL authorities (userinfo stripped, so http://in-scope@evil/ resolves to evil)
     for m in _URL.finditer(command):
-        found.append(m.group(1).split("@")[-1])
-    found += _IPV4.findall(command)
-    found += _HOST.findall(command)
-    out: list[str] = []
-    for t in found:
-        t = t.strip().strip(".,;:'\"()[]{}").lower()
-        host = t.rsplit(":", 1)[0] if t.count(":") == 1 and t.rsplit(":", 1)[1].isdigit() else t
-        if not host or _NOISE.match(host) or host in _OFFSITE:
+        add(m.group(1))
+    # 2. user@host
+    for m in _USERAT.finditer(command):
+        add(m.group(1))
+
+    # 3/4. tokenised walk: positional args of net tools, and host-flag values
+    try:
+        toks = shlex.split(command, posix=True)
+    except ValueError:
+        toks = command.split()
+    net_seen = False
+    i = 0
+    while i < len(toks):
+        t = toks[i]
+        base = Path(t).name.lower()
+        if base in NET_TOOLS:
+            net_seen = True
+            i += 1
             continue
-        if not _IPV4.fullmatch(host):
-            last = host.rsplit(".", 1)[-1]
-            in_scope_pat = any(host == q or host.endswith("." + q) for q in pats)
-            if last not in _TLD and not in_scope_pat:
-                continue
-        if host not in out:
-            out.append(host)
-    return out
+        low = t.lower()
+        if low in TARGET_FILE_FLAGS or (low.startswith("-") and low.lstrip("-") in
+                                        {"il", "targetfile"}):
+            val = toks[i + 1] if i + 1 < len(toks) else ""
+            why.append(f"target list comes from a file ({val or 'unnamed'}) — "
+                       f"scope cannot be verified from the command")
+            i += 2
+            continue
+        if low in HOST_FLAGS:
+            if i + 1 < len(toks):
+                add(toks[i + 1], strict=True)
+            i += 2
+            continue
+        if low in _SKIP_VALUE_FLAGS:
+            i += 2
+            continue
+        if net_seen and not t.startswith("-"):
+            add(t, strict=True)
+        # a token matching a scope pattern is always a host, wherever it appears
+        if not t.startswith("-"):
+            c = _clean(t)
+            if any(c == q or c.endswith("." + q) for q in pats):
+                add(t, strict=True)
+        i += 1
+
+    # 5. indirection
+    if OPAQUE_RE.search(command):
+        why.append("the destination is hidden behind decoding or evaluation")
+    if net_seen and _PLACEHOLDER.search(command) and not hosts and not offsite:
+        why.append("the target is a placeholder filled in at run time")
+    # Deliberately NO "net tool but nothing resolved" rule. Absence of a target is
+    # usually a listener (`nc -lvnp 4444`), a --help, or a localhost default, and
+    # blocking those breaks ordinary work. We block on EVIDENCE of a hidden
+    # destination, not on its absence. The contract that makes this safe is stated
+    # for the operator and the agent: name targets as an IP or an FQDN in the
+    # command itself (docs/safety.md, prompt/system.md).
+    return hosts, why
+
+
+# kept for callers that only want hosts
+def extract_targets(command: str, scope_patterns: list[str] | None = None) -> list[str]:
+    return extract(command, scope_patterns)[0]
 
 
 def _match(pattern: str, host: str) -> bool:
     pattern = pattern.strip().lower()
     if not pattern:
         return False
-    if "/" in pattern:                      # CIDR
+    if "://" in pattern:
+        pattern = pattern.split("://", 1)[1].split("/", 1)[0]
+    if "/" in pattern:
         try:
             net = ipaddress.ip_network(pattern, strict=False)
-            return ipaddress.ip_address(host) in net
+            return ipaddress.ip_address(host.split("/")[0]) in net
         except ValueError:
             return False
-    if pattern.startswith("*."):            # wildcard domain
-        suf = pattern[1:]
-        return host == pattern[2:] or host.endswith(suf)
+    if pattern.startswith("*."):
+        return host == pattern[2:] or host.endswith(pattern[1:])
     return host == pattern
 
 
@@ -92,7 +300,6 @@ class Scope:
     deny: list[str] = field(default_factory=list)
 
     def verdict(self, host: str) -> str:
-        """-> 'deny' | 'allow' | 'unknown'. deny always wins."""
         for p in self.deny:
             if _match(p, host):
                 return "deny"
@@ -102,14 +309,23 @@ class Scope:
         return "unknown"
 
     def check_command(self, command: str) -> tuple[str, list[str]]:
-        """-> (verdict, offending_hosts). Empty target list -> 'untargeted'."""
-        hosts = extract_targets(command, self.allow + self.deny)
-        if not hosts:
-            return "untargeted", []
+        """-> (verdict, offenders).
+
+        verdict: deny | unknown | unverifiable | allow | untargeted
+          deny/unknown  a resolved host is excluded or not allowed
+          unverifiable  it reaches the network through something unreadable
+          untargeted    no network target at all (local work) — safe to permit
+        """
+        hosts, why = extract(command, self.allow + self.deny)
+        denied = [h for h in hosts if self.verdict(h) == "deny"]
+        if denied:
+            return "deny", denied
         bad = [h for h in hosts if self.verdict(h) != "allow"]
-        if any(self.verdict(h) == "deny" for h in hosts):
-            return "deny", [h for h in hosts if self.verdict(h) == "deny"]
-        return ("allow", []) if not bad else ("unknown", bad)
+        if bad:
+            return "unknown", bad
+        if why:
+            return "unverifiable", why
+        return ("allow", []) if hosts else ("untargeted", [])
 
     @classmethod
     def from_engagement(cls, eng: dict) -> "Scope":

@@ -262,6 +262,7 @@ var/engagements/<engagement>/
 | run aborts with "the hook never executed" | `redcat doctor --fix`, then re-run. Nothing was logged or enforced, so the abort is correct |
 | `[hook] WARNING: no frozen config.json` | the process is not inside a target dir made by `redcat run` |
 | every command blocked as out of scope | `[scope].allow` is empty or wrong in `engagement.toml` |
+| `SCOPE CANNOT BE VERIFIED` | the destination is not in the command text. Name targets as a literal IP or FQDN instead of `-iL file`, a placeholder, or a decoded command — see [safety.md](safety.md) |
 | `NO AUTHORIZATION RECORD` | fill `client`, `authorized_by`, `window.end` |
 | HTB name will not resolve | drop a fresh logged-in HAR into `var/har/`; `redcat doctor` shows token state |
 | privileged commands hang | `sudo -A` is not wired yet — see [known_gaps.md](known_gaps.md) |

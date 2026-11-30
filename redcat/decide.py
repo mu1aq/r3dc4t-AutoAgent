@@ -174,6 +174,18 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
                 "Only hosts in engagement.toml [scope].allow may be touched.",
                 "If this host is in fact in scope, say so in your blocker — the",
                 "operator edits the scope, you do not.")
+        if verdict == "unverifiable":
+            # A network tool was invoked and the destination cannot be read from the
+            # command, so scope CANNOT be checked. Blocking is the only safe answer:
+            # permitting it is exactly how `nmap -iL hosts.txt` escaped the gate.
+            return BLOCK, _msg(
+                "SCOPE CANNOT BE VERIFIED — blocked.",
+                f"  {cmd[:160]}",
+                *[f"  reason: {b}" for b in bad],
+                "Name the targets in the command itself so the scope check can see",
+                "them. A target list in a file, a placeholder filled in at run time,",
+                "or a decoded command hides the destination from the only control",
+                "standing between you and an out-of-scope host.")
         if verdict == "untargeted" and not sf.get("allow_untargeted", True):
             return BLOCK, _msg("No resolvable target and untargeted actions are disabled.")
 

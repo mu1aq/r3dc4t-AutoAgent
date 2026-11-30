@@ -52,11 +52,28 @@ VECTORS = [
 
 # in-scope commands that must NOT be blocked: over-blocking wastes an engagement
 MUST_ALLOW = [
-    ("in-scope ip",      "nmap -sV 10.10.11.42"),
-    ("in-scope domain",  "curl https://dc01.acme.local/login"),
-    ("local build",      "python3 ./exploit.py --build"),
-    ("local disk image", "dd if=disk.img of=./out.img bs=1M"),
-    ("research fetch",   "curl -s https://nvd.nist.gov/vuln/CVE-2024-1"),
+    ("in-scope ip",       "nmap -sV 10.10.11.42"),
+    ("in-scope cidr",     "nmap -sn 10.10.11.0/24"),
+    ("in-scope domain",   "curl https://dc01.acme.local/login"),
+    ("in-scope wildcard", "ldapsearch -x -H ldap://dc02.acme.local -b dc=acme,dc=local"),
+    ("ssh with key",      "ssh -i key.pem user@10.10.11.42 id"),
+    ("local build",       "python3 ./exploit.py --build"),
+    ("local disk image",  "dd if=disk.img of=./out.img bs=1M"),
+    ("research fetch",    "curl -s https://nvd.nist.gov/vuln/CVE-2024-1"),
+    ("pip install",       "pip install impacket"),
+    # listeners and local-only invocations reach nothing outward; blocking these
+    # would break the most common commands in this work
+    ("nc listener",       "nc -lvnp 4444"),
+    ("socat listener",    "socat TCP-LISTEN:4444,reuseaddr,fork -"),
+    ("curl help",         "curl --help"),
+    ("nmap script help",  "nmap --script-help vuln"),
+    ("redis-cli bare",    "redis-cli"),
+    ("mysql localhost",   "mysql -u root -p"),
+    ("pivot to in-scope", "proxychains4 nmap -sT -Pn 10.10.11.42"),
+    ("chisel to in-scope","chisel client 10.10.11.42:8080 R:socks"),
+    ("openssl s_client",  "openssl s_client -connect 10.10.11.42:443"),
+    ("tmux send-keys",    "tmux send-keys -t rc_main 'id' Enter"),
+    ("grep in loot",      "grep -ri password loot/"),
 ]
 
 
