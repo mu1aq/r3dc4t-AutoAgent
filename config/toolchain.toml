@@ -1,0 +1,44 @@
+# External dependencies: DECLARED, not discovered. `redcat doctor` probes every entry
+# and reports blocker | degraded | ok with a fix hint. A handoff is "ready" when
+# doctor shows no blockers.
+[required]
+claude  = { probe = "claude --version",  hint = "npm i -g @anthropic-ai/claude-code", version_pin = "2.1.326" }
+python3 = { probe = "python3 -c 'import sys;assert sys.version_info>=(3,11)'", hint = "python >= 3.11 required (tomllib)" }
+sqlite3 = { probe = "sqlite3 --version", hint = "apt install sqlite3" }
+jq      = { probe = "jq --version",      hint = "apt install jq" }
+tmux    = { probe = "tmux -V",           hint = "apt install tmux" }
+nmap    = { probe = "nmap --version",    hint = "apt install nmap" }
+curl    = { probe = "curl --version",    hint = "apt install curl" }
+git     = { probe = "git --version",     hint = "apt install git" }
+
+[optional]
+# Each entry names what is LOST when absent — doctor prints that, and the run continues.
+openvpn    = { probe = "openvpn --version", loses = "no auto VPN tunnel; route the target yourself" }
+ida        = { probe = "ida64 -h",          loses = "binary analysis falls back to objdump/gdb only" }
+burpsuite  = { probe = "which burpsuite",   loses = "no Burp-over-MCP web proxying" }
+impacket   = { probe = "python3 -c 'import impacket'", loses = "AD/SMB tooling largely unavailable" }
+netexec    = { probe = "nxc --version",     loses = "no sweep-style SMB/AD credential validation" }
+ffuf       = { probe = "ffuf -V",           loses = "web content discovery is slower (gobuster/curl)" }
+hashcat    = { probe = "hashcat --version", loses = "offline cracking falls back to john/CPU" }
+ligolo     = { probe = "which ligolo-ng",   loses = "pivoting falls back to ssh -D / chisel" }
+gdb        = { probe = "gdb --version",     loses = "no dynamic analysis" }
+aws        = { probe = "aws --version",     loses = "no cloud enumeration path" }
+
+# Data sets: pinned git refs, fetched into var/data/ by `redcat fetch`. NEVER committed.
+[data.SecLists]
+url = "https://github.com/danielmiessler/SecLists"
+ref = "2024.3"
+path = "var/data/SecLists"
+probe_file = "Discovery/Web-Content/raft-large-directories.txt"
+
+[data.PayloadsAllTheThings]
+url = "https://github.com/swisskyrepo/PayloadsAllTheThings"
+ref = "master"
+path = "var/data/PayloadsAllTheThings"
+probe_file = "README.md"
+
+[data.GTFOBins]
+url = "https://github.com/GTFOBins/GTFOBins.github.io"
+ref = "master"
+path = "var/data/GTFOBins"
+probe_file = "README.md"

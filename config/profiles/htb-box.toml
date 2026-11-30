@@ -1,0 +1,13 @@
+# Authorized HTB lab machine. Flags are the objective; the box may be reset freely.
+[profile]
+name = "htb-box"
+objective = "flags"
+provider = "htb"
+[safety]
+require_authorization = false   # the lab subscription IS the authorization
+block_target_destructive = false # a lab box is disposable; resetting it is allowed
+rate_limit_per_min = 0
+[budget]
+ceiling = 800
+[critic]
+interval_s = 420

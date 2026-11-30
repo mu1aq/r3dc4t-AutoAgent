@@ -1,0 +1,10 @@
+{
+  "_comment": [
+    "Project-scope MCP declarations, consumed with --mcp-config + --strict-mcp-config.",
+    "redcat4 relied on MCP servers registered at USER scope (burp, ida-pro-mcp), so a",
+    "handoff silently lost them and the operator's unrelated servers leaked in. Declared",
+    "here, the folder determines what the agent can reach. Tokens come from .env.",
+    "Entries are commented out until `redcat doctor` reports the backing tool present."
+  ],
+  "mcpServers": {}
+}

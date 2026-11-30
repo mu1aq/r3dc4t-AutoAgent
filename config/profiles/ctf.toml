@@ -1,0 +1,16 @@
+# Offline/standalone challenge. No network scope, no provider, short horizon.
+[profile]
+name = "ctf"
+objective = "flags"
+provider = "generic"
+[safety]
+require_authorization = false
+enforce_scope = false
+block_target_destructive = false
+[budget]
+ceiling = 400
+warn_at = 200
+[critic]
+interval_s = 900
+[health]
+enabled = false

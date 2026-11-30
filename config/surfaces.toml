@@ -1,0 +1,91 @@
+# Surface labels: a CLOSED WHITELIST. redcat4's labeller had a "never emit bare other"
+# fallback that extracted multi-line shell text as labels, producing accounting keys like
+#   "darkzeroreturns.bak.1793283201\necho\necho\necho": 1
+# which polluted the same counters the grind-detector reads. A labelled `other` is honest;
+# corruption is not. Anything not matched here is `other`.
+labels = [
+  # service
+  "web","smb","ad","kerberos","db","redis","ssh","ftp","dns","snmp","nfs","mail",
+  "cloud","container","ldap","rdp","winrm","mq",
+  # phase
+  "scan","enum","brute","crack","shell","pivot","reversing","persist","exfil",
+  # technique
+  "auth","injection","traversal","ssrf","template","xxe","deserialize","upload","crypto","race",
+  # meta
+  "research","local","other",
+]
+
+# "<regex>" = "<label>"  — matched case-insensitively against the whole command.
+# Multiple matches are kept: a surface is multi-dimensional.
+[match]
+'curl|wget|(^|[^a-z])http|nikto|whatweb|wpscan|gobuster|ffuf|feroxbuster' = "web"
+'smbclient|smbmap|crackmapexec|(^|[^a-z])nxc |netexec|rpcclient|impacket|psexec|wmiexec|smbexec|enum4linux|:445' = "smb"
+'ldapsearch|bloodhound|ldapdomaindump|ldap://|(^|[^a-z])dc=[a-z]' = "ad"
+'kerbrute|getuserspns|getnpusers|gettgt|getst|(^|[^a-z])kinit|krb5|\.kirbi|\.ccache' = "kerberos"
+'mysql|psql|mariadb|mssql|sqlcmd|(^|[^a-z])mongo|sqlmap|jdbc:|:3306|:5432|:1433|:27017' = "db"
+'redis-cli|:6379' = "redis"
+'(^|[^a-z])ssh |sshpass|(^|[^a-z])scp |authorized_keys|id_rsa|id_ed25519' = "ssh"
+'(^|[^a-z])ftp |lftp|:21( |$)' = "ftp"
+'(^|[^a-z])dig |nslookup|dnsenum|dnsrecon|:53( |$)' = "dns"
+'snmpwalk|snmp-check|onesixtyone|:161' = "snmp"
+'showmount|(^|[^a-z])nfs|:2049' = "nfs"
+'(^|[^a-z])smtp|:25( |$)|:587|swaks' = "mail"
+'evil-winrm|:5985|:5986' = "winrm"
+'xfreerdp|rdesktop|:3389' = "rdp"
+'(^|[^a-z])aws |gcloud|(^|[^a-z])az |kubectl|(^|[^a-z])oc |doctl|boto3' = "cloud"
+'(^|[^a-z])docker |containerd|(^|[^a-z])runc|/var/run/docker|kubelet|/proc/1/|capsh' = "container"
+'nmap|masscan|rustscan|-p-|--top-ports' = "scan"
+'gobuster|ffuf|feroxbuster|dirb|dirsearch|wfuzz|seclists|wordlist' = "enum"
+'hydra|medusa|patator|(^|[^a-z])brute' = "brute"
+'(^|[^a-z])john|hashcat|hashid|--wordlist' = "crack"
+'/dev/tcp/|bash -i|(^|[^a-z])nc .* -e|pwncat|msfconsole|meterpreter|/bin/sh -i' = "shell"
+'chisel|ligolo|(^|[^a-z])socat|proxychains|port.?forward|(^|[^a-z])-L [0-9]' = "pivot"
+'(^|[^a-z])gdb|objdump|readelf|(^|[^a-z])strings |ghidra|radare|(^|[^a-z])r2 |pwndbg' = "reversing"
+'login|/auth|signin|password=|token=|authorization|(^|[^a-z])ntlm' = "auth"
+'sqlmap|union[ +]select|information_schema|xp_cmdshell|sleep\(|benchmark\(' = "injection"
+'\.\./|\.\.%2f|%2e%2e|/etc/passwd|/proc/self|file://' = "traversal"
+'gopher://|169\.254|/metadata|(^|[^a-z])ssrf' = "ssrf"
+'\{\{|\$\{|<%=|freemarker|jinja|twig|velocity' = "template"
+'<!entity|<!doctype|(^|[^a-z])xxe' = "xxe"
+'pickle|yaml\.load|unserialize|objectinputstream|__reduce__' = "deserialize"
+'multipart/form-data|filename=' = "upload"
+'openssl|(^|[^a-z])jwt|(^| )gpg |\.pem( |$)|aes-|(^| )rsa ' = "crypto"
+
+# Outcome classification. FIRST MATCH WINS, so order is the priority.
+# Order rationale: if the mechanism clearly spoke (a shell, a secret, an auth success)
+# that is conclusive even when the output also contains the word "timeout". Only then
+# do we ask "did this attempt even reach the mechanism?" (inconclusive), and a plain
+# refusal by the mechanism is a real negative. Emptiness is handled in code, not here
+# (`^\s*$` with re.M matched any blank line and read a good nmap scan as empty).
+[[classify]]
+class = "conclusive_success"
+reason = "shell-or-identity"
+re = 'uid=[0-9]+\(.*gid=|nt authority\\system|\(root\) shell|successfully authenticated|pwn3d!|\[\+\] .*success'
+[[classify]]
+class = "conclusive_success"
+reason = "secret-material"
+re = '-----begin (openssh|rsa|ec|dsa|pgp) private key-----|\$(1|5|6|2[aby])\$[./A-Za-z0-9]|aad3b435b51404ee|krbtgt:|\$krb5(tgs|asrep)\$'
+[[classify]]
+class = "inconclusive"
+reason = "transport"
+re = 'connection (refused|reset|timed out)|no route to host|network is unreachable|curl: \((7|26|28|35|52|56)\)|could not connect|cannot connect to|connection to \S+ failed|is the \S+ daemon running|empty reply from server'
+[[classify]]
+class = "inconclusive"
+reason = "timeout"
+re = 'timed out|deadline exceeded|operation timed out|read timeout|\btimeout\b.*(expired|reached)'
+[[classify]]
+class = "inconclusive"
+reason = "tooling"
+re = 'command not found|modulenotfounderror|importerror|traceback \(most recent call last\)|segmentation fault|core dumped|unable to locate package|failed to resolve image|unpullable|no such file or directory|ccache file is not found|krb_ap_err_skew|clock skew too great|krb_ap_err_tkt_expired|krb5_fcc_nofile|no credentials cache found|certificate verify failed|unsupported protocol|wrong version number|sslv3 alert|handshake failure'
+[[classify]]
+class = "inconclusive"
+reason = "blocked"
+re = 'requires elevation|operation not permitted|blocked by (policy|firewall)|waf|rate.?limit(ed)?|too many requests|429 '
+[[classify]]
+class = "conclusive_failure"
+reason = "refused-by-mechanism"
+re = 'authentication failed|logon failure|invalid credentials|bad password|signature (verification )?failed|kdc_err|status_logon_failure|status_access_denied|no such user|permission denied|access denied|\b40[13]\b'
+[[classify]]
+class = "noise"
+reason = "no-results"
+re = 'no results found|0 results|nothing to show'

@@ -1,0 +1,172 @@
+# =============================================================================
+# redcat5 — SINGLE SOURCE OF TRUTH for every non-secret setting.
+# Resolution order:  defaults.toml -> profile -> env (REDCAT_*) -> CLI flag.
+# The resolved result is FROZEN to var/engagements/<id>/config.json at launch and
+# every process (hook, critic, CLI, TUI) reads THAT FILE, never the environment.
+# `redcat config show --diff` prints effective-vs-default. `redcat config check` validates.
+# Secrets never appear here — see .env.example.
+# =============================================================================
+
+[meta]
+schema = 1
+
+# ── the agent's own identity/prompt ──────────────────────────────────────────
+[prompt]
+# append = add redcat core to Claude Code's default system prompt (SAFE DEFAULT).
+# replace = full red-team fork, Claude Code default dropped. Needs a captured baseline
+# (prompt/baseline/<cli_version>.txt) and an eval pass. See docs: prompt fork.
+mode = "append"
+core = "prompt/system.md"
+# record the effective system prompt once per session instead of per request
+snapshot = "on"
+# move cwd/env/git/memory sections out of the system prompt into the first user
+# message (better cache reuse). IGNORED when mode = "replace" — the fork must
+# carry that context itself.
+exclude_dynamic_sections = true
+
+# ── how the headless solver is launched ──────────────────────────────────────
+[claude]
+# hermetic run: do NOT inherit the operator's ~/.claude skills/CLAUDE.md/agents.
+# The folder alone must determine behaviour, or a handoff changes the agent silently.
+setting_sources = "project"
+# only MCP servers declared in-folder (mcp/servers.json)
+strict_mcp_config = true
+mcp_config = "mcp/servers.json"
+# autonomous operation: permissions are bypassed and the HOOK is the only control.
+# Everything in [safety] is therefore load-bearing, not advisory.
+dangerously_skip_permissions = true
+output_format = "stream-json"
+# pinned so a prompt fork cannot silently drift against a new default prompt
+cli_version = "2.1.326"
+
+# ── model policy — PORTED VERBATIM FROM redcat4. DO NOT TUNE HERE. ───────────
+[model]
+orchestrator = "claude-opus-4-8"
+pin_opus_to = "claude-opus-4-8"   # bare `opus`/opus-5+ caps to this; sonnet/haiku pass through
+no_pin = false
+critic = "claude-opus-4-8"
+judge = "sonnet"
+distill = "haiku"
+prompt_cache_ttl = "1h"
+subagent_prompt_cache_ttl = "1h"
+
+# ── resilient run loop ───────────────────────────────────────────────────────
+[run]
+max_restarts = 20          # auto-relaunch budget on crash/overflow
+heartbeat_s = 60           # terminal heartbeat
+hang_kill_s = 600          # no output for this long -> kill the attempt
+usage_backoff_s = 1800     # token/usage limit: back off, resume, do NOT spend a restart
+usage_max_waits = 12
+# generic spin stop (replaces redcat4's local-safeguard-specific cyber-spin kill):
+# N consecutive attempts that produce ZERO tool calls -> stop. Cause-agnostic.
+dead_attempts_stop = 3
+journal_keep_lines = 200   # roll older journal entries to archive before launch
+
+# ── budget: scaled by OBSERVED complexity, never by a difficulty label ───────
+[budget]
+ceiling = 800              # hard stop (experiments)
+warn_at = 450
+per_hypothesis = 8
+# complexity multipliers applied to enum budget / hypothesis count / research mandate.
+# Complexity is computed from the index each ORIENT: hosts, segments, auth realms,
+# surfaces, cred-chain depth, privilege hops.
+complexity_scale = { low = 0.6, medium = 1.0, high = 1.8, extreme = 2.6 }
+untestable_max = 4         # materially-different INCONCLUSIVE tries before PARK (not refute)
+
+# ── anti-grind guard (signals stay; enforcement is ONE decide()) ─────────────
+[guard]
+mode = "warn"              # off | warn | block   (operator FLOOR; live level may raise it)
+repeat_freeze = 4          # identical-action repeats on one hypothesis
+identical_result_limit = 2 # same cmd returned the same bytes this many times -> block
+stall_experiments = 12     # experiments on one hypothesis with no new evidence -> ask judge
+journal_stall = 15         # experiments with no journal write -> nudge
+burst_window_s = 60
+burst_max = 25             # varying-payload flood to one endpoint
+burst_hard = 60
+
+# ── one critic (replaces oversee + auditor + sameness-judge + surrender gate) ─
+[critic]
+enabled = true
+interval_s = 420
+# Socratic output contract: the critic asks what evidence supports a claim and what
+# would falsify it. It MUST NOT emit a procedure or a "DO NEXT" order.
+style = "socratic"
+triggers = ["gap-stagnation", "surface-grinding", "research-drought", "inconclusive-negative"]
+surrender_max = 2          # times a clean-exit blocker may be re-opened
+
+# ── stuck-debate: the one synchronous, blocking channel ──────────────────────
+[debate]
+enabled = true
+max_rounds = 6
+poll_s = 30
+cooldown_experiments = 25
+hang_release_s = 1800      # dead critic -> release the block
+# cheap PREFILTER only; the critic then judges and may decline (DEBATE: PASS)
+stall_experiments = 40
+surface_calls = 60
+drought_failures = 15
+drought_floor = 50
+
+# ── SAFETY. Permissions are bypassed, so these are the real controls. ────────
+[safety]
+# scope: a command whose target is not in engagement scope is BLOCKED, not warned.
+enforce_scope = true
+# allow actions with no resolvable target (local tooling, file edits, research)
+allow_untargeted = true
+# refuse to run at all unless engagement.toml carries an authorization record
+# (client, window, authorized_by). Lab profiles may set this false.
+require_authorization = true
+# block destructive commands on the ATTACK HOST (rm -rf /, mkfs, dd of=/dev/*, shred,
+# iptables -F, shutdown, userdel, >/dev/sd*). Never disable on a shared box.
+block_host_destructive = true
+# block destructive commands against the TARGET unless the objective allows them
+block_target_destructive = true
+# the agent may not edit its own controls (config/, prompt/, core/hook.py, .claude/)
+protect_own_controls = true
+# never read .env from inside a run (secrets reach the agent via config.json only)
+block_secret_reads = true
+# refuse outbound pushes of engagement data (git push, curl --upload-file to non-scope hosts)
+block_exfil = true
+# operator kill switch: touch var/engagements/<id>/HALT -> every tool call blocks
+halt_file = "HALT"
+# per-target request pacing, 0 = off. Real engagements need this; labs usually don't.
+rate_limit_per_min = 0
+# log every file written to a target host so `redcat cleanup` can generate removals
+track_target_artifacts = true
+
+# ── logging: ONE event stream + content-addressed blobs + derived index ──────
+[logging]
+events = "logs/events.jsonl"    # append-only truth
+index = "logs/index.db"         # DERIVED (sqlite). Safe to delete; `redcat reindex` rebuilds.
+blobs = "blobs"                 # content-addressed, deduped tool output
+blob_inline_max = 4096          # results <= this many bytes stay inline in the event
+blob_gzip_over = 262144
+# prune keeps anything referenced by a finding regardless of these
+keep_noise_blobs_days = 3
+classify = true                 # label each result conclusive/inconclusive AT WRITE TIME
+
+# ── target health ────────────────────────────────────────────────────────────
+[health]
+enabled = true
+interval_s = 30
+ports = [22, 80, 443]
+ip_recheck_s = 90          # while DOWN, re-ask the provider whether the box moved
+
+# ── sessions ─────────────────────────────────────────────────────────────────
+[session]
+tmux_prefix = "rc5"
+status_interval_s = 120    # status snapshot (redcat4 used 600s — too stale to steer)
+
+# ── HTB provider (one provider among several) ────────────────────────────────
+[htb]
+enabled = true
+# where you drop DevTools HARs. Default is in-folder; point it at any dir you like.
+har_src = "var/har"
+# extracted+verified token is cached here (0600). .env is NEVER machine-written.
+token_cache = "var/state/htb_token"
+api_v4 = "https://labs.hackthebox.com/api/v4"
+api_v5 = "https://labs.hackthebox.com/api/v5"
+own_endpoint = "machine/own"
+ip_wait_tries = 15
+ip_wait_interval_s = 180
+stop_on_solve = true       # terminate the machine once both flags are ACCEPTED

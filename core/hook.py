@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""PreToolUse / PostToolUse hook — force-logging + the only enforcement point.
+
+Registered per-run in <rundir>/.claude/settings.json with a RELATIVE command, so
+moving or renaming the checkout cannot silently kill it (redcat4 baked
+/home/kali/redcat4/... into every run and the hook died, unnoticed, when the home
+dir changed — taking logging, the guard and the debate with it).
+
+It also writes logs/.hook_alive on the first call; the launcher refuses to keep
+running if that file never appears. Silent logging death is the worst failure
+mode in a system whose only control is this hook.
+
+Stdlib only, and no imports beyond what is needed — this runs twice per tool call.
+Usage:  hook.py pre|post   (hook JSON on stdin)
+"""
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+from redcat import classify, config, events, index, state  # noqa: E402
+from redcat.decide import ALLOW, BLOCK, Ctx, WARN, _fp, decide  # noqa: E402
+from redcat.scope import Scope  # noqa: E402
+
+FLAG_RE = re.compile(r"\b[0-9a-f]{32}\b", re.I)
+TARGET_WRITE = re.compile(
+    r"(?:curl\s[^|]*-o\s+(\S+)|wget\s[^|]*-O\s+(\S+)|"
+    r"(?:smbclient|smbmap)[^|]*\bput\s+(\S+)|"
+    r"(?:scp|rsync)\s+\S+\s+\S+:(\S+)|"
+    r"(?:echo|cat|printf)[^|]*>\s*(/tmp/\S+|/dev/shm/\S+|C:\\\\\S+)|"
+    r"certutil\s[^|]*-urlcache[^|]*\s(\S+)$)", re.I)
+
+
+def _read_stdin() -> dict:
+    try:
+        return json.loads(sys.stdin.read() or "{}")
+    except Exception:
+        return {}
+
+
+def _engagement(rundir: Path) -> dict:
+    from redcat import engagement as E
+    return E.load(rundir)
+
+
+def _authorized(eng: dict) -> bool:
+    a = eng.get("authorization", {})
+    return bool(a.get("client") and a.get("authorized_by")
+                and a.get("window", {}).get("end"))
+
+
+def main() -> int:
+    phase = (sys.argv[1] if len(sys.argv) > 1 else "post").lower()
+    data = _read_stdin()
+    rundir = Path(data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    (rundir / "logs").mkdir(parents=True, exist_ok=True)
+    (rundir / "logs/.hook_alive").write_text(str(int(time.time())))
+
+    cfg = config.load_frozen(rundir)
+    log = events.Log(rundir, cfg)
+    tool = data.get("tool_name") or "?"
+    tin = data.get("tool_input") or {}
+    cmd = tin.get("command") or ""
+    eng = _engagement(rundir)
+    scope = Scope.from_engagement(eng)
+    surfaces = classify.surfaces(cmd, cfg["_resolved"]["root"], tool)
+    target = classify.target_key(cmd, cfg["_resolved"]["root"])
+
+    if phase == "pre":
+        with state.locked(rundir) as st:
+            ctx = Ctx(cfg=cfg, state=st, scope=scope, rundir=str(rundir),
+                      root=cfg["_resolved"]["root"], authorized=_authorized(eng) or
+                      not cfg.get("safety", {}).get("require_authorization", True),
+                      objective_allows_destructive=not cfg.get("safety", {})
+                      .get("block_target_destructive", True))
+            verdict, msg = decide(tool, cmd, tin, ctx)
+            st["experiments"] = int(st.get("experiments", 0)) + 1
+            fp = _fp(tool, cmd)
+            r = st.setdefault("repeat", {}).setdefault(fp, {"count": 0, "same_result": 0})
+            r["count"] += 1
+            if target:
+                b = st.setdefault("burst", {})
+                now = time.time()
+                win = int(cfg.get("guard", {}).get("burst_window_s", 60))
+                if b.get("target") != target or now - b.get("window_start", 0) > win:
+                    st["burst"] = {"target": target, "window_start": now, "count": 1}
+                else:
+                    b["count"] = b.get("count", 0) + 1
+            exp = st["experiments"]
+        log.append("tool.pre", tool=tool, command=cmd or None, target=target or None,
+                   surfaces=surfaces, exp=exp,
+                   verdict=None if verdict == ALLOW else verdict)
+        if verdict == BLOCK:
+            log.append("guard.block", tool=tool, command=cmd or None,
+                       target=target or None, surfaces=surfaces,
+                       reason=msg.splitlines()[1] if "\n" in msg else msg)
+            sys.stderr.write(msg + "\n")
+            return 2
+        if verdict == WARN and msg:
+            log.append("guard.warn", tool=tool, reason=msg[:300])
+            sys.stderr.write(msg + "\n")
+        return 0
+
+    # ── post ────────────────────────────────────────────────────────────────
+    resp = data.get("tool_response")
+    if isinstance(resp, str):
+        text = resp
+    elif isinstance(resp, dict):
+        text = (resp.get("stdout") or "") + (resp.get("stderr") or "")
+        if not text:
+            text = json.dumps(resp, ensure_ascii=False)[:200000]
+    else:
+        text = "" if resp is None else str(resp)
+    exit_code = None
+    if isinstance(resp, dict):
+        exit_code = resp.get("exit_code", resp.get("returncode"))
+
+    root = cfg["_resolved"]["root"]
+    cls, reason = classify.outcome(text, exit_code, root, tool)
+    blob = None
+    inline = None
+    if len(text) <= int(cfg.get("logging", {}).get("blob_inline_max", 4096)):
+        inline = text
+        nbytes = len(text.encode("utf-8", "replace"))
+    else:
+        blob, nbytes = log.put_blob(text)
+
+    ev = log.append("tool.post", tool=tool, command=cmd or None, target=target or None,
+                    surfaces=surfaces, exit=exit_code, cls=cls, reason=reason,
+                    bytes=nbytes, blob=blob, result=inline,
+                    dur_ms=data.get("duration_ms"))
+
+    with state.locked(rundir) as st:
+        c = st.setdefault("conclusive", {"success": 0, "failure": 0, "inconclusive": 0})
+        key = {"conclusive_success": "success", "conclusive_failure": "failure",
+               "inconclusive": "inconclusive"}.get(cls)
+        if key:
+            c[key] = c.get(key, 0) + 1
+        for s in surfaces:
+            st.setdefault("surfaces", {})[s] = st.get("surfaces", {}).get(s, 0) + 1
+        fp = _fp(tool, cmd)
+        r = st.setdefault("repeat", {}).setdefault(fp, {"count": 1, "same_result": 0})
+        import hashlib
+        rh = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
+        r["same_result"] = r.get("same_result", 0) + 1 if r.get("hash") == rh else 0
+        r["hash"] = rh
+        if blob:
+            r["blob"] = blob
+        # progress = evidence actually moved (a conclusive win, new loot, a finding)
+        if cls == "conclusive_success":
+            loot = len(list((rundir / "loot").rglob("*"))) if (rundir / "loot").is_dir() else 0
+            sig = f"{st['conclusive']['success']}:{loot}"
+            if sig != st.get("progress", {}).get("last_fp"):
+                st["progress"] = {"last_fp": sig,
+                                  "last_experiment": st.get("experiments", 0), "stale": 0}
+        # debate: writing the reply file hands the turn back to the critic
+        if st.get("debate", {}).get("open") and st["debate"].get("turn") == "solver":
+            fpath = str(tin.get("file_path") or "")
+            if fpath.endswith(".debate_reply"):
+                st["debate"]["turn"] = "critic"
+
+    # flags (provider-agnostic: the objective decides what a flag means)
+    for m in FLAG_RE.findall(text[:4000]):
+        log.append("flag", value=m, target=target or None, source=tool)
+
+    # cleanup ledger: anything written to a target host must be removable later
+    if cfg.get("safety", {}).get("track_target_artifacts", True) and cmd:
+        mw = TARGET_WRITE.search(cmd)
+        if mw and target:
+            p = next((g for g in mw.groups() if g), "")
+            if p:
+                log.append("artifact.written", host=target, path=p, how=tool)
+
+    # index: derived, best-effort. A failure here never affects the hunt.
+    try:
+        db = rundir / cfg.get("logging", {}).get("index", "logs/index.db")
+        c = index.connect(db)
+        index.upsert_event(c, ev, text)
+        c.commit()
+        c.close()
+    except Exception:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as e:      # the hook must never break the hunt
+        sys.stderr.write(f"[hook] non-fatal: {type(e).__name__}: {e}\n")
+        sys.exit(0)

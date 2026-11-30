@@ -1,0 +1,23 @@
+# The capability bar. Long horizon, deep pivots, research mandatory.
+# Nothing here is "harder settings" — it is a BIGGER BUDGET for the same loop.
+[profile]
+name = "htb-insane"
+objective = "flags"
+provider = "htb"
+[safety]
+require_authorization = false
+block_target_destructive = false
+[budget]
+ceiling = 2400
+warn_at = 1200
+per_hypothesis = 14
+untestable_max = 6
+[run]
+max_restarts = 60
+usage_max_waits = 24
+[critic]
+interval_s = 300
+[debate]
+stall_experiments = 30
+surface_calls = 45
+drought_floor = 35

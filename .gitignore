@@ -1,0 +1,11 @@
+# EVERYTHING operator-specific lives in var/ — one line keeps a handoff clean.
+var/
+.env
+*.har
+*.ovpn
+*.key
+*.pem
+id_rsa*
+__pycache__/
+*.pyc
+prompt/baseline/*.snapshot.txt

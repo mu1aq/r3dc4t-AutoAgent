@@ -1,0 +1,74 @@
+# CLAUDE.md — working ON redcat5
+
+Orientation for editing this codebase. Operator docs are `README.md`.
+
+## What it is
+
+A harness around Claude Code headless (`claude -p`) that runs one authorized
+engagement autonomously. The model supplies reasoning; this folder supplies
+evidence, memory, scope enforcement and measurement. Lineage: redcat1-4; redcat5
+keeps their proven engine and replaces the data and config layers.
+
+## The three load-bearing ideas
+
+1. **The log is the product.** `logs/events.jsonl` is append-only truth, `blobs/`
+   is content-addressed output, `logs/index.db` is a derived sqlite view you may
+   delete (`redcat reindex`). Results are classified at write time, so every
+   consumer reads a field instead of re-deriving meaning with its own regex. The
+   predecessor had eight log streams, five different grep pipelines over them, and
+   derived metrics that reported `confirmed_hypotheses: 0` on a solved run.
+2. **One brake.** All nine signals write `logs/state.json`; `redcat/decide.py`
+   is the only enforcement point. Add a *signal* freely; do not add an enforcement
+   site.
+3. **The folder determines behaviour.** Root is discovered (`redcat/paths.py`),
+   generated hook paths are relative, and runs are hermetic. Never write an
+   absolute path into generated state — that is how the predecessor's hook died
+   silently, taking logging and the guard with it.
+
+## Conventions
+
+- **Config is the schema.** Every knob lives in `config/defaults.toml` with a
+  comment, and is read from the frozen `config.json`, never from the environment.
+  Adding a knob means one edit, not three.
+- **Model settings are off limits.** `[model]` in `defaults.toml` and the `model:`
+  lines in `.claude/agents/*.md` are ported verbatim and asserted by the selftest.
+  Do not tune them while changing anything else.
+- **Prompt is prose, code is plumbing.** To change how the agent thinks, edit
+  `prompt/system.md`. Keep it under ~12 KB and keep attack procedures out of it;
+  the selftest enforces both.
+- **No playbooks.** `.claude/skills/redcat/` routes by *question*. A command may
+  enter `recipes/` only when the failure it prevents was classified mechanical
+  (tooling/encoding), never when a hypothesis was refuted.
+- **Safety fails closed, accounting fails open.** A bug in scope handling must not
+  let a packet out; a bug in grind-detection must not stop a hunt.
+- **Tests before behaviour.** `eval/replay/` runs the decision and classification
+  logic with no model, no network and no target, so thresholds can be calibrated
+  instead of guessed. Run `eval/selftest.sh` before touching `config/`, `prompt/`,
+  `core/` or `redcat/`.
+
+## Where things are
+
+| Change | Edit |
+|---|---|
+| how the agent reasons | `prompt/system.md` |
+| what the critic asks | `prompt/roles/critic.md` |
+| what gets blocked | `redcat/decide.py` (+ a case in `eval/replay/test_decide.py`) |
+| what counts as conclusive | `config/surfaces.toml` `[[classify]]` |
+| surface labels | `config/surfaces.toml` `[match]` (closed whitelist) |
+| a knob | `config/defaults.toml` only |
+| a new lab/platform | `providers/<name>.py`, five functions |
+| what "done" means | `redcat/objective.py` |
+| a dependency | `config/toolchain.toml`, with a `loses:` note if optional |
+
+## Gotchas
+
+- `redcat/state.py` defaults must be deep-copied; a shallow copy let the first
+  write poison the module constant and every later reset.
+- Outcome rules are **first match wins**, so order is priority: success markers
+  before inconclusive, because a result can contain both.
+- Never put `^\s*$` in a `[[classify]]` regex — under `re.M` it matches any blank
+  line and reads a good multi-line scan as empty.
+- `engagement.toml` sits two levels above the target dir; use
+  `engagement.find_file`, not a fixed parent.
+- The hook runs twice per tool call (~65 ms each, vs 47 ms for the predecessor's
+  bash hook). Keep it stdlib-only and do not add imports casually.
