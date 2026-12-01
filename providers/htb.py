@@ -25,6 +25,51 @@ NAME = "htb"
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/149.0.0.0 Safari/537.36")
 
+# ── endpoint provenance ──────────────────────────────────────────────────────
+# HTB publishes no usable API reference: the Postman doc points at
+# www.hackthebox.com/api/v4, which is now the marketing site. The live API is
+# labs.hackthebox.com, and its paths have to be DISCOVERED from a DevTools HAR of
+# the logged-in web app — the same capture the token comes from.
+#
+# So each endpoint records where it came from, and this project's own evidence rule
+# applies to itself: "observed" means a HAR actually contains that request.
+# `redcat target endpoints <har>` regenerates the observed set from any capture.
+#
+# Audited against the six HARs in var/har on 2026-12-01.
+ENDPOINTS = {
+    "profile":   {"path": "machine/profile/{name}", "ver": "v4", "method": "GET",
+                  "provenance": "observed (6x GET)"},
+    "active":    {"path": "virtual_machine/active", "ver": "v5", "method": "GET",
+                  "provenance": "observed (5x GET)"},
+    "terminate": {"path": "vm/terminate", "ver": "v4", "method": "POST",
+                  "provenance": "observed (2x POST)"},
+    # NOT observed in any capture. Taken from redcat4, which cited the maintained
+    # htb-operator CLI rather than a HAR. They are the WRITE operations, so they are
+    # the ones worth verifying first against a fresh capture of a real spawn/reset
+    # and a real flag submission.
+    "spawn":     {"path": "vm/spawn", "ver": "v4", "method": "POST",
+                  "provenance": "UNVERIFIED — cited from htb-operator, never captured"},
+    "reset":     {"path": "vm/reset", "ver": "v4", "method": "POST",
+                  "provenance": "UNVERIFIED — cited from htb-operator, never captured"},
+    "own":       {"path": "machine/own", "ver": "v5", "method": "POST",
+                  "provenance": "UNVERIFIED — cited from htb-operator, never captured"},
+}
+
+# Observed in the captures and NOT used yet. Each is a capability currently being
+# inferred instead of asked for; recorded so the next person does not re-derive it.
+OBSERVED_UNUSED = {
+    "v5/connections": "assigned_server + location_type_friendly, e.g. "
+                      "'AU - Machines VIP+' — the wrong-VPN-region problem that "
+                      "core/net.sh currently infers from a ping",
+    "v4/machines/{id}/adventure": "the flag roster: per-proof title, masked_flag "
+                                  "('32 hex characters') and completed — the "
+                                  "authoritative answer to what this target requires",
+    "v5/machines": "paginated active list: name, os, difficultyText, id, free",
+    "v4/user/info": "isDedicatedVip, canAccessVIP, server_id",
+    "v4/machine/walkthrough/random": "walkthrough content is reachable BY API, which "
+                                     "is why the spoiler block is not optional",
+}
+
 
 # ── token ────────────────────────────────────────────────────────────────────
 def _cache_path(cfg: dict) -> Path:
@@ -128,6 +173,39 @@ def import_har(cfg: dict) -> Path | None:
     if not dst.exists() or newest.stat().st_mtime > dst.stat().st_mtime:
         shutil.copy2(newest, dst)
     return dst
+
+
+def endpoints_from_har(paths: list[Path]) -> dict[str, dict]:
+    """Discover the live API from a capture. -> {"<ver>/<path>": {...}}
+
+    This is the point the HTB integration turns on: the endpoints are not
+    documented anywhere usable, so they come from the same DevTools HAR as the
+    token. Numeric ids are collapsed so paths group.
+    """
+    import collections
+    import re
+    out: dict[str, dict] = {}
+    for h in paths:
+        try:
+            d = json.loads(Path(h).read_text(errors="replace"))
+        except Exception:
+            continue
+        for e in d.get("log", {}).get("entries", []):
+            req = e.get("request", {})
+            url = req.get("url", "")
+            m = re.search(r"https://([^/]+)/api/(v\d+)/(.+?)(\?|$)", url)
+            if not m or "hackthebox.com" not in m.group(1):
+                continue
+            method = req.get("method", "?")
+            if method == "OPTIONS":        # CORS preflight, not a real call
+                continue
+            key = f"{m.group(2)}/{re.sub(r'/\d+', '/{id}', m.group(3))}"
+            rec = out.setdefault(key, {"methods": set(), "count": 0, "host": m.group(1)})
+            rec["methods"].add(method)
+            rec["count"] += 1
+    for rec in out.values():
+        rec["methods"] = sorted(rec["methods"])
+    return out
 
 
 def token_from_har(har: Path) -> str:

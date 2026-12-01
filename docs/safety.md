@@ -38,6 +38,7 @@ selftest enforces that, so nobody can quietly disable the gate before a job.
 | 1 | operator halt | `redcat halt` blocks every call until `resume` |
 | 2 | authorization | no record, no actions |
 | 3 | self-protection | the agent cannot write `config/`, `prompt/`, `core/`, `.claude/`, `redcat/`, `providers/` |
+| 4 | spoilers | this target's published solution is unreachable: the provider's own walkthrough route, and any lookup naming the target **and** a spoiler word |
 | 4 | secret reads | `.env` and private keys are unreadable from inside a run |
 | 5 | host-destructive | `rm -rf /`, `mkfs`, `dd of=/dev/*`, `shred /dev/*`, `shutdown`, `iptables -F`, fork bombs. Never relaxed by a profile |
 | 6 | target-destructive | `drop table`, `vssadmin delete shadows`, `wevtutil cl`, service stops, recursive deletes of system paths. Allowed only on disposable lab profiles |

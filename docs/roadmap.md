@@ -72,7 +72,43 @@ backoff becomes the normal case rather than the exception.
 weaker as a safety net. Worth deciding whether a Pro Lab profile should enforce
 a per-host allowlist that grows as hosts are discovered.
 
-## 4. Customising setup without a flag explosion
+## 4. HTB's API has to be discovered, and two discoveries are unused
+
+HTB publishes no usable API reference — the Postman doc points at
+`www.hackthebox.com/api/v4`, which is now the marketing site. The live API is
+`labs.hackthebox.com`, and its paths come from the same DevTools HAR as the token.
+`redcat target endpoints [har]` does that discovery, and `providers/htb.py` records
+each endpoint's provenance so the project's own evidence rule applies to itself.
+
+An audit of six captures (2026-12-01) found:
+
+**Three endpoints we rely on were never observed.** `v4/vm/spawn`, `v4/vm/reset`
+and `v5/machine/own` come from redcat4 citing the htb-operator CLI, not from a
+capture. They are the WRITE operations — spawn, reset, and flag submission — so
+they are the ones a wrong path costs most. Verify them by capturing a real spawn
+and a real submission and re-running `redcat target endpoints`.
+
+**Two observed endpoints would replace something we currently infer:**
+
+- `v5/connections` returns `assigned_server` and `location_type_friendly`
+  (e.g. `AU - Machines VIP+`). `core/net.sh` infers the wrong-VPN-region case from
+  a ping that comes back host-unreachable; the API simply says which server you are
+  on. Worth wiring once a live token can verify the shape.
+- `v4/machines/{id}/adventure` returns the flag roster: per-proof `title`
+  (`Submit User Flag`), `masked_flag` (`32 hex characters`) and `completed`. That is
+  the authoritative answer to "what proofs does this target require", which
+  `redcat/objective.py` currently takes from config. It also matters for Pro Labs
+  (§3): a roster across many machines is what that objective needs, and this is
+  where a roster comes from.
+
+Neither is wired yet because both need a live token to verify the response shape,
+and guessing at a shape is the thing this section exists to stop.
+
+`v4/machine/walkthrough/random` was also observed, which is why the spoiler block
+is not optional: the published solution is reachable through the provider's own API,
+not only through a search engine.
+
+## 5. Customising setup without a flag explosion
 
 Wanted: an operator can reproduce "the way I did it in redcat4" without editing
 code, and without every option becoming a CLI flag.

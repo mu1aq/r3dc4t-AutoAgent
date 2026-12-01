@@ -44,6 +44,16 @@ def _read_stdin() -> dict:
         return {}
 
 
+def _target_name(rundir: Path) -> str:
+    p = rundir / "target.env"
+    if not p.is_file():
+        return ""
+    for line in p.read_text(errors="replace").splitlines():
+        if line.startswith("target_name="):
+            return line.split("=", 1)[1].strip().strip('"')
+    return ""
+
+
 def _focus(rundir: Path) -> str:
     """The hypothesis the solver says it is testing, from hypotheses.md.
 
@@ -85,7 +95,8 @@ def _pre(data: dict, rundir: Path, cfg: dict, log: events.Log, tool: str,
                   root=cfg["_resolved"]["root"], authorized=_authorized(eng) or
                   not cfg.get("safety", {}).get("require_authorization", True),
                   objective_allows_destructive=not cfg.get("safety", {})
-                  .get("block_target_destructive", True))
+                  .get("block_target_destructive", True),
+                  target_name=_target_name(rundir))
         verdict, msg = decide(tool, cmd, tin, ctx)
         st["experiments"] = int(st.get("experiments", 0)) + 1
         if focus:

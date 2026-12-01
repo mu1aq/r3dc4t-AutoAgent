@@ -197,6 +197,40 @@ def cmd_target(a) -> int:
         print("this action needs a target name or IP")
         return 2
 
+    if a.action == "endpoints":
+        import glob
+        from pathlib import Path as _P
+        hars = [_P(x) for x in sorted(glob.glob(str(root() / "var/har/*.har")))]
+        if a.name:
+            hars = [_P(a.name)] if _P(a.name).is_file() else \
+                   [_P(x) for x in sorted(glob.glob(f"{a.name}/*.har"))]
+        if not hars:
+            print("no HAR to read. HTB publishes no usable API reference, so the")
+            print("endpoints come from a DevTools capture of the logged-in web app —")
+            print(f"the same one the token comes from. Drop one in "
+                  f"{root() / 'var/har'}/")
+            return 1
+        obs = mod.endpoints_from_har(hars) if hasattr(mod, "endpoints_from_har") else {}
+        print(_c("b", f"discovered from {len(hars)} capture(s)"))
+        for k, v in sorted(obs.items(), key=lambda kv: -kv[1]["count"]):
+            print(f"  {v['count']:4}x  {'/'.join(v['methods']):8} {k}")
+        print()
+        print(_c("b", "endpoints this provider relies on"))
+        for name, spec in getattr(mod, "ENDPOINTS", {}).items():
+            key = f"{spec['ver']}/{spec['path']}"
+            hit = any(k.startswith(f"{spec['ver']}/{spec['path'].split('/{')[0]}")
+                      for k in obs)
+            tag = _c("ok", "observed") if hit else _c("warn", "NOT in these captures")
+            print(f"  {name:10} {key:30} {tag}")
+            print(_c("dim", f"             {spec['provenance']}"))
+        unused = {k: v for k, v in getattr(mod, "OBSERVED_UNUSED", {}).items()}
+        if unused:
+            print()
+            print(_c("b", "observed but unused — capabilities currently inferred instead"))
+            for k, why in unused.items():
+                print(f"  {k}")
+                print(_c("dim", f"    {why}"))
+        return 0
     if a.action == "active":
         r = getattr(mod, "active", lambda c: {})(cfg)
         info = r.get("info") or r
@@ -653,7 +687,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("target", description="platform actions: info/spawn/reset/stop/active",
                        help="info | spawn | reset | stop | active")
-    s.add_argument("action", choices=["info", "spawn", "reset", "stop", "active"])
+    s.add_argument("action",
+                   choices=["info", "spawn", "reset", "stop", "active", "endpoints"])
     s.add_argument("name", nargs="?")
     s.set_defaults(fn=cmd_target)
 

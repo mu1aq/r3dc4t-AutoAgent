@@ -162,9 +162,15 @@ Platform actions through the engagement profile's provider.
 | `reset [name]` | reset a stuck target; no name uses the most recent run |
 | `stop [name]` | stop it |
 | `active` | what the platform currently has running |
+| `endpoints [har\|dir]` | discover the live API from a DevTools capture, and cross-check it against the endpoints this provider relies on |
 
 On the `generic` provider these report that there is no platform channel rather
 than pretending to act.
+
+`endpoints` exists because HTB publishes no usable API reference: the paths come
+from the same HAR as the token. It prints what a capture contains, which of the
+relied-on endpoints appear in it, and which are still unverified. See
+[roadmap.md](roadmap.md) for what the last audit found.
 
 ### `redcat attach [target]`
 The live board. See [quick_usage.md](quick_usage.md#4-watch-it) for keys.

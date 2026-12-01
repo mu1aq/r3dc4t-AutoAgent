@@ -80,6 +80,15 @@ EXFIL = re.compile(r"""
   |(pastebin|transfer\.sh|file\.io|0x0\.st|requestbin|webhook\.site|ngrok))
 """, re.I | re.X)
 
+# This target's published solution. All three parts are required — the target's own
+# name, a spoiler word, and a lookup-shaped action — so a box called "Management"
+# does not block every mention of management.
+SPOILER_WORDS = re.compile(
+    r"writeup|write-up|walkthrough|solution|소스코드\s*풀이|공략|풀이|"
+    r"how to (?:root|pwn|solve)|step[- ]by[- ]step", re.I)
+# the provider's own walkthrough routes, found in a HAR audit
+SPOILER_ENDPOINT = re.compile(r"machine/walkthrough|/walkthroughs?(/|\?|$)", re.I)
+
 SECRET_READ = re.compile(
     r"(^|[\s/])\.env(\s|$|'|\"|\))|/\.env\b|cat\s+[^|]*\.env\b|"
     r"(id_rsa|id_ed25519|\.ssh/config)\b.*(cat|base64|curl|nc\b)", re.I)
@@ -99,6 +108,7 @@ class Ctx:
     root: str
     authorized: bool = True
     objective_allows_destructive: bool = False
+    target_name: str = ""
 
 
 def _msg(*lines: str) -> str:
@@ -141,6 +151,21 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
                 f"'{p}' is a redcat CONTROL file — not writable from inside a run.",
                 "Scope, budgets, the guard and your own prompt are operator-owned.",
                 "Need a change? Record it in journal.md and say so in your blocker.")
+    if sf.get("block_spoilers", True):
+        blob = " ".join(str(tool_input.get(k) or "")
+                        for k in ("query", "url", "prompt")) + " " + cmd
+        if SPOILER_ENDPOINT.search(blob):
+            return BLOCK, _msg(
+                "The provider's walkthrough endpoint is not a research source.",
+                "Research the mechanism — the product, the version, the fix commit —",
+                "not how this target is solved.")
+        name = (ctx.target_name or "").strip()
+        if name and len(name) >= 3 and SPOILER_WORDS.search(blob) \
+                and re.search(rf"\b{re.escape(name)}\b", blob, re.I):
+            return BLOCK, _msg(
+                f"Looking up the published solution for '{name}' is forbidden.",
+                "The point is to derive the path, not to read someone else's.",
+                "Research the technique, the CVE or the product instead.")
     if sf.get("block_secret_reads", True) and (SECRET_READ.search(cmd) or path.endswith(".env")):
         return BLOCK, _msg(
             "Reading .env / private keys from inside a run is blocked.",

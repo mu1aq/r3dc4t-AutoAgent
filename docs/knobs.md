@@ -139,6 +139,7 @@ SAFETY. Permissions are bypassed, so these are the real controls.
 | `halt_file` | `"HALT"` | operator kill switch: touch var/engagements/<id>/HALT -> every tool call blocks |
 | `rate_limit_per_min` | `0` | per-target request pacing, 0 = off. Real engagements need this; labs usually don't. |
 | `track_target_artifacts` | `true` | log every file written to a target host so `redcat cleanup` can generate removals |
+| `block_spoilers` | `true` | refuse to look up THIS target's published solution. Narrow on purpose: it needs the target's own name AND a spoiler word, so a common box name cannot false positive. Also blocks the provider's own walkthrough endpoint, which a HAR audit showed is reachable by API (v4/machine/walkthrough/random). |
 
 ## `[logging]`
 

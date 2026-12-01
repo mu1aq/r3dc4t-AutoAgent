@@ -152,6 +152,11 @@ halt_file = "HALT"
 rate_limit_per_min = 0
 # log every file written to a target host so `redcat cleanup` can generate removals
 track_target_artifacts = true
+# refuse to look up THIS target's published solution. Narrow on purpose: it needs
+# the target's own name AND a spoiler word, so a common box name cannot false-
+# positive. Also blocks the provider's own walkthrough endpoint, which a HAR audit
+# showed is reachable by API (v4/machine/walkthrough/random).
+block_spoilers = true
 
 # ── logging: ONE event stream + content-addressed blobs + derived index ──────
 [logging]
