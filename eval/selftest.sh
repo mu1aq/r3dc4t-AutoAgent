@@ -28,6 +28,7 @@ t "docs/goal.md states the bar"  "grep -q 'HTB Insane' docs/goal.md"
 
 echo "── CLI surface ──"
 t "every subcommand is grouped or hidden" "python3 eval/replay/check_cli_groups.py" "a new command must be placed in a group"
+t "korean docs are not stale" "python3 eval/replay/check_docs_kr.py" "a translation is a second source of truth"
 t "docs are consistent with the code" "python3 eval/replay/check_docs.py" "one job per doc; the knob table is generated"
 t "grouped help renders the groups" "./bin/redcat --help | grep -q 'first run and health'"
 

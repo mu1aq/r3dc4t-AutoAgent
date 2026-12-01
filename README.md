@@ -76,6 +76,7 @@ redcat --profile pentest-internal run 10.0.0.15 --engagement acme-internal
 | [contribute.md](docs/contribute.md) | tests, conventions, what is off limits |
 | [known_gaps.md](docs/known_gaps.md) | **what does not work yet** |
 | [roadmap.md](docs/roadmap.md) | open design questions (Pro Labs, setup customisation) |
+| [docs.kr/](docs.kr/) | 한글 문서 — goal, quick usage, full usage, safety, developers |
 
 ## Branches
 

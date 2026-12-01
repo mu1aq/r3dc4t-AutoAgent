@@ -1,0 +1,239 @@
+<!-- source: docs/developers.md · translated-from: 7fea9c2 -->
+
+# 개발자 문서
+
+아키텍처, 데이터 모델, 불변식. 운영자 문서는 [usage_full.md](usage_full.md),
+기여 절차는 [docs/contribute.md](../docs/contribute.md)(영어)입니다.
+
+## 테제
+
+모델이 추론을 공급합니다. 이 폴더는 **증거, 메모리, 스코프 집행, 측정**을 공급합니다.
+여기 있는 모든 것은 주장을 검증할 수 있게, 막힌 길과 테스트되지 않은 길을 구별할 수
+있게, 런이 context window보다 오래 살 수 있게 하기 위해 존재합니다.
+
+계보: redcat1은 고정된 8단계 파이프라인과 서비스별 playbook이었고 대본에서 벗어나면
+멈췄습니다. redcat2–4가 그것을 epistemic 루프로 교체했습니다. redcat5는 redcat4의
+엔진을 유지하고 데이터·설정 레이어를 교체합니다 — redcat4는 모든 것을 로깅하면서
+그중 아무것도 질의할 수 없었기 때문입니다.
+
+## 하중을 받는 세 가지 아이디어
+
+### 1. 로그가 제품이다
+
+```
+core/hook.py ──► logs/events.jsonl   append-only 진실, 스키마 하나
+             ──► blobs/<sha256>      content-addressed 출력, dedupe
+                       │
+                       ▼
+                 logs/index.db       파생 sqlite. 자유롭게 지워도 된다.
+                       │
+     ┌─────────────────┼─────────────────┬──────────────┐
+     ▼                 ▼                 ▼              ▼
+  redcat gaps     critic digest     recall (FTS5)    report / cleanup
+```
+
+각 결과는 **쓰는 시점에 한 번** `conclusive_success | conclusive_failure |
+inconclusive(reason) | noise`로 분류되어 컬럼으로 저장됩니다. 그것이
+"effort가 아니라 conclusiveness가 멈출 시점을 결정한다"를 권고가 아니라 **집행 가능**
+하게 만듭니다. 이전에는 `gaps.sh`, `analyze_run.sh`, `report.sh`, auditor 프롬프트가
+각자 다른 정규식으로 그것을 재유도했고, 그래서 conclusive가 무엇인지에 대해 아무도
+합의하지 못했습니다.
+
+`events.jsonl`만 반드시 살아남아야 합니다. `index.db`는 `redcat reindex`가
+재생성하며, 그 주장은 이제 사실입니다 — finding이 예전에는 테이블에 직접 쓰여서
+재생성이 그것을 파괴했습니다. finding은 `finding` 이벤트로 append되고 테이블은
+그것으로 재생성됩니다.
+
+upsert는 `events.Log.append()`에 있어서 모든 writer가 쓰면서 색인합니다 — 예전에는
+hook만 호출자였고, 그래서 critic이 자기 과거 평결을 볼 수 없었습니다.
+`index.verify()`가 로그와 인덱스를 비교하고 `index.sync()`가 점진적으로 수선합니다.
+어긋남은 `redcat status`와 `redcat doctor`가 드러내며, 조용히 진실로 읽히지 않습니다.
+
+### 2. 브레이크는 하나
+
+아홉 개 신호가 `logs/state.json`에 쓰고, `redcat/decide.py`가 유일한 집행 지점이며
+순서가 고정되어 있습니다:
+
+```
+halt → 승인 → 자기보호 → spoiler → 시크릿 → 호스트파괴
+     → 타깃파괴 → 유출 → 스코프 → debate → anti-grind
+```
+
+안전 검사는 **fail closed**, anti-grind는 try/except 안에서 **fail open**입니다.
+회계 버그가 정당한 engagement를 멈추면 안 되고, 스코프 버그가 패킷을 내보내면 안
+됩니다.
+
+**신호는 자유롭게 추가하세요. 집행 지점은 추가하지 마세요.**
+
+### 3. 폴더가 동작을 결정한다
+
+`redcat/paths.py`가 `config/defaults.toml`까지 올라가며 루트를 발견합니다. 생성되는
+hook 명령은 상대경로입니다. 런은 밀폐됩니다 — `--setting-sources project`와
+`--strict-mcp-config`로, 운영자의 개인 skill·메모리 파일·MCP 서버가 agent 행동을
+바꿀 수 없습니다.
+
+redcat4는 모든 런의 `.claude/settings.json`에
+`/home/kali/redcat4/lib/hook_log.sh`를 썼습니다. 홈 디렉터리가 바뀌자 모든 hook이
+죽었고 — hook은 fail-open이라 **조용히** 죽으면서 로깅·guard·debate를 함께
+데려갔습니다. `core/hook.py`는 이제 첫 호출에 `logs/.hook_alive`를 쓰고, 그것이
+나타나지 않으면 런처가 중단합니다.
+
+## 런의 제어 흐름
+
+```
+redcat run <target>
+  │
+  ├─ config.resolve(profile)            defaults → profile → env → CLI
+  ├─ provider.resolve/start             htb.py 또는 generic.py
+  ├─ engagement.scaffold_target         메모리 seed, 상대 hook, config.json
+  ├─ state.reset_transient              손으로 쓴 rm 목록이 아니라 함수 하나
+  ├─ journal 회전                        각 resume의 재수화를 경계
+  ├─ rc_askpass_setup / rc_vpn_ensure   sudo -A 배선, 터널 + 도달성 프로브
+  ├─ 사이드카 (tmux)
+  │    rc_<t>_critic   redcat/critic.py   리뷰어 1개 + debate 드라이버
+  │    rc_<t>_watch    redcat/watch.py    flag, health, status, recall
+  │
+  └─ 루프: claude -p --append-system-prompt prompt/system.md
+              --dangerously-skip-permissions --output-format stream-json
+           │
+           ├─ PreToolUse  → hook.py pre  → decide() → allow / warn / exit 2
+           └─ PostToolUse → hook.py post → classify → 이벤트 + blob + state + index
+```
+
+종료 시: reindex, objective 상태, 목표 미달이면 surrender 재감사, `report.md`,
+learn 제안, 사이드카 teardown, 목표 달성 시 provider 중단.
+
+## 데이터 모델
+
+| 파일 | 소유자 | 의미 |
+|---|---|---|
+| `engagement.toml` | 운영자 | 스코프, 승인, 규칙, objective. agent는 쓸 수 없음 |
+| `config.json` | 런처 | **모든** 프로세스가 읽는 동결된 해석 설정 |
+| `worldmodel.md` | agent | 검증된 사실, 권한 지도, 깊이가 붙은 음성 결과 |
+| `hypotheses.md` | agent | 순위 보드. 각 항목에 반증 조건, 맨 위에 `FOCUS:` |
+| `journal.md` | agent | append-only 결정 기록 |
+| `logs/events.jsonl` | hook + 사이드카 | append-only 진실 |
+| `logs/state.json` | hook + 사이드카 | 단일 조정 객체 |
+| `logs/index.db` | 파생 | 질의 |
+| `findings` 테이블 | agent (CLI 경유) | 증거 기반 주장. 리포트의 유일한 입력 |
+
+**의도 대 회계.** agent가 산문(`worldmodel`·`hypotheses`·`journal`)을 소유하고,
+하네스가 카운터(`state.json`)를 소유합니다. hook은 agent 자신의 숫자를 절대 신뢰하지
+않습니다. 이 분리는 redcat4에서 온 것이고 보존할 가치가 있습니다.
+
+## 가설 레이어
+
+solver가 `hypotheses.md` 맨 위의 `FOCUS:` 줄을 유지합니다. hook이 그것을 읽어 state에
+기록하고, 가설별 공수를 누적하고, 모든 이벤트에 `hyp`를 찍습니다. `decide()`가
+가설별 예산을 집행하며, 그 상한은 **관측 복잡도**(`index.complexity()`: 호스트·서브넷·
+도메인·surface)로 스케일됩니다 — 난이도 라벨이 아닙니다. 그래야 하네스가
+`prompt/system.md`가 요구하는 추론과 모순되지 않습니다.
+
+critic이 두 개의 기계적 레버를 소유합니다: `FREEZE: H3 — 이유`는 가설을
+동결하고(새 증거로 재개 가능), `GUARD: warn|block`은 라이브 등급을 올리는데 같은
+focus에 대해 `guard.gate_n`회 연속 stuck 판정이 있어야 반영됩니다 — 한 번의 오독이
+정당한 심층 작업을 조이지 못하게. `GUARD: off`는 즉시 반영됩니다. 완화는 항상
+허용돼야 하기 때문입니다.
+
+판단은 모델에 남습니다. 숫자는 심층 열거와 삽질을 구별할 수 없습니다. 하지만 결과는
+기계적입니다. solver가 질문은 무시하고 지나갈 수 있기 때문입니다.
+
+## 프롬프트
+
+`prompt/system.md`(~10 KB)는 **절차가 아니라 추론 의무**를 담습니다: 권한 격차를
+유도하라, 난이도 라벨을 믿지 말고 관측 복잡도를 측정하라, 테스트 전에 반증 조건을
+말하라, 메커니즘이 답했는지 물어라, 음성 결과를 깊이와 함께 기록하라.
+
+조회는 등록된 skill **하나**(`.claude/skills/redcat/`)를 거치며, 라우팅 키는 "앞에
+있는 서비스가 무엇인가"가 아니라 **"내가 무엇을 모르는가"**입니다:
+
+| 폴더 | 내용 | 금지 |
+|---|---|---|
+| `reference/` | 사실: 에러·프로토콜 의미론, 산출물의 함의 | 순서, 다음 단계 |
+| `probes/` | 불확실성을 줄이는 질문과 각 결과가 배제하는 것 | 공격 체인 |
+| `recipes/` | 기계적인 것만: 서명, ticket 처리, PTY 업그레이드, 인코딩 | 판단 |
+
+skill의 frontmatter description(~98토큰)만 상시 로드됩니다. redcat4는 doctrine 파일
+일곱 개 — 83,570 바이트 — 를 매 런치·매 relaunch·매 사이드카 틱에 연결했습니다.
+
+**승격 규칙.** `redcat/learn.py`는 명령의 분류된 실패 이유가 *기계적*이고 같은 도구가
+나중에 성공했을 때만 recipe를 제안합니다. refute된 가설은 절대 승격되지 않습니다.
+recipe가 agent가 행사해야 할 판단을 대체하기 때문입니다.
+
+### 프롬프트 모드
+
+`append`(기본)는 Claude Code 기본 프롬프트에 core를 덧붙입니다. `replace`는 그것을
+버립니다.
+
+Claude Code의 기본 시스템 프롬프트는 **로컬에서 읽을 수 없습니다** — CLI 2.1.326에서
+실측: `--output-format stream-json`에 없고, `--debug`에 없고, 세션 transcript에 없고,
+`--system-prompt-snapshot on`은 서버측에만 기록합니다. 따라서 교체본은 원본을 포크할
+수 없고, 버리는 것을 다시 써야 합니다 — 그게 `prompt/harness.md`(도구 규약, 결과
+의미론, hook 메시지)입니다. replace 모드는 그 파일과 명시적인
+`prompt.replace_acknowledged` 없이는 시작하지 않습니다.
+
+## critic
+
+리뷰어 하나가 redcat4의 모델 사이드카 다섯 개를 대체합니다. 인덱스에서 만든 ~5 KB
+다이제스트를 읽습니다 — surface별 공수 *그리고* conclusiveness, 게이팅 지표, 최근
+행동, 메모리, 그리고 **자기가 이미 물은 질문** — 그래서 "전략"과 "증거 품질"이 두
+프로세스가 아니라 한 데이터셋 위의 두 질문이 됩니다.
+
+**질문으로만** 말합니다(`prompt/roles/critic.md`). redcat4의 리뷰어들은
+`STOP / DO NEXT`를 냈고, 지고 있는 solver는 그 쪽지를 그냥 통과했습니다.
+
+stuck 프리필터는 손으로 관리하는 카운터가 아니라 인덱스 질의입니다. 걸리면 critic이
+판단하고 `DEBATE: PASS`로 거절할 수 있습니다. 열리면 debate는 유일한 동기 채널입니다:
+원자적 소유권 주장, 턴 기반, 라운드 상한, 그리고 죽은 critic이 solver를 고착시키지
+못하게 하는 hang release. **solver는 증거로 반박할 수 있고 옳을 수 있습니다.**
+
+## 불변식
+
+1. 생성되는 상태에 절대경로를 넣지 않는다.
+2. 모든 프로세스가 동결된 `config.json`을 읽고, 환경변수를 읽지 않는다.
+3. 집행 지점은 하나. 안전은 fail closed, 회계는 fail open.
+4. 결과는 쓰는 시점에 한 번 분류한다.
+5. agent는 `config/`·`prompt/`·`core/`·`.claude/`·`redcat/`·`providers/`에 쓸 수 없다.
+6. `events.jsonl`은 append-only. 나머지는 모두 파생 가능하다.
+7. `[model]`은 그대로 이식되며 selftest가 단정한다.
+8. knob 레퍼런스는 생성물이고 손으로 쓰지 않는다.
+9. 선언된 knob은 코드가 읽어야 한다 (`check_knobs_read.py`).
+
+## 확장 지점
+
+| 바꿀 것 | 수정할 곳 |
+|---|---|
+| agent가 추론하는 방식 | `prompt/system.md` |
+| critic이 묻는 것 | `prompt/roles/critic.md` |
+| 차단되는 것 | `redcat/decide.py` + `eval/replay/test_decide.py`에 케이스 |
+| conclusive의 정의 | `config/surfaces.toml` `[[classify]]` |
+| surface 라벨 | `config/surfaces.toml` `[match]` (닫힌 화이트리스트) |
+| knob | `config/defaults.toml`만, 그 후 `redcat config docs` |
+| 랩이나 플랫폼 | `providers/<name>.py` — `resolve`, `start`, `stop`, `submit_proof` (+ 선택적 `info`/`active`/`reset_target`) |
+| "완료"의 의미 | `redcat/objective.py` |
+| 의존성 | `config/toolchain.toml`, 선택적이면 `loses:` 포함 |
+| 라이브 보드 | `redcat/tui.py` (curses, 표준 라이브러리만) |
+
+## 함정
+
+- `redcat/state.py`의 기본값은 **깊은 복사**해야 합니다. 얕은 복사는 첫 쓰기가 모듈
+  상수를 오염시켜 이후 모든 reset이 조용히 아무 일도 하지 않게 만들었습니다.
+- `[[classify]]` 규칙은 **첫 매치 승리**라 순서가 우선순위입니다. 성공 표지가
+  inconclusive보다 먼저 와야 합니다. 한 결과가 둘 다 포함할 수 있기 때문입니다.
+- classify 정규식에 `^\s*$`를 절대 넣지 마세요. `re.M`에서 빈 줄 어디에나 매칭되어
+  멀쩡한 여러 줄 스캔을 "empty"로 읽습니다.
+- 성공 규칙에 맨 `[0-9a-f]{32}`를 넣지 마세요. 아무 해시에나 발화합니다.
+- `engagement.toml`은 타깃 디렉터리보다 **두 단계** 위입니다. 고정된 부모가 아니라
+  `engagement.find_file`을 쓰세요.
+- TUI의 모든 쓰기는 `_put`을 거쳐야 합니다. 맨 `addnstr`은 우하단 셀에서 ERR을
+  반환해 보드 전체를 떨어뜨립니다.
+- watcher는 `state["watchers_stop"]`으로 종료하고, `.stop` 파일로는 하지 않습니다.
+  낡은 `.stop` 하나가 resume 때 redcat4의 모든 watcher를 t=0에 죽인 원인입니다.
+- 현재 데이터를 읽어야 하는 것은 먼저 `index.sync()`를 부릅니다. 인덱스는 설계상
+  최종 일관성이고, `verify()`가 그렇지 않다는 것을 알아내는 수단입니다.
+- 런 안에서 동작하는 것은 `load_frozen(strict=True)`를 씁니다. 조용한 fallback은
+  hook이 런치가 동결하지 않은 설정을 집행하게 만듭니다.
+- hook은 tool call당 두 번 돕니다(각 ~65 ms, redcat4의 bash hook은 47 ms). 표준
+  라이브러리만 쓰고 import를 가볍게 유지하세요.
+- 서브커맨드를 추가하면 `redcat/cli.py`의 `GROUPS`에 배치해야 합니다.
+  `check_cli_groups.py`가 미분류를 FAIL 냅니다.
