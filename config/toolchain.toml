@@ -1,36 +1,42 @@
-# External dependencies: DECLARED, not discovered. `redcat doctor` probes every entry
+# External dependencies: DECLARED, not discovered. `redcat doctor` looks each one up
 # and reports blocker | degraded | ok with a fix hint. A handoff is "ready" when
 # doctor shows no blockers.
+#
+# `find` is a name, or several alternates with the first hit winning. doctor resolves
+# it with shutil.which and NEVER executes it: taking inventory should not run
+# third-party code, a tool that reads the terminal (penelope) reported a working tool
+# as broken when probed with `--version` on a pipe, and msfconsole/ida made a health
+# check take tens of seconds. The agent still has to launch terminal-reading tools
+# inside tmux — that constraint is the agent's, not doctor's.
 [required]
-claude  = { probe = "claude --version",  hint = "npm i -g @anthropic-ai/claude-code", version_pin = "2.1.326" }
-python3 = { probe = "python3 -c 'import sys;assert sys.version_info>=(3,11)'", hint = "python >= 3.11 required (tomllib)" }
-sqlite3 = { probe = "sqlite3 --version", hint = "apt install sqlite3" }
-jq      = { probe = "jq --version",      hint = "apt install jq" }
-tmux    = { probe = "tmux -V",           hint = "apt install tmux" }
-nmap    = { probe = "nmap --version",    hint = "apt install nmap" }
-curl    = { probe = "curl --version",    hint = "apt install curl" }
-git     = { probe = "git --version",     hint = "apt install git" }
+claude  = { find = "claude",  hint = "claude not found on PATH" }
+python3 = { find = "python3", min_python = "3.11", hint = "python3 not found on PATH" }
+# absolute first: an Android SDK platform-tools copy shadows the system binary on
+# some PATHs, and `find` takes the first hit. The bare name stays as the fallback
+# for a distro that puts it elsewhere.
+sqlite3 = { find = ["/usr/bin/sqlite3", "sqlite3"], hint = "apt install sqlite3" }
+jq      = { find = "jq",      hint = "apt install jq" }
+tmux    = { find = "tmux",    hint = "apt install tmux" }
+nmap    = { find = "nmap",    hint = "apt install nmap" }
+curl    = { find = "curl",    hint = "apt install curl" }
+git     = { find = "git",     hint = "apt install git" }
 
 [optional]
 # Each entry names what is LOST when absent — doctor prints that, and the run continues.
-# `pty = true`: the tool reads the terminal at import or startup, so probing it
-# with a pipe on stdin reports a WORKING tool as broken. penelope calls
-# termios.tcgetattr(sys.stdin) at module level and raises
-# "Inappropriate ioctl for device" without a PTY. doctor probes these through
-# `script -qec`, and the agent must launch them inside tmux for the same reason.
-penelope   = { probe = "penelope --version", pty = true, loses = "no reverse-shell handler with PTY upgrade and session management; falls back to nc + a manual PTY" }
-pwncat-cs  = { probe = "pwncat-cs --version", pty = true, loses = "the alternative handler is unavailable" }
-msfconsole = { probe = "msfconsole --version", loses = "no Metasploit handlers or modules" }
-openvpn    = { probe = "openvpn --version", loses = "no auto VPN tunnel; route the target yourself" }
-ida        = { probe = "ida64 -h",          loses = "binary analysis falls back to objdump/gdb only" }
-burpsuite  = { probe = "which burpsuite",   loses = "no Burp-over-MCP web proxying" }
-impacket   = { probe = "python3 -c 'import impacket'", loses = "AD/SMB tooling largely unavailable" }
-netexec    = { probe = "nxc --version",     loses = "no sweep-style SMB/AD credential validation" }
-ffuf       = { probe = "ffuf -V",           loses = "web content discovery is slower (gobuster/curl)" }
-hashcat    = { probe = "hashcat --version", loses = "offline cracking falls back to john/CPU" }
-ligolo     = { probe = "which ligolo-ng",   loses = "pivoting falls back to ssh -D / chisel" }
-gdb        = { probe = "gdb --version",     loses = "no dynamic analysis" }
-aws        = { probe = "aws --version",     loses = "no cloud enumeration path" }
+penelope   = { find = "penelope",   loses = "no reverse-shell handler with PTY upgrade and session management; falls back to nc + a manual PTY" }
+msfconsole = { find = "msfconsole", loses = "no Metasploit handlers or modules" }
+openvpn    = { find = "openvpn",    loses = "no auto VPN tunnel; route the target yourself" }
+ida        = { find = ["ida64", "ida"], loses = "binary analysis falls back to objdump/gdb only" }
+burpsuite  = { find = "burpsuite",  loses = "no Burp-over-MCP web proxying" }
+impacket   = { find = ["impacket-secretsdump", "secretsdump.py"], loses = "AD/SMB tooling largely unavailable" }
+netexec    = { find = "nxc",        loses = "no sweep-style SMB/AD credential validation" }
+ffuf       = { find = "ffuf",       loses = "web content discovery is slower (gobuster/curl)" }
+hashcat    = { find = "hashcat",    loses = "offline cracking falls back to john/CPU" }
+# upstream ships the proxy as a bare `proxy`, too generic for PATH; Kali packages
+# it as `ligolo-ng`. Both spellings, first hit wins.
+ligolo     = { find = ["ligolo-ng", "ligolo-proxy"], loses = "pivoting falls back to ssh -D / chisel" }
+gdb        = { find = "gdb",        loses = "no dynamic analysis" }
+aws        = { find = "aws",        loses = "no cloud enumeration path" }
 
 # Data sets: pinned git refs, fetched into var/data/ by `redcat fetch`. NEVER committed.
 [data.SecLists]

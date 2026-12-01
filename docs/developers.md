@@ -166,9 +166,11 @@ This is classified `inconclusive / no-pty` rather than a negative, because it sa
 nothing about the target and the fix is specific — launch it in tmux. A generic
 `tooling` class would not say that.
 
-The same wall catches `doctor`: probing such a tool with a pipe on stdin reports a
-working tool as broken. A `config/toolchain.toml` entry can declare `pty = true`
-and the probe runs through `script -qec`.
+This wall used to catch `doctor` too, which ran `<tool> --version` on every entry
+and so reported a working `penelope` as absent. It no longer executes anything: a
+`config/toolchain.toml` entry declares a `find` name, `doctor` resolves it on `PATH`
+with `shutil.which` and prints where it landed. Taking inventory does not run
+third-party code, and the constraint above stays the agent's alone.
 
 ## The prompt
 
@@ -249,10 +251,15 @@ silently inverted the decision — every blocker re-opening to `MAX_RESTARTS`.
 `docs.kr/` is deliberately partial: generated and fast-changing documents stay
 English-only, because a translation is a second source of truth and that is the
 failure this project criticises its predecessor for. Each translated file records
-its source and a **content hash** of it; `eval/replay/check_docs_kr.py` fails when a
-source has changed since, and `eval/replay/retag_docs_kr.py` rewrites the hashes
-after an actual re-translation. A commit-based marker was tried first and was stale
-on arrival, because a translation commit necessarily touches its own sources.
+its source and a **content hash** of it in a `translated-from:` header, and
+`eval/replay/retag_docs_kr.py` rewrites those hashes after a re-translation. A
+commit-based marker was tried first and was stale on arrival, because a translation
+commit necessarily touches its own sources.
+
+Nothing enforces those hashes any more. `check_docs_kr.py` used to fail the selftest
+when a source had moved ahead of its translation; it was removed, so the header is
+now a record of what a translation was made from rather than a gate. A Korean
+document can therefore go stale silently, and only a reader will notice.
 
 ## Invariants
 
@@ -288,7 +295,7 @@ on arrival, because a translation commit necessarily touches its own sources.
 | `redcat/cleanup.py` | what was left on target hosts, as a query over the log |
 | `redcat/learn.py` | proposals; never applied |
 | `redcat/prune.py` | blob retention; evidence is never removed |
-| `redcat/doctor.py` | the handoff gate: probe every declared dependency |
+| `redcat/doctor.py` | the handoff gate: look up every declared dependency |
 | `redcat/goal.py` | score the project against `config/goal.toml` |
 | `redcat/tui.py` | the live board (curses, stdlib only) |
 | `redcat/cli.py` | one entrypoint; a dispatch table, not logic |

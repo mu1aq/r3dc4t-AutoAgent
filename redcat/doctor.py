@@ -1,14 +1,15 @@
 """The handoff gate. Every external dependency is DECLARED in config/toolchain.toml
-and probed here, with a severity and a fix. "It works on my machine" was redcat4's
+and checked here, with a severity and a fix. Dependencies are LOOKED UP,
+never executed. "It works on my machine" was redcat4's
 real portability story: ~/files_etc/SecLists, /home/kali/... paths, a Windows HAR
 folder, user-scope MCP servers and an IDA license, none of them declared anywhere.
 """
 from __future__ import annotations
 
 import os
-import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from . import config
@@ -17,45 +18,68 @@ from .paths import root
 OK, DEGRADED, BLOCKER = "ok", "degraded", "blocker"
 
 
-def _probe(cmd: str, timeout: int = 12, pty: bool = False) -> tuple[bool, str]:
-    """Run a probe. `pty` wraps it in `script` so a tool that reads the terminal is
-    not reported broken.
-
-    Found with penelope: it calls termios.tcgetattr(sys.stdin) at module level, so
-    importing it with a pipe on stdin raises "Inappropriate ioctl for device". The
-    tool is fine; the probe was wrong. The headless solver hits the same wall, which
-    is why those tools must be launched inside tmux.
-    """
-    if pty and shutil.which("script"):
-        cmd = f"script -qec {shlex.quote(cmd)} /dev/null"
+def _probe(cmd: str, timeout: int = 12) -> tuple[bool, str]:
+    """Run a command and return (ok, first line). Used by `redcat fetch` for git,
+    NOT for dependency checks — those only look, see _find."""
     try:
         p = subprocess.run(cmd, shell=True, capture_output=True, text=True,
-                           timeout=timeout, stdin=subprocess.DEVNULL if not pty else None)
+                           timeout=timeout, stdin=subprocess.DEVNULL)
         out = [l for l in (p.stdout or p.stderr or "").strip().splitlines() if l.strip()]
         return p.returncode == 0, (out[0][:70] if out else "")
     except Exception as e:
         return False, type(e).__name__
 
 
+def _find(spec: dict) -> tuple[bool, str]:
+    """Can this be FOUND with the privileges we have? Nothing is executed.
+
+    Doctor used to run `<tool> --version` on every entry. That was wrong three ways:
+    it executed third-party code just to take inventory; a tool that reads the
+    terminal (penelope calls termios.tcgetattr at module level) reported a WORKING
+    tool as broken, so entries needed a `pty` flag and a `script -qec` wrapper; and
+    msfconsole/ida made a health check take tens of seconds. Presence on PATH is
+    what the question actually was.
+
+    `find` is one name or several alternates — the first that resolves wins, which
+    is how impacket is found whether it is packaged (`impacket-secretsdump`) or
+    installed from pip (`secretsdump.py`).
+    """
+    cands = spec.get("find") or []
+    if isinstance(cands, str):
+        cands = [cands]
+    for c in cands:
+        hit = shutil.which(c)
+        if hit:
+            return True, hit
+    return False, ""
+
+
 def _check_required(tc: dict) -> list[tuple[str, str, str]]:
     out = []
     for name, spec in tc.get("required", {}).items():
-        ok, ver = _probe(spec["probe"], pty=bool(spec.get("pty")))
+        ok, where = _find(spec)
         if not ok:
-            out.append((BLOCKER, name, spec.get("hint", "missing")))
+            out.append((BLOCKER, name, spec.get("hint", "not found on PATH")))
             continue
-        pin = spec.get("version_pin")
-        out.append((DEGRADED, name, f"{ver} — config pins {pin}; a prompt fork may "
-                                    f"not match")
-                   if pin and pin not in ver else (OK, name, ver))
+        # the one version that is free to know: we are running on it, so reading
+        # sys.version_info executes nothing.
+        mv = spec.get("min_python")
+        if mv:
+            want = tuple(int(x) for x in str(mv).split("."))
+            if sys.version_info[:len(want)] < want:
+                out.append((BLOCKER, name,
+                            f"{where} — running {sys.version.split()[0]}, "
+                            f"need >= {mv} (tomllib)"))
+                continue
+        out.append((OK, name, where))
     return out
 
 
 def _check_optional(tc: dict) -> list[tuple[str, str, str]]:
     out = []
     for name, spec in tc.get("optional", {}).items():
-        ok, ver = _probe(spec["probe"], pty=bool(spec.get("pty")))
-        out.append((OK, name, ver) if ok
+        ok, where = _find(spec)
+        out.append((OK, name, where) if ok
                    else (DEGRADED, name, f"absent — loses: {spec.get('loses','')}"))
     return out
 

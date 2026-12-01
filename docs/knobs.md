@@ -40,7 +40,6 @@ how the headless solver is launched
 | `mcp_config` | `"mcp/servers.json"` | — |
 | `dangerously_skip_permissions` | `true` | autonomous operation: permissions are bypassed and the HOOK is the only control. Everything in [safety] is therefore load-bearing, not advisory. |
 | `output_format` | `"stream-json"` | — |
-| `cli_version` | `"2.1.326"` | pinned so a prompt fork cannot silently drift against a new default prompt |
 
 ## `[model]`
 
@@ -136,7 +135,7 @@ SAFETY. Permissions are bypassed, so these are the real controls.
 | `protect_own_controls` | `true` | the agent may not edit its own controls (config/, prompt/, core/hook.py, .claude/) |
 | `block_secret_reads` | `true` | never read .env from inside a run (secrets reach the agent via config.json only) |
 | `block_exfil` | `true` | refuse outbound pushes of engagement data (git push, curl --upload-file to non-scope hosts) |
-| `halt_file` | `"HALT"` | operator kill switch: touch var/engagements/<id>/HALT -> every tool call blocks |
+| `halt_file` | `"HALT"` | operator kill switch: touch <rundir>/HALT (the per-target dir) -> every tool call blocks |
 | `rate_limit_per_min` | `0` | per-target request pacing, 0 = off. Real engagements need this; labs usually don't. |
 | `track_target_artifacts` | `true` | log every file written to a target host so `redcat cleanup` can generate removals |
 | `block_spoilers` | `true` | refuse to look up THIS target's published solution. Narrow on purpose: it needs the target's own name AND a spoiler word, so a common box name cannot false positive. Also blocks the provider's own walkthrough endpoint, which a HAR audit showed is reachable by API (v4/machine/walkthrough/random). |
@@ -164,7 +163,7 @@ network pre-flight The .ovpn PATH is per-engagement (engagement.toml [network].v
 | `vpn_enabled` | `true` | — |
 | `vpn_autofix` | `false` | reconnect automatically when a different profile is already up, or when the target routes but the gateway says host-unreachable (the wrong-region case) |
 | `route_wait_s` | `20` | seconds to wait for a route to appear after starting openvpn |
-| `askpass` | `true` | wire `sudo -A` from SUDO_PASS in .env so privileged commands do not need a TTY |
+| `askpass` | `true` | make `sudo -A` work without a TTY: from SUDO_PASS in .env, or from an askpass the operator already exported |
 
 ## `[health]`
 

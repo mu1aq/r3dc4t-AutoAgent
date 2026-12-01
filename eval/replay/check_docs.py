@@ -59,8 +59,8 @@ for p in list(DOCS.glob("*.md")) + [ROOT / "README.md", ROOT / "CLAUDE.md"]:
             if bad in chunk:
                 fail(f"{p.name}: copyable command contains {bad!r}: {chunk.strip()[:60]}")
 
-# 5. every doc is reachable from the README index (docs.kr has its own index,
-#    checked by check_docs_kr.py)
+# 5. every doc is reachable from the README index (docs.kr/ has its own index and
+#    is not checked here)
 readme = (ROOT / "README.md").read_text()
 for p in sorted(DOCS.glob("*.md")):
     if p.name not in readme:

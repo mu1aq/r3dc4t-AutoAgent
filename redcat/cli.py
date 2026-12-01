@@ -585,14 +585,11 @@ def cmd_halt(a) -> int:
 def cmd_prompt(a) -> int:
     r = root()
     cfg = config.resolve(a.profile)
-    ver = cfg["claude"]["cli_version"]
-    base = r / f"prompt/baseline/{ver}.txt"
     if a.action == "snapshot":
         print("Claude Code's default system prompt is NOT retrievable locally:")
         print("  - absent from --output-format stream-json and --debug")
         print("  - absent from the session transcript")
         print("  - --system-prompt-snapshot records it server-side only")
-        print("  (verified against CLI 2.1.326)")
         print()
         print("So replace mode cannot fork the original. It instead concatenates")
         print(f"  {cfg['prompt']['core']}  +  {cfg['prompt'].get('harness')}")
@@ -610,7 +607,6 @@ def cmd_prompt(a) -> int:
     print(f"harness    {pm.get('harness')} "
           f"({hp.stat().st_size} bytes, used only in replace mode)"
           if hp.is_file() else _c("warn", f"harness    {hp} MISSING"))
-    print(f"cli pin    {cfg['claude']['cli_version']}")
     print(_c("dim", "  Claude Code's default prompt cannot be read locally; "
                     "`redcat config snapshot` explains why."))
     return 0

@@ -31,7 +31,7 @@ redcat eval          # which of this project's own criteria are met
 
 ```bash
 redcat init                                   # .env + claude setup-token + var/
-redcat doctor                                 # probes every declared dependency
+redcat doctor                                 # looks up every declared dependency
 redcat --profile htb-box run Blizzard         # a lab box
 redcat attach                                 # one screen: budget, surfaces, events
 redcat report                                 # the deliverable
@@ -129,7 +129,8 @@ Working: evidence pipeline, scope and safety enforcement, the critic and its
 blocking debate, the live board, findings and reports, cleanup tracking,
 cross-engagement recall, HTB provider with hands-off token refresh.
 
-Not yet: closing the scope gate, VPN auto-connect, `sudo -A` wiring, the
-per-hypothesis guard layer, and real runs to replace the provisional targets — see
+Not yet: real runs, to replace tier 1's provisional targets with measurements —
+the only thing left between the project and a measured bar. The scope gate, VPN
+auto-connect, `sudo -A` wiring and the per-hypothesis guard layer are closed; see
 [known_gaps.md](docs/known_gaps.md). Pro Labs are deliberately open; see
 [roadmap.md](docs/roadmap.md).

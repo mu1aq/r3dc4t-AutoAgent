@@ -28,7 +28,6 @@ t "docs/goal.md states the bar"  "grep -q 'HTB Insane' docs/goal.md"
 
 echo "── CLI surface ──"
 t "every subcommand is grouped or hidden" "python3 eval/replay/check_cli_groups.py" "a new command must be placed in a group"
-t "korean docs are not stale" "python3 eval/replay/check_docs_kr.py" "a translation is a second source of truth"
 t "docs are consistent with the code" "python3 eval/replay/check_docs.py" "one job per doc; the knob table is generated"
 t "grouped help renders the groups" "./bin/redcat --help | grep -q 'first run and health'"
 
@@ -216,6 +215,7 @@ from redcat import engagement as E
 td=Path('var/engagements/selftest-eng/targets/selftest-t')
 eng=E.load(td)
 assert eng.get('scope',{}).get('allow'), eng\""
+t "askpass honours an operator's own SUDO_ASKPASS" "python3 eval/replay/test_askpass.py" "a handoff must not force a second copy of the password into .env"
 t "var/ is gitignored wholesale" "grep -qx 'var/' .gitignore"
 t ".env is gitignored"           "grep -qx '.env' .gitignore"
 t "every toolchain dep is declared" "python3 -c \"

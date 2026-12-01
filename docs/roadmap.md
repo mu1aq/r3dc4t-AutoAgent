@@ -27,15 +27,17 @@ For a single machine the answer is already settled: **keep redcat4's method
 exactly.** The API contract, the HAR-driven token refresh, spawn/terminate and
 flag submission are ported verbatim and work.
 
-Three pieces of redcat4's machine workflow are still missing, and they are the
-whole difference between "equivalent" and "not yet":
+The three pieces that were missing are now closed, and none of them was a design
+question — just work:
 
-- VPN auto-connect (`rc2_ensure_vpn`)
-- `SUDO_PASS` to `SUDO_ASKPASS` wiring, so `sudo -A` works as the prompt says
-- a provider CLI (`scripts/machine.sh` equivalent: spawn / reset / stop / info)
+- VPN auto-connect (`rc2_ensure_vpn`) — `core/net.sh`, with a reachability probe
+- `sudo -A` — `core/net.sh` wires it from `SUDO_PASS` in `.env`, or honours an
+  askpass the operator already exported
+- a provider CLI — `redcat target info|spawn|reset|stop|active`
 
-They are tracked in [known_gaps.md](known_gaps.md) as blocking. Closing them is
-not a design question, just work.
+What is left is not parity but proof: no run has executed against a live target, so
+the probe, a provider spawn and the loop's behaviour over hours are still
+unexercised. See [known_gaps.md](known_gaps.md).
 
 ## 3. Pro Labs — needs discussion before any code
 

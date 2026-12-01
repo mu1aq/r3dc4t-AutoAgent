@@ -87,8 +87,9 @@ to say so in its blocker. **You** edit the scope; it never does.
 - The agent may not read `.env`; credentials reach it only through the frozen
   config and `target.env`.
 - Never put a password on a command line. Every command is logged verbatim.
-  Privileged actions are meant to use `sudo -A`, which is **not wired yet** — see
-  [known_gaps.md](known_gaps.md).
+  Privileged actions use `sudo -A`, which `core/net.sh` wires from `SUDO_PASS` in
+  `.env` or from an askpass you already exported — the password reaches sudo through
+  the askpass, never through argv.
 
 ## After
 

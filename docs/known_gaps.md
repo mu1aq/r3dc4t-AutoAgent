@@ -16,11 +16,13 @@ full-tree audit.
 ### A PTY-requiring tool was reported broken, and its failure read as a dead vector
 Found while switching the handler to `penelope`. Two separate defects:
 
-`doctor` probed every tool with a pipe on stdin. `penelope` calls
-`termios.tcgetattr(sys.stdin)` at module level, so it raises
+`doctor` probed every tool by running `<tool> --version` with a pipe on stdin.
+`penelope` calls `termios.tcgetattr(sys.stdin)` at module level, so it raises
 `Inappropriate ioctl for device` and was reported absent while working perfectly.
-A toolchain entry can now declare `pty = true` and the probe runs through
-`script -qec`. With that, `penelope --version` returns `0.21.0`.
+The first fix was a `pty = true` flag that ran the probe through `script -qec`. The
+second, and the one in the code now, removes the cause: a toolchain entry declares a
+`find` name and `doctor` resolves it on `PATH` without executing it, so no tool can
+be misreported for how it reacts to a pipe.
 
 Worse, the headless solver hits the same wall, and nothing told it why. The
 classifier caught the traceback as generic `tooling`, which is right by accident and
@@ -91,8 +93,12 @@ launcher and both shown by `--dry-run`:
   returns host-unreachable, which otherwise reads to the agent as a broken
   technique. Never fatal; a LAN target needs no tunnel.
 - **askpass**: `sudo -A` is wired from `SUDO_PASS` through an askpass script, so the
-  password never reaches argv or a tool log. Without `SUDO_PASS` the launcher says
-  so instead of letting privileged commands hang.
+  password never reaches argv or a tool log. An operator who already exported
+  `SUDO_ASKPASS` is honoured instead, which avoids a second copy of the password:
+  without that branch `net.sh`'s own VPN bring-up was the one caller left on
+  `sudo -n` while the agent's own `sudo -A` worked, a split invisible until a tunnel
+  failed to come up. With no source the launcher says so instead of letting
+  privileged commands hang.
 - **provider CLI**: `redcat target info|spawn|reset|stop|active`. The functions
   existed with no way to call them, so a stuck box could not be reset.
 
@@ -194,8 +200,8 @@ guidance, so delegation works, but the orchestrator has no debugging convention.
 
 | redcat4 | now |
 |---|---|
-| `install_tools.sh` (one-shot Kali toolset) | `toolchain.toml` declares and `doctor` probes; installation is yours |
-| `setup_env.sh` + `pyproject.toml` (pinned venv for `pwncat-cs`) | dropped, and correctly: a current Kali ships `penelope`, `impacket`, `nxc`, `evil-winrm`, `ffuf`, `nuclei`, `ligolo-proxy`, `hashcat`, `sqlmap`, `bloodhound-python`, `responder`, `msfconsole` and more. Building a pinned venv for what the OS already provides was work with no buyer. `pwncat-cs` is the exception and it is broken on Python 3.12+ anyway — `pkg_resources` was dropped by setuptools>=81 — so `penelope` is the handler |
+| `install_tools.sh` (one-shot Kali toolset) | `toolchain.toml` declares and `doctor` looks up; installation is yours |
+| `setup_env.sh` + `pyproject.toml` (pinned venv for `pwncat-cs`) | dropped, and correctly: a current Kali ships `penelope`, `impacket`, `nxc`, `evil-winrm`, `ffuf`, `nuclei`, `ligolo-proxy`, `hashcat`, `sqlmap`, `bloodhound-python`, `responder`, `msfconsole` and more. Building a pinned venv for what the OS already provides was work with no buyer. `pwncat-cs` was the exception and it is broken on Python 3.12+ anyway — `pkg_resources` was dropped by setuptools>=81 — so `penelope` is the handler and `pwncat-cs` is no longer declared at all |
 | `burp.sh up/status/down` | `mcp/servers.json` exists but ships empty; Burp wiring is manual |
 | `capabilities/nxc_backupop_bootkey.py` | not carried over |
 

@@ -1,4 +1,4 @@
-<!-- translated-from: docs/quick_usage.md@97511249f92a -->
+<!-- translated-from: docs/quick_usage.md@f76fceb1ead4 -->
 
 # 빠른 사용법
 
@@ -72,10 +72,11 @@ redcat fetch     # 선택: 핀된 워드리스트·레퍼런스를 var/data/로
 제약을 받으므로 tmux 안에서 띄워야 합니다 —
 `.claude/skills/redcat/recipes/reverse-shell-handler.md` 참조.
 
-**권한 명령.** agent는 `sudo -A`를 쓰도록 지시받습니다. `.env`에 `SUDO_PASS`를 넣으면
-그것으로 askpass가 배선되어, 비밀번호가 명령줄이나 로그에 절대 닿지 않습니다. 또는
-계정에 NOPASSWD sudo를 주세요. 둘 다 없으면 권한 명령이 실패하고 `doctor`가 그렇게
-말합니다.
+**권한 명령.** agent는 `sudo -A`를 쓰도록 지시받습니다. `.env`에 `SUDO_PASS`를 넣어
+askpass를 배선하거나, 실행 전에 직접 `SUDO_ASKPASS`를 export하면 하네스가 그것을
+그대로 씁니다. 어느 쪽이든 비밀번호가 명령줄이나 로그에 닿지 않으며, 후자는 비밀번호
+사본이 하나 더 생기는 것을 막습니다. 둘 다 있으면 `SUDO_PASS`가 이깁니다. 또는 계정에
+NOPASSWD sudo를 주세요. 셋 다 없으면 권한 명령이 실패하고 `doctor`가 그렇게 말합니다.
 
 인증은 `.env`에 담긴 `claude setup-token`(구독 OAuth)입니다. `ANTHROPIC_API_KEY`는
 절대 설정하지 마세요 — OAuth를 덮고 토큰당 과금됩니다. 런처가 알아서 unset합니다.
@@ -102,6 +103,65 @@ IP도 됩니다. API 기능만 빠집니다:
 ```bash
 redcat --profile htb-box run 10.10.11.42 --notes "443의 웹앱이 커스텀처럼 보임"
 ```
+
+### 어디에 생기는가
+
+checkout 밖에는 아무것도 쓰지 않습니다. engagement마다 디렉터리 하나,
+그 안에 타깃마다 run 디렉터리 하나입니다.
+
+```
+var/engagements/<engagement>/          # 스코프 + 승인. 소속 타깃들이 공유
+`-- targets/<target>/                  # run 디렉터리: 타깃 하나, solver 하나
+```
+
+`--engagement`를 주지 않으면 engagement 이름은 `<provider>-<target>`이 되고,
+`slug()`가 대소문자를 보존하므로 위의 랩 박스는 이렇게 떨어집니다.
+
+```
+var/engagements/htb-Blizzard/targets/Blizzard/
+```
+
+`--engagement acme-internal`을 주면 같은 타깃이 지정한 engagement 아래로 갑니다 —
+`var/engagements/acme-internal/targets/10.0.0.15/`.
+
+run 디렉터리가 agent의 작업 디렉터리이고, 이것이 런의 상태 전부입니다.
+
+```
+var/engagements/htb-Blizzard/targets/Blizzard/
+|-- target.env         # name, ip, id, os hint, difficulty, tmux base
+|-- config.json        # FROZEN config. 런 중에 config/*.toml을 다시 읽지 않습니다
+|-- worldmodel.md      # 타깃에 대해 알아낸 것
+|-- hypotheses.md      # hook이 귀속에 쓰는 FOCUS: 줄을 담습니다
+|-- journal.md         # 서술. `redcat attach`의 `n`이 여기에 덧붙입니다
+|-- recall.md          # 이 기술에 대해 PRIOR engagement가 증명한 것
+|-- flags.txt          # user=/root=. objective.py가 읽어 "solved"를 판정합니다
+|-- logs/
+|   |-- events.jsonl   # append-only 진실
+|   |-- index.db       # DERIVED sqlite. 지워도 `redcat reindex`가 재생성합니다
+|   `-- raw/
+|-- blobs/             # content-addressed tool 출력, 중복 제거
+|-- recon/ enum/ exploit/ research/ reversing/ notes/
+|-- loot/{hashes,keys,files}
+|-- tools/ bin/ tmp/
+|-- .redcat_root       # checkout으로 돌아가는 경로
+`-- .claude/
+    |-- settings.json  # hook. RELATIVE 명령으로 등록됩니다
+    |-- skills -> <checkout>/.claude/skills
+    `-- agents -> <checkout>/.claude/agents
+```
+
+위의 것은 scaffold 시점에 다 생기고, 런이 채우는 것만 셋 예외입니다.
+`logs/events.jsonl`·`logs/index.db`·`blobs/`의 내용은 첫 event와 함께 나타나고,
+런처가 이 타깃까지의 route를 확인한 뒤 `target.env`에 `tun_dev`/`tun_ip`/`tun_gw`를
+덧붙입니다. `tmp/`는 런의 `TMPDIR`이고, `SUDO_PASS`로 askpass를 만들 때 그 스크립트가
+들어가는 자리도 여기입니다.
+
+알아둘 결과 두 개. kill switch는 run 디렉터리의 파일이라, 박스에 셸만 있는 운용자도
+CLI 없이 런을 세울 수 있습니다 — `touch <rundir>/HALT`가 모든 tool call을 차단하고,
+`redcat halt`는 state를 통해 같은 일을 합니다. 그리고 같은 타깃을 다시 실행하면
+처음부터가 아니라 이 디렉터리에서 재개합니다. 깨끗한 것을 원할 때 주는 것이
+`--fresh`이고, 기존 디렉터리는 옆으로 치워지며 삭제되지 않습니다.
+
 
 ## 3. 실제 engagement
 

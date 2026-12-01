@@ -28,8 +28,9 @@ Creates `.env` from `.env.example` at mode 0600, offers to run
 overwrites an existing `.env`.
 
 ### `redcat doctor [--fix] [--quiet]`
-Probes every entry in `config/toolchain.toml` and reports `OK | DEGRADED |
-BLOCKER` with a fix hint. Also checks `.env` permissions, the HTB token, config
+Looks up every entry in `config/toolchain.toml` and reports `OK | DEGRADED |
+BLOCKER` with a fix hint. A tool is resolved on `PATH` by its `find` name and never
+executed, so a found row prints the path. Also checks `.env` permissions, the HTB token, config
 validity, absolute hook paths in existing runs, and whether the hook actually
 executes — it runs the hook twice in a scratch directory and asserts that an
 in-scope command returns 0, an out-of-scope one returns 2, and events were
@@ -296,7 +297,7 @@ var/engagements/<engagement>/
 | `SCOPE CANNOT BE VERIFIED` on a listener you bound correctly | fixed: your own address on the link is exempt. If it recurs, the address in the command is not the one in `target.env` — check `redcat status` |
 | a handler is up but nothing connects | check which interface it bound. `ss -lntp` shows the address, not just the port; `0.0.0.0:4444` with two tunnels up can take the callback on the wrong link |
 | `termios.error: Inappropriate ioctl for device` | no controlling terminal. The tool is fine — launch it in tmux. Classified `inconclusive / no-pty`, never a refuted vector |
-| privileged commands hang | put `SUDO_PASS` in `.env` (an askpass is wired from it, so the password never reaches argv or a log), or give the account NOPASSWD sudo |
+| privileged commands hang | put `SUDO_PASS` in `.env`, or export your own `SUDO_ASKPASS` before launching — either way an askpass is used, so the password never reaches argv or a log — or give the account NOPASSWD sudo |
 | target unreachable | set `[network].vpn` in `engagement.toml` (or `HTB_OVPN` in `.env`). The launcher connects it and probes the target; `net.vpn_autofix = true` also reconnects when a different profile is up or the gateway says host-unreachable, which is the wrong-region case |
 | Pro Lab support | not implemented; the open questions are in [roadmap.md](roadmap.md) |
 | solver ignores the critic | it cannot: a debate blocks target actions. Check `redcat status` for debate state |

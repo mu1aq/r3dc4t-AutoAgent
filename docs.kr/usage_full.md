@@ -1,4 +1,4 @@
-<!-- translated-from: docs/usage_full.md@7ddcc3d7e4f8 -->
+<!-- translated-from: docs/usage_full.md@08868a8b0ea1 -->
 
 # 전체 사용법
 
@@ -283,7 +283,7 @@ var/engagements/<engagement>/
 | 올바로 바인딩한 리스너에 `SCOPE CANNOT BE VERIFIED` | 수정됨 — 링크의 자기 주소는 면제입니다. 재발하면 명령의 주소가 `target.env`의 것과 다릅니다. `redcat status`로 확인 |
 | 핸들러는 떠 있는데 아무도 붙지 않음 | 어느 인터페이스에 바인딩됐는지 확인. `ss -lntp`는 포트만이 아니라 **주소**를 보여줍니다. 터널 두 개에 `0.0.0.0:4444`면 콜백이 잘못된 링크로 갈 수 있습니다 |
 | `termios.error: Inappropriate ioctl for device` | 제어 터미널 없음. 도구는 정상입니다 — tmux에서 띄우세요. `inconclusive / no-pty`로 분류되며 절대 refuted 벡터가 아닙니다 |
-| 권한 명령이 멈춤 | `.env`에 `SUDO_PASS`를 넣으세요(askpass가 배선되어 비밀번호가 argv나 로그에 닿지 않습니다). 또는 계정에 NOPASSWD sudo |
+| 권한 명령이 멈춤 | `.env`에 `SUDO_PASS`를 넣거나, 실행 전에 직접 `SUDO_ASKPASS`를 export하세요 — 어느 쪽이든 askpass를 거치므로 비밀번호가 argv나 로그에 닿지 않습니다. 또는 계정에 NOPASSWD sudo |
 | 타깃 도달 불가 | `engagement.toml`의 `[network].vpn`(또는 `.env`의 `HTB_OVPN`)을 설정하세요. 런처가 연결하고 타깃에 프로브합니다. `net.vpn_autofix = true`는 다른 프로필이 떠 있거나 게이트웨이가 host-unreachable을 반환할 때(잘못된 리전) 재연결도 합니다 |
 | solver가 critic을 무시 | 무시할 수 없습니다 — debate가 타깃 행동을 차단합니다. `redcat status`에서 debate 상태를 확인하세요 |
 | 런 디렉터리가 너무 큼 | `redcat prune --yes` |

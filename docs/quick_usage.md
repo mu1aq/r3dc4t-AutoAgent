@@ -8,19 +8,10 @@ For flags and options see [usage_full.md](usage_full.md); for configuration see
 
 Every example below calls a bare `redcat`, so the first job is to make that work.
 
-**Prerequisites.** Python 3.11 or newer (`tomllib` is used throughout), git, and the
-Claude Code CLI. `redcat doctor` checks the rest and tells you what each missing
-tool costs you, so install it and read its output rather than guessing from a list.
-
-```bash
-# Claude Code CLI. config/defaults.toml pins the version it was verified against:
-#   claude.cli_version = "2.1.326"
-npm i -g @anthropic-ai/claude-code
-claude --version
-```
-
-A different CLI version is not fatal — `doctor` reports it as `DEGRADED` — but the
-system prompt and the flags were verified on the pinned one.
+**Prerequisites.** A working Claude Code CLI on `PATH` is assumed — this harness
+wraps it and does not install it. Beyond that: Python 3.11 or newer (`tomllib` is
+used throughout) and git. `redcat doctor` checks the rest and tells you what each
+missing tool costs you, so read its output rather than guessing from a list.
 
 **Get it and put `redcat` on PATH.**
 
@@ -47,7 +38,7 @@ missing a package.
 
 ```bash
 redcat init      # creates .env (0600), runs `claude setup-token`, makes var/
-redcat doctor    # probes every declared dependency
+redcat doctor    # looks up every declared dependency
 ```
 
 `doctor` prints `READY` or `NOT READY` with a count of blockers. A **blocker**
@@ -70,10 +61,12 @@ probed through a PTY, because probing them with a pipe reports a working tool as
 broken. The agent has the same constraint and must launch them inside tmux; see
 `.claude/skills/redcat/recipes/reverse-shell-handler.md`.
 
-**Privileged commands.** The agent is told to use `sudo -A`. Put `SUDO_PASS` in
-`.env` and an askpass is wired from it, so the password never reaches a command line
-or a log. Alternatively give the account NOPASSWD sudo. Without either, privileged
-commands fail and `doctor` says so.
+**Privileged commands.** The agent is told to use `sudo -A`. Either put `SUDO_PASS`
+in `.env` and an askpass is wired from it, or export your own `SUDO_ASKPASS` before
+launching and the harness honours that instead — the password never reaches a command
+line or a log either way, and the second avoids a second copy of it. `SUDO_PASS` wins
+if both are set. Alternatively give the account NOPASSWD sudo. Without any of the
+three, privileged commands fail and `doctor` says so.
 
 Authentication is `claude setup-token` (subscription OAuth) stored in `.env`.
 Never set `ANTHROPIC_API_KEY` — it overrides OAuth and bills per token. The
@@ -101,6 +94,66 @@ An IP works too, with no API features:
 ```bash
 redcat --profile htb-box run 10.10.11.42 --notes "web app on 443 looks custom"
 ```
+
+### Where it lands
+
+Nothing is written outside the checkout. One directory per engagement, one run
+directory per target inside it:
+
+```
+var/engagements/<engagement>/          # scope + authorization, shared by its targets
+`-- targets/<target>/                  # the run dir: one target, one solver
+```
+
+With no `--engagement` the engagement is named `<provider>-<target>`, and `slug()`
+keeps the case, so the lab box above lands in:
+
+```
+var/engagements/htb-Blizzard/targets/Blizzard/
+```
+
+while `--engagement acme-internal` puts the target under the engagement you named:
+`var/engagements/acme-internal/targets/10.0.0.15/`.
+
+The run dir is the agent's working directory, and it is the whole state of the run:
+
+```
+var/engagements/htb-Blizzard/targets/Blizzard/
+|-- target.env         # name, ip, id, os hint, difficulty, tmux base
+|-- config.json        # the FROZEN config; nothing re-reads config/*.toml mid-run
+|-- worldmodel.md      # what is known about the target
+|-- hypotheses.md      # carries the FOCUS: line the hook reads for attribution
+|-- journal.md         # the narrative; `n` in `redcat attach` appends here
+|-- recall.md          # what PRIOR engagements proved about this technology
+|-- flags.txt          # user=/root=; objective.py reads it to decide "solved"
+|-- logs/
+|   |-- events.jsonl   # append-only truth
+|   |-- index.db       # DERIVED sqlite; delete it and `redcat reindex` rebuilds
+|   `-- raw/
+|-- blobs/             # content-addressed tool output, deduped
+|-- recon/ enum/ exploit/ research/ reversing/ notes/
+|-- loot/{hashes,keys,files}
+|-- tools/ bin/ tmp/
+|-- .redcat_root       # the path back to the checkout
+`-- .claude/
+    |-- settings.json  # the hook, registered with a RELATIVE command
+    |-- skills -> <checkout>/.claude/skills
+    `-- agents -> <checkout>/.claude/agents
+```
+
+Everything above exists from scaffold time except three things the run fills in:
+`logs/events.jsonl`, `logs/index.db` and the contents of `blobs/` appear with the
+first event, and the launcher appends `tun_dev`/`tun_ip`/`tun_gw` to `target.env`
+once it has resolved the route to this target. `tmp/` is the run's `TMPDIR`, which
+is also where the askpass script goes when one is built from `SUDO_PASS`.
+
+Two consequences worth knowing. The kill switch is a file in the run dir, so an
+operator with only a shell on the box can stop the run without the CLI: `touch
+<rundir>/HALT` blocks every tool call, and `redcat halt` sets the same thing through
+state. And re-running the same target resumes from this directory rather than
+starting over, so `--fresh` is what you pass when you want a clean one (the old dir
+is moved aside, never deleted).
+
 
 ## 3. A real engagement
 
@@ -188,17 +241,23 @@ expect. Annotations are the part worth reading.
 
 ### `redcat doctor --quiet`
 ```
-  DEGRADED  claude                     2.1.330 (Claude Code) — config pins 2.1.326; a prompt fork may not match
-  DEGRADED  pwncat-cs                  absent — loses: the alternative handler is unavailable
-  DEGRADED  ida                        absent — loses: binary analysis falls back to objdump/gdb only
+  DEGRADED  ligolo                     absent — loses: pivoting falls back to ssh -D / chisel
   DEGRADED  data:SecLists              not fetched — run: redcat fetch SecLists
-  DEGRADED  htb token                  none yet — drop a logged-in HAR in var/har/ (auto-extracted)
+  DEGRADED  data:PayloadsAllTheThings  not fetched — run: redcat fetch PayloadsAllTheThings
 
-READY — 8 degraded (optional capability reduced)
+READY — 3 degraded (optional capability reduced)
 ```
 `READY` is the only word that matters: it means zero blockers. Every `DEGRADED` line
 says what it costs, so you decide whether this engagement needs it. `--quiet` hides
-the `OK` rows; drop it to see everything that was probed.
+the `OK` rows; drop it to see everything that was checked — each found tool prints
+the path it was found at.
+
+A dependency is **looked up, never executed**: doctor resolves the `find` name in
+`config/toolchain.toml` and reports the path. It therefore answers "can this be found
+with the privileges I have", and nothing more — it cannot tell you that a tool it
+found is an unusual build. Where that matters, `find` takes a list and the first hit
+wins, which is how `sqlite3` pins the system binary ahead of an Android SDK copy on
+`PATH`.
 
 ### `redcat status`
 ```

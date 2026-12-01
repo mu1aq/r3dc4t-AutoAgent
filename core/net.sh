@@ -10,9 +10,11 @@
 #  tracked in git — an operator's VPN profile is not a project default.
 # =============================================================================
 
-# rc_askpass_setup <tmpdir> — wire `sudo -A` from SUDO_PASS without a TTY.
-# Sets SUDO_A to the sudo invocation callers should use. The password reaches sudo
-# through an askpass script, never argv, so it cannot appear in `ps` or a tool log.
+# rc_askpass_setup <tmpdir> — make `sudo -A` work without a TTY.
+# Sets SUDO_A to the sudo invocation callers should use. Two sources, in order:
+# SUDO_PASS from .env (we write the askpass), or an askpass the operator already
+# exported. The password reaches sudo through the askpass, never argv, so it cannot
+# appear in `ps` or a tool log.
 rc_askpass_setup() {
   local tmp="${1:?rc_askpass_setup needs a tmpdir}"
   if [ -n "${SUDO_PASS:-}" ]; then
@@ -23,9 +25,17 @@ rc_askpass_setup() {
     export SUDO_PASS SUDO_ASKPASS="$ap"
     SUDO_A="sudo -A"
     echo "[sudo] askpass wired (sudo -A available to the agent)"
+  elif [ -n "${SUDO_ASKPASS:-}" ] && [ -x "${SUDO_ASKPASS:-}" ]; then
+    # The operator wired their own askpass. Reuse it instead of making a second
+    # copy of the password in .env. It reaches the agent's own `sudo -A` anyway,
+    # because the launcher unsets only ANTHROPIC_API_KEY — so honour it here too,
+    # otherwise net.sh's VPN bring-up is the one caller left on `sudo -n`.
+    export SUDO_ASKPASS
+    SUDO_A="sudo -A"
+    echo "[sudo] askpass already exported by the operator ($SUDO_ASKPASS)"
   else
     SUDO_A="sudo -n"
-    echo "[sudo] SUDO_PASS unset — privileged commands need NOPASSWD sudo or they will fail"
+    echo "[sudo] no SUDO_PASS and no usable SUDO_ASKPASS — privileged commands need NOPASSWD sudo or they will fail"
   fi
   export SUDO_A
 }

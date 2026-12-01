@@ -1,4 +1,4 @@
-<!-- translated-from: docs/safety.md@bbf5885bd3c2 -->
+<!-- translated-from: docs/safety.md@402db43dcfa2 -->
 
 # 안전
 
@@ -147,8 +147,9 @@ agent가 어떤 호스트를 스코프 안이라고 믿는데 hook이 동의하�
 - agent는 `.env`를 읽을 수 없습니다. 크리덴셜은 동결된 config와 `target.env`로만
   도달합니다.
 - **비밀번호를 명령줄에 절대 올리지 마세요.** 모든 명령이 그대로 기록됩니다.
-  권한 작업은 `.env`의 `SUDO_PASS`에서 배선된 `sudo -A`를 쓰고, 비밀번호는 argv나
-  로그에 닿지 않습니다.
+  권한 작업은 `sudo -A`를 쓰고, `core/net.sh`가 `.env`의 `SUDO_PASS`나 운용자가 이미
+  export해 둔 askpass에서 배선합니다. 비밀번호는 askpass를 통해 sudo에 닿고 argv를
+  거치지 않습니다.
 
 ## 끝난 뒤
 

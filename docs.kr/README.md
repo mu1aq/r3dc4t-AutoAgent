@@ -1,4 +1,4 @@
-<!-- translated-from: README.md@8ad320b1ed74 -->
+<!-- translated-from: README.md@aedc4fb92c14 -->
 
 # r3dc4t-AutoAgent — 한글 문서
 
