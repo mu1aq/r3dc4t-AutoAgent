@@ -105,6 +105,26 @@ def _up(host: str, ports: list[int], timeout: float = 3.0) -> bool:
     return False
 
 
+def _record_route(rundir: Path, ip: str, log: events.Log) -> dict:
+    """Keep target.env's tun_dev/tun_ip true. The interface that reaches a target is
+    per-target, and more than one tunnel is normal — a lab and a client VPN, or a
+    Pro Lab and a machine, can be up at the same time."""
+    from . import route
+    r = route.route_for(ip)
+    p = rundir / "target.env"
+    if not p.is_file():
+        return r
+    body = [l for l in p.read_text().splitlines()
+            if not l.startswith(("tun_dev=", "tun_ip=", "tun_gw="))]
+    body += [f'tun_dev="{r.get("dev","")}"', f'tun_ip="{r.get("src","")}"',
+             f'tun_gw="{r.get("via","")}"']
+    p.write_text("\n".join(body) + "\n")
+    log.append("health", state="route", ip=ip, dev=r.get("dev") or None,
+               src=r.get("src") or None,
+               index_text=route.describe(ip))
+    return r
+
+
 def health_watcher(rundir: Path, cfg: dict, log: events.Log, stop: threading.Event) -> None:
     """A box that rebooted or respawned on a new IP makes every command fail. Without
     this signal the agent reads that as a broken exploit and refutes a live path."""
@@ -117,8 +137,27 @@ def health_watcher(rundir: Path, cfg: dict, log: events.Log, stop: threading.Eve
     ports = [int(x) for x in h.get("ports", [22, 80, 443])]
     last = None
     down_since = 0.0
+    last_dev = None
     while not stop.is_set() and ip:
         up = _up(ip, ports)
+        from . import route as _route
+        dev = (_route.route_for(ip) or {}).get("dev")
+        if dev != last_dev:
+            # the link to this target changed: a tunnel came up, went down, or
+            # another one took the route. A handler bound to the old interface is
+            # now listening on the wrong link.
+            r = _record_route(rundir, ip, log)
+            if last_dev is not None:
+                (rundir / "target_health.md").write_text(
+                    f"# target health\nstate: ROUTE CHANGED\nip: {ip}\n"
+                    f"interface: {last_dev} -> {r.get('dev') or 'none'}\n"
+                    f"our address on it: {r.get('src') or '?'}\n"
+                    f"checked: {events.utc()}\n\n"
+                    f"Rebind any listener or handler to {r.get('dev') or 'the new interface'} "
+                    f"and use {r.get('src') or 'the new address'} as the callback "
+                    f"address. A shell cannot come back on an interface that no "
+                    f"longer carries the route.\n")
+            last_dev = dev
         if up != last:
             (rundir / "target_health.md").write_text(
                 f"# target health\nstate: {'UP' if up else 'DOWN'}\nip: {ip}\n"
@@ -147,6 +186,7 @@ def health_watcher(rundir: Path, cfg: dict, log: events.Log, stop: threading.Eve
                         log.append("health", state="moved", ip=new, old_ip=ip)
                         ip = new
                         last = None
+                        last_dev = None   # force a re-resolve for the new address
             except Exception:
                 pass
         stop.wait(int(h.get("interval_s", 30)))

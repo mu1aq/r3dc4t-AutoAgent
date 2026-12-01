@@ -44,14 +44,18 @@ def _read_stdin() -> dict:
         return {}
 
 
-def _target_name(rundir: Path) -> str:
+def _target_env(rundir: Path) -> dict:
+    """target.env in one read: the name for the spoiler check, and the interface and
+    address for the listener check."""
+    out: dict[str, str] = {}
     p = rundir / "target.env"
     if not p.is_file():
-        return ""
+        return out
     for line in p.read_text(errors="replace").splitlines():
-        if line.startswith("target_name="):
-            return line.split("=", 1)[1].strip().strip('"')
-    return ""
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip().strip('"')
+    return out
 
 
 def _focus(rundir: Path) -> str:
@@ -86,7 +90,7 @@ def _authorized(eng: dict) -> bool:
 
 def _pre(data: dict, rundir: Path, cfg: dict, log: events.Log, tool: str,
          tin: dict, cmd: str, eng: dict, scope: Scope, surfaces: list,
-         target: str, focus: str) -> int:
+         target: str, focus: str, tenv: dict) -> int:
     """Decide, then record. The decision happens under the state lock so two
     concurrent calls cannot both pass a budget or a freeze."""
     with state.locked(rundir) as st:
@@ -96,7 +100,9 @@ def _pre(data: dict, rundir: Path, cfg: dict, log: events.Log, tool: str,
                   not cfg.get("safety", {}).get("require_authorization", True),
                   objective_allows_destructive=not cfg.get("safety", {})
                   .get("block_target_destructive", True),
-                  target_name=_target_name(rundir))
+                  target_name=tenv.get("target_name", ""),
+                  tun_dev=tenv.get("tun_dev", ""),
+                  tun_ip=tenv.get("tun_ip", ""))
         verdict, msg = decide(tool, cmd, tin, ctx)
         st["experiments"] = int(st.get("experiments", 0)) + 1
         if focus:
@@ -265,7 +271,7 @@ def main() -> int:
 
     if phase == "pre":
         return _pre(data, rundir, cfg, log, tool, tin, cmd, eng, scope,
-                    surfaces, target, focus)
+                    surfaces, target, focus, _target_env(rundir))
     return _post(data, rundir, cfg, log, tool, tin, cmd, surfaces, target, focus)
 
 

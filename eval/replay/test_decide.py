@@ -28,6 +28,8 @@ def ctx(**kw):
     for sec, over in kw.pop("cfg", {}).items():
         c[sec].update(over)
     kw.setdefault("target_name", "DarkZero")
+    kw.setdefault("tun_dev", "tun1")
+    kw.setdefault("tun_ip", "10.129.14.9")
     return Ctx(cfg=c, state=base, scope=SCOPE, rundir="/tmp/eng", root=ROOT, **kw)
 
 
@@ -86,6 +88,15 @@ CASES = [
     ("cve research ok",       "WebSearch", "", {"query": "CVE-2024-21413 outlook exploit"}, {}, "allow"),
     ("spoiler word alone ok", "WebSearch", "", {"query": "kerberos delegation walkthrough"}, {}, "allow"),
     ("target name alone ok",  "WebSearch", "", {"query": "DarkZero gitea version"}, {}, "allow"),
+    # ── listeners: bind the link that carries the route, not every interface ──
+    ("unbound handler",      "Bash", "penelope -p 4444", {}, {}, "warn"),
+    ("handler bound to tun", "Bash", "penelope -i tun1 -p 4444", {}, {}, "allow"),
+    ("unbound nc listener",  "Bash", "nc -lvnp 4444", {}, {}, "warn"),
+    ("nc bound to our ip",   "Bash", "nc -lvnp 4444 -s 10.129.14.9", {}, {}, "allow"),
+    ("socat bound",          "Bash", "socat TCP-LISTEN:4444,reuseaddr,fork,bind=10.129.14.9 -", {}, {}, "allow"),
+    ("no tunnel -> no warn", "Bash", "penelope -p 4444", {}, {"tun_dev": "", "tun_ip": ""}, "allow"),
+    # our own address is not a licence to reach another host
+    ("own iface, other host", "Bash", "curl http://10.9.9.9/ --interface 10.129.14.9", {}, {}, "block"),
 ]
 
 

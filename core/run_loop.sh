@@ -127,7 +127,7 @@ eng = E.load(Path(rundir))
 tenv = {}
 for line in (Path(rundir) / "target.env").read_text().splitlines():
     if "=" in line:
-        k, v = line.split("=", 1); tenv[k] = v.strip('"')
+        k, v = line.split("=", 1); tenv[k] = v.strip().strip('"')
 s = eng.get("scope", {}); rules = eng.get("rules", {}).get("notes", "")
 obj = eng.get("objective", {})
 print(f"""Engagement: {eng.get('engagement',{}).get('name','?')}  (profile {eng.get('engagement',{}).get('profile','?')})
@@ -135,6 +135,13 @@ Target: {tenv.get('target_name','?')} at target_ip={tenv.get('target_ip','?')} o
 IN SCOPE (nothing else is reachable): {', '.join(s.get('allow',[])) or '(none)'}
 EXCLUDED (deny wins): {', '.join(s.get('deny',[])) or '(none)'}
 Rules of engagement: {rules or '(none beyond the core)'}
+Route to the target: {tenv.get('tun_dev') or '?'} (we are {tenv.get('tun_ip') or '?'} on that link)
+  Bind any listener or handler to {tenv.get('tun_dev') or 'that interface'} and use
+  {tenv.get('tun_ip') or 'that address'} as the callback address in a payload. Do NOT
+  bind 0.0.0.0: more than one tunnel can be up, so the callback would be able to
+  arrive on the wrong link, and on a client network it would also expose the
+  listener to the LAN. If the route changes mid-run, target.env and target_health.md
+  are rewritten.
 Objective: {obj}
 
 Your cwd is this target's directory; all paths relative. Your memory is
@@ -206,6 +213,30 @@ if [ "$(CFG_GET "['net']['vpn_enabled']")" = "True" ] && [ -n "$TARGET_IP" ]; th
   AUTOFIX=0; [ "$(CFG_GET "['net']['vpn_autofix']")" = "True" ] && AUTOFIX=1
   rc_vpn_ensure "$TARGET_IP" "$VPN_PROFILE" "$LOGD/openvpn.log" "$AUTOFIX" \
                 "$(CFG_GET "['net']['route_wait_s']")"
+fi
+
+# Record WHICH interface reaches this target and what address it sees us as. With
+# more than one tunnel up, a handler bound to 0.0.0.0 may take the callback on the
+# wrong link — and on a client engagement it also listens on the corporate LAN.
+if [ -n "$TARGET_IP" ]; then
+  python3 - "$ROOT" "$RUNDIR" "$TARGET_IP" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from redcat import route
+rd, ip = Path(sys.argv[2]), sys.argv[3]
+r = route.route_for(ip)
+tenv = rd / "target.env"
+body = [l for l in tenv.read_text().splitlines()
+        if not l.startswith(("tun_dev=", "tun_ip=", "tun_gw="))]
+body += [f'tun_dev="{r.get("dev", "")}"', f'tun_ip="{r.get("src", "")}"',
+         f'tun_gw="{r.get("via", "")}"']
+tenv.write_text("\n".join(body) + "\n")
+print("[route] " + route.describe(ip))
+if r.get("dev") and not r.get("tunnel"):
+    print(f"[route] WARNING: {ip} routes via {r['dev']}, which is not a tunnel. "
+          f"If this target is meant to be behind a VPN, the tunnel is not up.")
+PY
 fi
 
 rc_tmux_up "${TMUX_BASE}_main"

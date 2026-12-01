@@ -372,6 +372,9 @@ def cmd_status(a) -> int:
                 tenv[k] = v.strip('"')
     print(f"  target     {tenv.get('target_name','?')} ({tenv.get('target_ip','?')}) "
           f"os={tenv.get('os_hint') or '?'}")
+    if tenv.get("tun_dev"):
+        print(f"  route      via {tenv['tun_dev']}, we are {tenv.get('tun_ip','?')} "
+              f"on that link (bind handlers here, not 0.0.0.0)")
     print(f"  profile    {cfg['profile']['name']}  objective={obj['kind']}")
     print(f"  objective  need={obj['need']} have={obj['have']} "
           f"{_c('ok','DONE') if obj['done'] else _c('dim','open')}")

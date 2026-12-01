@@ -95,6 +95,15 @@ SECRET_READ = re.compile(
 
 # Tools that act on the outside world (what a debate blocks, what scope governs).
 TARGET_TOOLS = {"Bash", "BashOutput", "WebFetch", "KillShell"}
+
+# A handler or listener that binds every interface. Harmless on a lab box with one
+# tunnel; on a client network it puts the listener on the corporate LAN, and with
+# two tunnels up the callback can arrive on the wrong link.
+LISTENER = re.compile(
+    r"(penelope|pwncat(-cs)?|(^|[^a-z])nc\b[^|]*-l|ncat\b[^|]*-l"
+    r"|socat[^|]*listen|msfconsole|exploit/multi/handler)", re.I)
+BOUND_ALL = re.compile(r"0\.0\.0\.0|\[::\]|(^|\s)-i\s+0\.0\.0\.0")
+BOUND_IFACE = re.compile(r"(^|\s)(-i|--interface|-s|--source)\s+\S|LISTEN:[^,]*,.*bind=")
 # Tools always allowed mid-debate: thinking, reading, researching, writing memory.
 DEBATE_SAFE = {"Read", "Glob", "Grep", "WebSearch", "TodoWrite", "Write", "Edit", "NotebookEdit"}
 
@@ -109,6 +118,8 @@ class Ctx:
     authorized: bool = True
     objective_allows_destructive: bool = False
     target_name: str = ""
+    tun_dev: str = ""
+    tun_ip: str = ""
 
 
 def _msg(*lines: str) -> str:
@@ -194,7 +205,13 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
     # ── 5. scope — the hard boundary ─────────────────────────────────────────
     if sf.get("enforce_scope", True) and tool in TARGET_TOOLS:
         url = str(tool_input.get("url") or "")
-        verdict, bad = ctx.scope.check_command(cmd + " " + url)
+        # OUR OWN address on the link is not a remote target. Binding a listener to
+        # it is the correct thing to do, and without this the scope gate blocked
+        # every listener that followed its own advice.
+        sc = ctx.scope
+        if ctx.tun_ip:
+            sc = Scope(allow=list(sc.allow) + [ctx.tun_ip], deny=list(sc.deny))
+        verdict, bad = sc.check_command(cmd + " " + url)
         if verdict == "deny":
             return BLOCK, _msg(
                 f"OUT OF SCOPE (explicitly excluded): {', '.join(bad)}",
@@ -221,6 +238,16 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
                 "standing between you and an out-of-scope host.")
         if verdict == "untargeted" and not sf.get("allow_untargeted", True):
             return BLOCK, _msg("No resolvable target and untargeted actions are disabled.")
+
+    # ── 5b. a listener on every interface ────────────────────────────────────
+    if cmd and ctx.tun_dev and LISTENER.search(cmd) and not BOUND_IFACE.search(cmd):
+        return WARN, _msg(
+            f"This listener is not bound to an interface, so it takes every one.",
+            f"The route to the target runs over {ctx.tun_dev}, where we are "
+            f"{ctx.tun_ip or '(unknown)'}.",
+            f"Bind it there and use that address as the payload's callback. More than",
+            f"one tunnel can be up, so an unbound listener can take the connection on",
+            f"the wrong link — and on a client network it also listens on the LAN.")
 
     # ── 6. stuck-debate: blocking, synchronous, cannot be ignored ────────────
     d = st.get("debate", {})

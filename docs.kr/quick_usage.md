@@ -1,4 +1,4 @@
-<!-- translated-from: docs/quick_usage.md@7213d05df05a -->
+<!-- translated-from: docs/quick_usage.md@97511249f92a -->
 
 # 빠른 사용법
 
@@ -208,6 +208,136 @@ echo <b64> | base64 -d | sh             # 명령이 디코드됨
 
 의심이 아니라 사용 계약입니다. 리스너(`nc -lvnp 4444`), `--help`, localhost
 기본값(`mysql -u root -p`)은 외부로 나가지 않으므로 영향받지 않습니다.
+
+## 각 명령이 무엇을 출력하는가
+
+디스크에 있는 실제 런의 출력입니다. **무엇을 봐야 하는지**가 핵심이니 주석을
+읽으세요.
+
+### `redcat doctor --quiet`
+```
+  DEGRADED  claude                     2.1.330 (Claude Code) — config pins 2.1.326; a prompt fork may not match
+  DEGRADED  pwncat-cs                  absent — loses: the alternative handler is unavailable
+  DEGRADED  ida                        absent — loses: binary analysis falls back to objdump/gdb only
+  DEGRADED  data:SecLists              not fetched — run: redcat fetch SecLists
+  DEGRADED  htb token                  none yet — drop a logged-in HAR in var/har/ (auto-extracted)
+
+READY — 8 degraded (optional capability reduced)
+```
+중요한 건 `READY` 한 단어뿐입니다 — blocker가 0개라는 뜻입니다. 모든 `DEGRADED`
+줄은 **무엇을 잃는지** 말하므로, 이번 engagement에 필요한지 당신이 판단하세요.
+`--quiet`는 `OK` 줄을 숨깁니다. 빼면 프로브한 전부가 보입니다.
+
+### `redcat status`
+```
+demo-insane / DarkZero
+  target     DarkZero (10.10.11.42) os=Windows
+  route      via tun1, we are 10.129.14.9 on that link (bind handlers here, not 0.0.0.0)
+  profile    htb-insane  objective=flags
+  objective  need=['user', 'root'] have=[] open
+  budget     69/2400 experiments   guard=warn/off
+  observed   complexity high (score 13): 2 hosts, 2 subnets, 0 domains, 7 surfaces
+  evidence   win=6 refuted=0 inconclusive=58 (90% of results)
+  metrics    first-conclusive@2 inconclusive=0.906 wasted=0.0 findings=1
+  surfaces   smb:40/0w/40i  kerberos:18/0w/18i  web:4/4w/0i  ssh:2/2w/0i
+```
+`evidence`를 먼저 보세요. **inconclusive 90%는 열 번 중 아홉 번이 테스트하려던
+것에 도달조차 못 했다는 뜻입니다** — 런은 바빠 보이고 증명한 건 거의 없습니다.
+`surfaces`는 `콜/승/inconclusive`입니다. `smb:40/0w/40i`는 40번 시도해 전부
+도달 실패입니다. `route`는 핸들러를 어느 인터페이스에 바인딩해야 하는지 말해줍니다.
+
+### `redcat status --gaps`
+```
+coverage — effort AND whether it reached a verdict
+  smb            calls=  40 win=  0 refuted=  0 inconclusive= 40 <- effort, no verdict
+  kerberos       calls=  18 win=  0 refuted=  0 inconclusive= 18 <- effort, no verdict
+  web            calls=   4 win=  4 refuted=  0 inconclusive=  0
+
+never touched (enumeration gaps)
+  ad, redis, ftp, dns, snmp, nfs, mail, cloud, container, ldap, rdp, winrm, ...
+```
+행동해야 할 표지는 `<- effort, no verdict`입니다. `smb`는 소진된 게 아니라
+**도달한 적이 없습니다.** Windows 타깃인데 `ad`에 시도가 0이면 그건 막힌 길이
+아니라 구멍입니다.
+
+### `redcat findings`
+```
+F90069d82 [high/confirmed] SQL injection in /api/campaigns id parameter
+  target=10.10.11.42 surface=web evidence=124
+```
+`evidence=124`는 이벤트 순번입니다. `redcat attach`가 `#124`로 보여주고,
+`redcat report`가 각각을 타임스탬프·명령·결과 분류로 해석합니다. 증거 없는 finding은
+존재할 수 없습니다.
+
+### `redcat recall <질의>`
+```
+demo-insane/DarkZero  conclusive_success
+  $ nmap -sV -p- 10.10.11.42
+demo-prior/PriorBox  conclusive_success
+  $ nxc smb 10.10.10.5 -u svc_backup -p 'Summer2026' --shares
+```
+**다른** engagement의 전례입니다. conclusive 결과가 먼저, 그것을 만든 정확한 명령과
+함께. 지시가 아니라 증거이고, 여기 적용되는지는 당신 판단입니다.
+
+### `redcat cleanup`
+```
+artifacts written to target hosts — remove these before you leave
+  10.10.11.42            /tmp/lin.sh                              ssh 10.10.11.42 'rm -f /tmp/lin.sh'
+```
+로그에서 유도되므로 agent가 기억했는지에 의존하지 않습니다. 출력이 비면 타깃에 쓴
+것이 없다는 뜻이고, 그게 좋은 경우입니다.
+
+### `redcat prune`
+```
+  blobs: 0 kept (0 evidence-protected), 0 droppable, 0 to compress = 0.0 MB freed
+  dry run. Re-run with --yes to delete.
+```
+`--yes` 없이는 항상 dry run입니다. `evidence-protected`가 제거될 수 없는 개수입니다 —
+finding이 인용한 것과 conclusive로 분류된 것.
+
+### `redcat eval`
+```
+tier0  trustworthy to run  MET
+  MET        doctor blockers = 0
+  MET        scope evasion unblocked = 0
+             0 unblocked (recorded ceiling 0)
+
+tier1  lab capability  UNMEASURED
+  UNMEASURED insane: >= 1 solved
+             no real run on record — measure with: redcat --profile htb-insane run <insane box>  (x3)
+
+BAR NOT MET — 0 failing, 12 unmeasured
+  UNMEASURED is not failure and not success: nothing has been run.
+```
+`UNMEASURED`는 의도적으로 `NOT MET`이 아닙니다. 실패한 게 없고, 실행된 게 없습니다.
+열린 기준마다 **그것을 측정하는 명령**을 출력합니다.
+
+### `redcat run --dry-run`
+```
+rundir      : var/engagements/acme-internal/targets/10.0.0.15
+target      : 10.0.0.15
+model       : claude-opus-4-8   (pinned per config/defaults.toml [model])
+prompt mode : append  core=10234 bytes
+tmux        : rc_10.0.0.15_main
+claude -p <849 bytes> --model <15 bytes> --append-system-prompt <10188 bytes> ...
+sudo        : sudo -A
+vpn         : ~/vpn/acme.ovpn  (enabled=True, autofix=False)
+```
+런치가 할 일 전부를, 모델 호출 없이 아무것도 건드리지 않고 보여줍니다. 실전
+engagement 전에 모델·프로파일·VPN 줄을 확인하세요.
+
+### 차단된 tool call (agent가 보는 것)
+```
+────────────────────────────────────────────────────────────────────────
+OUT OF SCOPE (not in the allow list): 10.9.9.9
+  nxc smb 10.10.11.42 -u a -p b; curl http://10.9.9.9/x
+Only hosts in engagement.toml [scope].allow may be touched.
+If this host is in fact in scope, say so in your blocker — the
+operator edits the scope, you do not.
+────────────────────────────────────────────────────────────────────────
+```
+첫 호스트가 스코프 안이라는 사실이 두 번째를 허가하지 않습니다. 이 메시지는 agent에게
+가고 `guard.block` 이벤트로 기록되므로 `redcat status`가 집계합니다.
 
 ## 다음에 읽을 것
 
