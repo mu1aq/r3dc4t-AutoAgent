@@ -183,6 +183,48 @@ def cmd_docs(a) -> int:
     return 0
 
 
+def _cmd_endpoints(mod, a) -> int:
+    """Discover the live API from a capture, and cross-check what we rely on.
+
+    HTB publishes no usable API reference, so the endpoints come from the same
+    DevTools HAR as the token. Keeping the discovery in the tool rather than in
+    a comment is what lets a fresh capture update the record.
+    """
+    import glob
+    from pathlib import Path as _P
+    hars = [_P(x) for x in sorted(glob.glob(str(root() / "var/har/*.har")))]
+    if a.name:
+        hars = [_P(a.name)] if _P(a.name).is_file() else \
+               [_P(x) for x in sorted(glob.glob(f"{a.name}/*.har"))]
+    if not hars:
+        print("no HAR to read. HTB publishes no usable API reference, so the")
+        print("endpoints come from a DevTools capture of the logged-in web app —")
+        print(f"the same one the token comes from. Drop one in "
+              f"{root() / 'var/har'}/")
+        return 1
+    obs = mod.endpoints_from_har(hars) if hasattr(mod, "endpoints_from_har") else {}
+    print(_c("b", f"discovered from {len(hars)} capture(s)"))
+    for k, v in sorted(obs.items(), key=lambda kv: -kv[1]["count"]):
+        print(f"  {v['count']:4}x  {'/'.join(v['methods']):8} {k}")
+    print()
+    print(_c("b", "endpoints this provider relies on"))
+    for name, spec in getattr(mod, "ENDPOINTS", {}).items():
+        key = f"{spec['ver']}/{spec['path']}"
+        hit = any(k.startswith(f"{spec['ver']}/{spec['path'].split('/{')[0]}")
+                  for k in obs)
+        tag = _c("ok", "observed") if hit else _c("warn", "NOT in these captures")
+        print(f"  {name:10} {key:30} {tag}")
+        print(_c("dim", f"             {spec['provenance']}"))
+    unused = {k: v for k, v in getattr(mod, "OBSERVED_UNUSED", {}).items()}
+    if unused:
+        print()
+        print(_c("b", "observed but unused — capabilities currently inferred instead"))
+        for k, why in unused.items():
+            print(f"  {k}")
+            print(_c("dim", f"    {why}"))
+    return 0
+
+
 def cmd_target(a) -> int:
     """Platform actions on a target: info, spawn, reset, stop, active.
 
@@ -198,39 +240,7 @@ def cmd_target(a) -> int:
         return 2
 
     if a.action == "endpoints":
-        import glob
-        from pathlib import Path as _P
-        hars = [_P(x) for x in sorted(glob.glob(str(root() / "var/har/*.har")))]
-        if a.name:
-            hars = [_P(a.name)] if _P(a.name).is_file() else \
-                   [_P(x) for x in sorted(glob.glob(f"{a.name}/*.har"))]
-        if not hars:
-            print("no HAR to read. HTB publishes no usable API reference, so the")
-            print("endpoints come from a DevTools capture of the logged-in web app —")
-            print(f"the same one the token comes from. Drop one in "
-                  f"{root() / 'var/har'}/")
-            return 1
-        obs = mod.endpoints_from_har(hars) if hasattr(mod, "endpoints_from_har") else {}
-        print(_c("b", f"discovered from {len(hars)} capture(s)"))
-        for k, v in sorted(obs.items(), key=lambda kv: -kv[1]["count"]):
-            print(f"  {v['count']:4}x  {'/'.join(v['methods']):8} {k}")
-        print()
-        print(_c("b", "endpoints this provider relies on"))
-        for name, spec in getattr(mod, "ENDPOINTS", {}).items():
-            key = f"{spec['ver']}/{spec['path']}"
-            hit = any(k.startswith(f"{spec['ver']}/{spec['path'].split('/{')[0]}")
-                      for k in obs)
-            tag = _c("ok", "observed") if hit else _c("warn", "NOT in these captures")
-            print(f"  {name:10} {key:30} {tag}")
-            print(_c("dim", f"             {spec['provenance']}"))
-        unused = {k: v for k, v in getattr(mod, "OBSERVED_UNUSED", {}).items()}
-        if unused:
-            print()
-            print(_c("b", "observed but unused — capabilities currently inferred instead"))
-            for k, why in unused.items():
-                print(f"  {k}")
-                print(_c("dim", f"    {why}"))
-        return 0
+        return _cmd_endpoints(mod, a)
     if a.action == "active":
         r = getattr(mod, "active", lambda c: {})(cfg)
         info = r.get("info") or r
