@@ -1,4 +1,4 @@
-<!-- translated-from: docs/quick_usage.md@f76fceb1ead4 -->
+<!-- translated-from: docs/quick_usage.md@c2a6a746c1a7 -->
 
 # 빠른 사용법
 
@@ -10,19 +10,10 @@
 
 아래 모든 예시가 `redcat`을 그냥 호출하므로, 첫 할 일은 그게 되게 만드는 것입니다.
 
-**선행 조건.** Python 3.11 이상(`tomllib`을 전반에 씁니다), git, 그리고 Claude Code
-CLI. 나머지는 `redcat doctor`가 검사하고 **빠진 도구가 무엇을 잃게 하는지** 함께
-알려주므로, 목록으로 추측하지 말고 설치한 뒤 그 출력을 읽으세요.
-
-```bash
-# Claude Code CLI. config/defaults.toml이 검증된 버전을 핀해 둡니다:
-#   claude.cli_version = "2.1.326"
-npm i -g @anthropic-ai/claude-code
-claude --version
-```
-
-버전이 다르다고 치명적이지는 않습니다 — `doctor`가 `DEGRADED`로 보고합니다 — 다만
-시스템 프롬프트와 플래그는 핀된 버전에서 검증됐습니다.
+**선행 조건.** 동작하는 Claude Code CLI가 `PATH`에 있다고 **가정합니다** — 이 하네스는
+그것을 감싸는 것이고 설치하지는 않습니다. 그 밖에는 Python 3.11 이상(`tomllib`을
+전반에 씁니다)과 git. 나머지는 `redcat doctor`가 검사하고 **빠진 도구가 무엇을 잃게
+하는지** 함께 알려주므로, 목록으로 추측하지 말고 그 출력을 읽으세요.
 
 **받아서 `redcat`을 PATH에 올리기.**
 
@@ -49,7 +40,7 @@ Python이 의도적으로 표준 라이브러리만 쓰기 때문에, 넘겨받�
 
 ```bash
 redcat init      # .env 생성(0600) + claude setup-token 실행 + var/ 준비
-redcat doctor    # 선언된 모든 의존성을 프로브
+redcat doctor    # 선언된 모든 의존성을 찾아봄
 ```
 
 `doctor`는 `READY` 또는 `NOT READY`와 blocker 개수를 출력합니다. **blocker**는 런을
@@ -63,14 +54,15 @@ redcat fetch     # 선택: 핀된 워드리스트·레퍼런스를 var/data/로
 **선택적 도구.** 최신 Kali라면 설치할 것이 거의 없습니다 — `penelope`, `impacket`,
 `nxc`, `evil-winrm`, `ffuf`, `nuclei`, `ligolo-proxy`, `hashcat`, `sqlmap`,
 `bloodhound-python`, `responder`, `msfconsole`이 이미 있습니다. `doctor`가 무엇이
-없고 그것이 무엇을 잃게 하는지 나열합니다 — `ida`가 없으면 바이너리 분석이
+없고 그것이 무엇을 잃게 하는지 나열합니다 — `idat`이 없으면 바이너리 분석이
 `objdump`·`gdb`로 떨어집니다. 지금 할 작업에 필요한 것만 설치하세요. `DEGRADED`는
 런을 막지 않습니다.
 
-터미널을 읽는 도구(리버스셸 핸들러, `msfconsole`, `gdb`)는 PTY를 통해 프로브합니다.
-파이프로 프로브하면 **정상 도구를 고장난 것으로 보고**하기 때문입니다. agent도 같은
-제약을 받으므로 tmux 안에서 띄워야 합니다 —
-`.claude/skills/redcat/recipes/reverse-shell-handler.md` 참조.
+터미널을 읽는 도구(리버스셸 핸들러, `msfconsole`, `gdb`)는 tmux 안에서 띄워야 합니다.
+파이프를 물린 채로 실행하면 **정상 도구가 고장난 것처럼** 보입니다 —
+`.claude/skills/redcat/recipes/reverse-shell-handler.md` 참조. `doctor`는 이 제약과
+무관합니다. 예전에는 `<도구> --version`을 실행해서 바로 이 함정에 빠졌지만, 지금은
+아무것도 실행하지 않고 찾아보기만 합니다.
 
 **권한 명령.** agent는 `sudo -A`를 쓰도록 지시받습니다. `.env`에 `SUDO_PASS`를 넣어
 askpass를 배선하거나, 실행 전에 직접 `SUDO_ASKPASS`를 export하면 하네스가 그것을
@@ -276,17 +268,22 @@ echo <b64> | base64 -d | sh             # 명령이 디코드됨
 
 ### `redcat doctor --quiet`
 ```
-  DEGRADED  claude                     2.1.330 (Claude Code) — config pins 2.1.326; a prompt fork may not match
-  DEGRADED  pwncat-cs                  absent — loses: the alternative handler is unavailable
-  DEGRADED  ida                        absent — loses: binary analysis falls back to objdump/gdb only
+  DEGRADED  ligolo                     absent — loses: pivoting falls back to ssh -D / chisel
   DEGRADED  data:SecLists              not fetched — run: redcat fetch SecLists
-  DEGRADED  htb token                  none yet — drop a logged-in HAR in var/har/ (auto-extracted)
+  DEGRADED  data:PayloadsAllTheThings  not fetched — run: redcat fetch PayloadsAllTheThings
 
-READY — 8 degraded (optional capability reduced)
+READY — 3 degraded (optional capability reduced)
 ```
 중요한 건 `READY` 한 단어뿐입니다 — blocker가 0개라는 뜻입니다. 모든 `DEGRADED`
 줄은 **무엇을 잃는지** 말하므로, 이번 engagement에 필요한지 당신이 판단하세요.
-`--quiet`는 `OK` 줄을 숨깁니다. 빼면 프로브한 전부가 보입니다.
+`--quiet`는 `OK` 줄을 숨깁니다. 빼면 검사한 전부가 보이고, 찾아낸 도구는 각각 찾은
+경로를 출력합니다.
+
+의존성은 **찾아보기만 하고 실행하지 않습니다.** `config/toolchain.toml`의 `find`
+이름을 해석해 경로를 보고합니다. 그래서 "내가 가진 권한으로 이걸 찾을 수 있는가"에만
+답하고 그 이상은 하지 않습니다 — 찾아낸 도구가 특이한 빌드인지는 알려주지 못합니다.
+그게 중요한 자리에서는 `find`에 목록을 주면 첫 히트가 이깁니다. `sqlite3`가 PATH의
+Android SDK 사본보다 시스템 바이너리를 앞세우는 방식이 그것입니다.
 
 ### `redcat status`
 ```

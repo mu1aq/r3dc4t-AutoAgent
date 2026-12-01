@@ -1,4 +1,4 @@
-<!-- translated-from: docs/developers.md@9e5e6e1ffb57 -->
+<!-- translated-from: docs/developers.md@0efc72d91fb2 -->
 
 # 개발자 문서
 
@@ -181,9 +181,11 @@ termios.error: (25, 'Inappropriate ioctl for device')
 않고 고치는 방법이 특정적이기 때문입니다 — tmux에서 띄우기. generic `tooling`은 그걸
 말해주지 않습니다.
 
-`doctor`도 같은 벽에 부딪힙니다. 그런 도구를 파이프로 프로브하면 **정상 도구를 고장난
-것으로** 보고합니다. `config/toolchain.toml` 항목이 `pty = true`를 선언하면 프로브가
-`script -qec`를 거칩니다.
+예전에는 `doctor`도 같은 벽에 부딪혔습니다. 모든 항목에 `<도구> --version`을 실행했으니
+정상인 `penelope`를 없는 것으로 보고했습니다. 지금은 아무것도 실행하지 않습니다 —
+`config/toolchain.toml` 항목이 `find` 이름을 선언하고, `doctor`가 `shutil.which`로
+`PATH`에서 해석해 찾은 위치를 출력합니다. 재고 조사가 남의 코드를 실행하지 않고, 위
+제약은 agent만의 것으로 남습니다.
 
 ## 프롬프트
 
@@ -250,9 +252,11 @@ termios.error: (25, 'Inappropriate ioctl for device')
 않고 고치는 방법이 특정적이기 때문입니다 — tmux에서 띄우기. generic `tooling`은 그걸
 말해주지 않습니다.
 
-`doctor`도 같은 벽에 부딪힙니다. 그런 도구를 파이프로 프로브하면 **정상 도구를 고장난
-것으로** 보고합니다. `config/toolchain.toml` 항목이 `pty = true`를 선언하면 프로브가
-`script -qec`를 거칩니다.
+예전에는 `doctor`도 같은 벽에 부딪혔습니다. 모든 항목에 `<도구> --version`을 실행했으니
+정상인 `penelope`를 없는 것으로 보고했습니다. 지금은 아무것도 실행하지 않습니다 —
+`config/toolchain.toml` 항목이 `find` 이름을 선언하고, `doctor`가 `shutil.which`로
+`PATH`에서 해석해 찾은 위치를 출력합니다. 재고 조사가 남의 코드를 실행하지 않고, 위
+제약은 agent만의 것으로 남습니다.
 
 ## 프롬프트 모드
 
@@ -298,10 +302,14 @@ blocker가 `MAX_RESTARTS`까지 재실행됩니다.
 
 `docs.kr/`은 의도적으로 부분적입니다. 생성물과 자주 바뀌는 문서는 영어만 둡니다 —
 번역본은 진실의 원천을 둘로 만들고, 그게 이 프로젝트가 전임자를 비판하는 실패이기
-때문입니다. 각 번역 파일은 원본과 그 **내용 해시**를 기록하고,
-`eval/replay/check_docs_kr.py`가 원본이 바뀌면 실패하며,
-`eval/replay/retag_docs_kr.py`가 실제 재번역 후 해시를 갱신합니다. 커밋 기준 표시를
+때문입니다. 각 번역 파일은 `translated-from:` 헤더에 원본과 그 **내용 해시**를 기록하고,
+`eval/replay/retag_docs_kr.py`가 재번역 후 그 해시를 갱신합니다. 커밋 기준 표시를
 먼저 시도했지만 착지하는 순간 낡았습니다 — 번역 커밋이 자기 원본을 건드리기 때문입니다.
+
+**그 해시를 강제하는 것은 이제 없습니다.** 원본이 번역보다 앞서 나가면
+`check_docs_kr.py`가 selftest를 실패시켰지만 제거됐습니다. 헤더는 게이트가 아니라
+"이 번역이 어느 버전에서 나왔나"라는 기록입니다. 따라서 한글 문서는 조용히 낡을 수
+있고, 알아차리는 것은 읽는 사람뿐입니다.
 
 ## 불변식
 
@@ -361,7 +369,7 @@ blocker가 `MAX_RESTARTS`까지 재실행됩니다.
 | 의존성 | `config/toolchain.toml`, 선택적이면 `loses:` 포함 |
 | 라이브 보드 | `redcat/tui.py` (curses, 표준 라이브러리만) |
 | 어느 인터페이스가 타깃에 닿는지 | `redcat/route.py` |
-| 도구 부재의 대가, PTY 필요 프로브 | `config/toolchain.toml` (`loses:`, `pty = true`) |
+| 도구 부재의 대가, 도구를 찾는 이름 | `config/toolchain.toml` (`loses:`, `find`) |
 
 ## 함정
 

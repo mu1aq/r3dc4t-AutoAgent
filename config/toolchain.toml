@@ -26,7 +26,10 @@ git     = { find = "git",     hint = "apt install git" }
 penelope   = { find = "penelope",   loses = "no reverse-shell handler with PTY upgrade and session management; falls back to nc + a manual PTY" }
 msfconsole = { find = "msfconsole", loses = "no Metasploit handlers or modules" }
 openvpn    = { find = "openvpn",    loses = "no auto VPN tunnel; route the target yourself" }
-ida        = { find = ["ida64", "ida"], loses = "binary analysis falls back to objdump/gdb only" }
+# `idat` is IDA's console build; `ida` is the GUI one, which a headless solver cannot
+# drive — declaring that name would report a capability the run does not have.
+# IDA 8 and earlier named the 64-bit console binary `idat64`.
+ida        = { find = ["idat64", "idat"], loses = "binary analysis falls back to objdump/gdb only" }
 burpsuite  = { find = "burpsuite",  loses = "no Burp-over-MCP web proxying" }
 impacket   = { find = ["impacket-secretsdump", "secretsdump.py"], loses = "AD/SMB tooling largely unavailable" }
 netexec    = { find = "nxc",        loses = "no sweep-style SMB/AD credential validation" }

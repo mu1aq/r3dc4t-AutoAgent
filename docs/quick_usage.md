@@ -52,7 +52,7 @@ redcat fetch     # optional: pinned wordlists/refs into var/data/
 **Optional tooling.** On a current Kali almost nothing needs installing: `penelope`,
 `impacket`, `nxc`, `evil-winrm`, `ffuf`, `nuclei`, `ligolo-proxy`, `hashcat`,
 `sqlmap`, `bloodhound-python`, `responder` and `msfconsole` are already there.
-`doctor` lists what is absent and what that costs — no `ida` means binary analysis
+`doctor` lists what is absent and what that costs — no `idat` means binary analysis
 falls back to `objdump` and `gdb`. Install only what the work in front of you needs;
 `DEGRADED` never blocks a run.
 

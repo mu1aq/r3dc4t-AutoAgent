@@ -1,4 +1,4 @@
-<!-- translated-from: docs/usage_full.md@08868a8b0ea1 -->
+<!-- translated-from: docs/usage_full.md@5d8d60a28f42 -->
 
 # 전체 사용법
 
@@ -29,8 +29,9 @@ redcat --profile pentest-internal run 10.0.0.15
 `--yes`는 확인 질문을 건너뜁니다. 기존 `.env`는 절대 덮지 않습니다.
 
 ### `redcat doctor [--fix] [--quiet]`
-`config/toolchain.toml`의 모든 항목을 프로브하고 `OK | DEGRADED | BLOCKER`와 고치는
-방법을 함께 보고합니다. `.env` 권한, HTB 토큰, 설정 유효성, 기존 런의 절대경로 hook,
+`config/toolchain.toml`의 모든 항목을 **찾아보고** `OK | DEGRADED | BLOCKER`와 고치는
+방법을 함께 보고합니다. 도구는 `find` 이름으로 `PATH`에서 해석되며 절대 실행되지
+않으므로, 찾은 항목은 그 경로를 출력합니다. `.env` 권한, HTB 토큰, 설정 유효성, 기존 런의 절대경로 hook,
 런별 인덱스 동기 상태, 그리고 **hook이 실제로 실행되는지**도 검사합니다 — 임시
 디렉터리에서 hook을 두 번 돌려 스코프 안 명령은 0, 밖은 2를 반환하고 이벤트가 쓰였는지
 단정합니다. blocker가 있으면 exit 1.

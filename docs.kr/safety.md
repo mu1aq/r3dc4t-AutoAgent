@@ -109,9 +109,9 @@ termios.error: (25, 'Inappropriate ioctl for device')
 ```
 
 타깃에 대해 아무것도 말하지 않습니다. `inconclusive / no-pty`로 분류되며 음성 결과가
-아닙니다. 고치는 방법이 특정적이기 때문입니다 — tmux에서 띄우세요. `doctor`도 같은
-벽에 부딪히므로, `config/toolchain.toml` 항목에 `pty = true`를 선언하면
-`script -qec`를 거쳐 프로브합니다.
+아닙니다. 고치는 방법이 특정적이기 때문입니다 — tmux에서 띄우세요. `doctor`는 이 벽과
+무관합니다. 아무것도 실행하지 않고 `config/toolchain.toml`의 `find` 이름을 `PATH`에서
+찾아보기만 합니다.
 
 ### spoiler
 
