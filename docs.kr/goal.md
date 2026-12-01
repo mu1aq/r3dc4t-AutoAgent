@@ -1,4 +1,4 @@
-<!-- source: docs/goal.md · translated-from: 7fea9c2 -->
+<!-- translated-from: docs/goal.md@86161c316023 -->
 
 # 목표
 

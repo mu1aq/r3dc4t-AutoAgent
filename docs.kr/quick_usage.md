@@ -1,10 +1,49 @@
-<!-- source: docs/quick_usage.md · translated-from: 7fea9c2 -->
+<!-- translated-from: docs/quick_usage.md@f370576632e3 -->
 
 # 빠른 사용법
 
 처음 10분. 아래 명령은 전부 실제로 동작하며, 자리채움은 하나도 없습니다.
 옵션은 [usage_full.md](usage_full.md), 설정은
 [docs/knobs.md](../docs/knobs.md)(생성물, 영어)를 보세요.
+
+## 0. 맨 처음부터 (머신당 한 번)
+
+아래 모든 예시가 `redcat`을 그냥 호출하므로, 첫 할 일은 그게 되게 만드는 것입니다.
+
+**선행 조건.** Python 3.11 이상(`tomllib`을 전반에 씁니다), git, 그리고 Claude Code
+CLI. 나머지는 `redcat doctor`가 검사하고 **빠진 도구가 무엇을 잃게 하는지** 함께
+알려주므로, 목록으로 추측하지 말고 설치한 뒤 그 출력을 읽으세요.
+
+```bash
+# Claude Code CLI. config/defaults.toml이 검증된 버전을 핀해 둡니다:
+#   claude.cli_version = "2.1.326"
+npm i -g @anthropic-ai/claude-code
+claude --version
+```
+
+버전이 다르다고 치명적이지는 않습니다 — `doctor`가 `DEGRADED`로 보고합니다 — 다만
+시스템 프롬프트와 플래그는 핀된 버전에서 검증됐습니다.
+
+**받아서 `redcat`을 PATH에 올리기.**
+
+```bash
+git clone git@github.com:mu1aq/r3dc4t-AutoAgent.git redcat5
+cd redcat5
+
+mkdir -p ~/.local/bin
+ln -sf "$PWD/bin/redcat" ~/.local/bin/redcat
+# ~/.local/bin이 PATH에 있나요? 없으면 셸 rc에 추가:
+#   export PATH="$HOME/.local/bin:$PATH"
+redcat --help
+```
+
+symlink가 지원되는 진입 방식입니다. `bin/redcat`은 symlink를 해석하고 자신의 실제
+위치에서 저장소를 찾으므로 어느 디렉터리에서든 동작합니다. 체크아웃 안에서
+`./bin/redcat`을 직접 호출하고 링크를 건너뛰어도 됩니다.
+
+**빌드할 것이 없습니다.** 컴파일 단계도, virtualenv도, 의존성 설치도 없습니다.
+Python이 의도적으로 표준 라이브러리만 쓰기 때문에, 넘겨받은 쪽에서 패키지가 빠질
+수 없습니다.
 
 ## 1. 설치 (머신당 한 번)
 
@@ -20,6 +59,16 @@ redcat doctor    # 선언된 모든 의존성을 프로브
 ```bash
 redcat fetch     # 선택: 핀된 워드리스트·레퍼런스를 var/data/로
 ```
+
+**선택적 도구.** `doctor`가 무엇이 없고 그것이 무엇을 잃게 하는지 나열합니다 —
+예를 들어 `impacket`이 없으면 AD·SMB 경로가 대부분 불가능해지고, `ida`가 없으면
+바이너리 분석이 `objdump`·`gdb`로 떨어집니다. 지금 할 작업에 필요한 것만 설치하세요.
+`DEGRADED`는 런을 막지 않습니다.
+
+**권한 명령.** agent는 `sudo -A`를 쓰도록 지시받습니다. `.env`에 `SUDO_PASS`를 넣으면
+그것으로 askpass가 배선되어, 비밀번호가 명령줄이나 로그에 절대 닿지 않습니다. 또는
+계정에 NOPASSWD sudo를 주세요. 둘 다 없으면 권한 명령이 실패하고 `doctor`가 그렇게
+말합니다.
 
 인증은 `.env`에 담긴 `claude setup-token`(구독 OAuth)입니다. `ANTHROPIC_API_KEY`는
 절대 설정하지 마세요 — OAuth를 덮고 토큰당 과금됩니다. 런처가 알아서 unset합니다.

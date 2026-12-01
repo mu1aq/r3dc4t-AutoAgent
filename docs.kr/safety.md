@@ -1,4 +1,4 @@
-<!-- source: docs/safety.md · translated-from: 7fea9c2 -->
+<!-- translated-from: docs/safety.md@515fd97cab81 -->
 
 # 안전
 

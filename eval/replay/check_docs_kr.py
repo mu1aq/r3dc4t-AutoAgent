@@ -17,7 +17,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 KR = ROOT / "docs.kr"
-HDR = re.compile(r"<!--\s*source:\s*(.+?)\s*·\s*translated-from:\s*([0-9a-f]{7,40})\s*-->")
+# Content hash, not a commit: the translation commit necessarily touches its own
+# sources (the README index, at least), so a commit-based marker was stale the
+# moment it landed. A hash also ignores a commit that changed an unrelated file.
+HDR = re.compile(r"<!--\s*translated-from:\s*(.+?)\s*-->")
+PAIR = re.compile(r"([\w./-]+\.md)@([0-9a-f]{8,64})")
+
+
+def _sha(p: Path) -> str:
+    import hashlib
+    return hashlib.sha256(p.read_bytes()).hexdigest()[:12]
 # deliberately English-only, with the reason stated in docs.kr/README.md
 NOT_TRANSLATED = {"knobs.md", "known_gaps.md", "roadmap.md", "contribute.md"}
 
@@ -50,21 +59,20 @@ for p in files:
     m = HDR.search(head)
     if not m:
         fail(f"{p.name}: no provenance header. First line must be "
-             f"<!-- source: <path> · translated-from: <commit> -->")
+             f"<!-- translated-from: <source>@<sha256-12> [· ...] -->")
         continue
-    src_spec, sha = m.group(1), m.group(2)
-    # the index may cite several sources; check each that looks like a path
-    for src in re.findall(r"[\w./-]+\.md", src_spec):
+    pairs = PAIR.findall(m.group(1))
+    if not pairs:
+        fail(f"{p.name}: header names no source@hash pair")
+        continue
+    for src, recorded in pairs:
         sp = ROOT / src
         if not sp.is_file():
             fail(f"{p.name}: source {src} does not exist")
             continue
-        q = subprocess.run(
-            ["git", "-C", str(ROOT), "log", "--oneline", f"{sha}..HEAD", "--", src],
-            capture_output=True, text=True)
-        if q.returncode == 0 and q.stdout.strip():
-            n = len(q.stdout.strip().splitlines())
-            stale.append(f"{p.name} <- {src} ({n} commit(s) since {sha})")
+        actual = _sha(sp)
+        if actual != recorded:
+            stale.append(f"{p.name} <- {src} (recorded {recorded}, now {actual})")
 
     if p.name != "README.md" and p.name not in index_body:
         fail(f"{p.name} is not linked from docs.kr/README.md")
@@ -84,7 +92,8 @@ if stale:
     print("  translations are behind their source:")
     for s in stale:
         print(f"    {s}")
-    print("  Re-translate, then update the translated-from commit in the header.")
+    print("  Re-translate, then update the hash in the header "
+          "(eval/replay/retag_docs_kr.py rewrites them).")
     rc = 1
 
 if rc == 0:

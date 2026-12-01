@@ -1,4 +1,4 @@
-<!-- source: docs/developers.md · translated-from: 7fea9c2 -->
+<!-- translated-from: docs/developers.md@debb22eceffd -->
 
 # 개발자 문서
 

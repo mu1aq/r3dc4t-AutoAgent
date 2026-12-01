@@ -1,4 +1,4 @@
-<!-- source: docs/usage_full.md · translated-from: 7fea9c2 -->
+<!-- translated-from: docs/usage_full.md@0bdfe6e8eab5 -->
 
 # 전체 사용법
 

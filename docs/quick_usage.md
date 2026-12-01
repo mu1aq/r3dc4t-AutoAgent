@@ -4,6 +4,45 @@ The first ten minutes. Every command below is real; nothing here is a placeholde
 For flags and options see [usage_full.md](usage_full.md); for configuration see
 [knobs.md](knobs.md).
 
+## 0. From zero (once per machine)
+
+Every example below calls a bare `redcat`, so the first job is to make that work.
+
+**Prerequisites.** Python 3.11 or newer (`tomllib` is used throughout), git, and the
+Claude Code CLI. `redcat doctor` checks the rest and tells you what each missing
+tool costs you, so install it and read its output rather than guessing from a list.
+
+```bash
+# Claude Code CLI. config/defaults.toml pins the version it was verified against:
+#   claude.cli_version = "2.1.326"
+npm i -g @anthropic-ai/claude-code
+claude --version
+```
+
+A different CLI version is not fatal — `doctor` reports it as `DEGRADED` — but the
+system prompt and the flags were verified on the pinned one.
+
+**Get it and put `redcat` on PATH.**
+
+```bash
+git clone git@github.com:mu1aq/r3dc4t-AutoAgent.git redcat5
+cd redcat5
+
+mkdir -p ~/.local/bin
+ln -sf "$PWD/bin/redcat" ~/.local/bin/redcat
+# ~/.local/bin on PATH? If not, add it to your shell rc:
+#   export PATH="$HOME/.local/bin:$PATH"
+redcat --help
+```
+
+The symlink is the supported way in: `bin/redcat` resolves symlinks and discovers
+the repository from its own real location, so it works from any directory. You can
+also call `./bin/redcat` from inside the checkout and skip the link entirely.
+
+**Nothing to build.** There is no compile step, no virtualenv and no dependency
+install: the Python is standard-library only, on purpose, so a handoff cannot be
+missing a package.
+
 ## 1. Set up (once per machine)
 
 ```bash
@@ -18,6 +57,16 @@ line tells you which. Fix blockers, ignore degraded until you need that tool.
 ```bash
 redcat fetch     # optional: pinned wordlists/refs into var/data/
 ```
+
+**Optional tooling.** `doctor` lists what is absent and what that costs — for
+example no `impacket` means the AD and SMB path is largely unavailable, no `ida`
+means binary analysis falls back to `objdump` and `gdb`. Install what you need for
+the work in front of you; `DEGRADED` never blocks a run.
+
+**Privileged commands.** The agent is told to use `sudo -A`. Put `SUDO_PASS` in
+`.env` and an askpass is wired from it, so the password never reaches a command line
+or a log. Alternatively give the account NOPASSWD sudo. Without either, privileged
+commands fail and `doctor` says so.
 
 Authentication is `claude setup-token` (subscription OAuth) stored in `.env`.
 Never set `ANTHROPIC_API_KEY` — it overrides OAuth and bills per token. The
