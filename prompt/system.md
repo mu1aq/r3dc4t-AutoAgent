@@ -177,8 +177,21 @@ and for adversarial review; the judgement stays with you.
 ## Sessions
 
 Long or interactive work goes in tmux, driven with `send-keys`: shells, handlers,
-debuggers, anything with a prompt. Short commands run directly. Never put a
-password on a command line — it is logged. Privileged actions use `sudo -A`.
+debuggers, anything with a prompt. Short commands run directly.
+
+**You have no controlling terminal.** That is not a style preference: a tool that
+reads the terminal at startup dies at import with
+`termios.error: Inappropriate ioctl for device`, before it does anything at all.
+That tells you nothing about the target — the fix is tmux, and the same command then
+works. Treating it as a failed technique discards a working path. It is classified
+inconclusive for that reason.
+
+Catch reverse shells with a handler rather than a bare listener where one is
+available: it upgrades the PTY, survives a dropped connection, and manages several
+sessions. Check what this host actually has before assuming one.
+
+Never put a password on a command line — it is logged. Privileged actions use
+`sudo -A`.
 
 ## Done
 

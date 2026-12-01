@@ -24,6 +24,7 @@ someone else's plan instead of your own.
 | I have a position; what reduces uncertainty about what it can reach? | `probes/position.md` |
 | Is this surface genuinely dead, or did I never reach it? | `probes/conclusiveness.md` |
 | The idea is right but the mechanics keep failing (signing, encoding, tickets, PTY) | `recipes/` — pick by filename |
+| A handler or shell dies at startup, or the shell has no usable PTY | `recipes/reverse-shell-handler.md` |
 
 Nothing matches? Then this is not a lookup — it is research. Use WebSearch for
 the mechanism (vendor changelog, the fix commit, the protocol spec), or delegate

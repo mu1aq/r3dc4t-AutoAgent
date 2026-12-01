@@ -6,6 +6,7 @@ folder, user-scope MCP servers and an IDA license, none of them declared anywher
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -16,11 +17,21 @@ from .paths import root
 OK, DEGRADED, BLOCKER = "ok", "degraded", "blocker"
 
 
-def _probe(cmd: str, timeout: int = 12) -> tuple[bool, str]:
+def _probe(cmd: str, timeout: int = 12, pty: bool = False) -> tuple[bool, str]:
+    """Run a probe. `pty` wraps it in `script` so a tool that reads the terminal is
+    not reported broken.
+
+    Found with penelope: it calls termios.tcgetattr(sys.stdin) at module level, so
+    importing it with a pipe on stdin raises "Inappropriate ioctl for device". The
+    tool is fine; the probe was wrong. The headless solver hits the same wall, which
+    is why those tools must be launched inside tmux.
+    """
+    if pty and shutil.which("script"):
+        cmd = f"script -qec {shlex.quote(cmd)} /dev/null"
     try:
         p = subprocess.run(cmd, shell=True, capture_output=True, text=True,
-                           timeout=timeout)
-        out = (p.stdout or p.stderr or "").strip().splitlines()
+                           timeout=timeout, stdin=subprocess.DEVNULL if not pty else None)
+        out = [l for l in (p.stdout or p.stderr or "").strip().splitlines() if l.strip()]
         return p.returncode == 0, (out[0][:70] if out else "")
     except Exception as e:
         return False, type(e).__name__
@@ -29,7 +40,7 @@ def _probe(cmd: str, timeout: int = 12) -> tuple[bool, str]:
 def _check_required(tc: dict) -> list[tuple[str, str, str]]:
     out = []
     for name, spec in tc.get("required", {}).items():
-        ok, ver = _probe(spec["probe"])
+        ok, ver = _probe(spec["probe"], pty=bool(spec.get("pty")))
         if not ok:
             out.append((BLOCKER, name, spec.get("hint", "missing")))
             continue
@@ -43,7 +54,7 @@ def _check_required(tc: dict) -> list[tuple[str, str, str]]:
 def _check_optional(tc: dict) -> list[tuple[str, str, str]]:
     out = []
     for name, spec in tc.get("optional", {}).items():
-        ok, ver = _probe(spec["probe"])
+        ok, ver = _probe(spec["probe"], pty=bool(spec.get("pty")))
         out.append((OK, name, ver) if ok
                    else (DEGRADED, name, f"absent — loses: {spec.get('loses','')}"))
     return out

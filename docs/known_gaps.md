@@ -13,6 +13,33 @@ full-tree audit.
 
 ## Resolved since the audit
 
+### A PTY-requiring tool was reported broken, and its failure read as a dead vector
+Found while switching the handler to `penelope`. Two separate defects:
+
+`doctor` probed every tool with a pipe on stdin. `penelope` calls
+`termios.tcgetattr(sys.stdin)` at module level, so it raises
+`Inappropriate ioctl for device` and was reported absent while working perfectly.
+A toolchain entry can now declare `pty = true` and the probe runs through
+`script -qec`. With that, `penelope --version` returns `0.21.0`.
+
+Worse, the headless solver hits the same wall, and nothing told it why. The
+classifier caught the traceback as generic `tooling`, which is right by accident and
+says nothing actionable. There is now a dedicated `inconclusive / no-pty` class
+matching `termios.error`, `Inappropriate ioctl`, `not a tty` and friends, because
+the fix is specific — launch it in tmux — and "tooling" does not say that.
+`prompt/system.md` states it as a hard fact rather than a style preference,
+`reference/errors.md` carries the signature, and
+`recipes/reverse-shell-handler.md` has the mechanics (admitted under the recipes
+rule: a shell without a TTY is explicitly the mechanical class).
+
+### A plain listener was invisible to the coverage query
+The `shell` surface rule required `nc .* -e`, so `nc -lvnp 4444` — the most common
+command in this work — fell through to `other`, and every reverse-shell attempt was
+missing from `redcat status --gaps` and from the critic's digest. It now matches
+handlers and listeners (`penelope`, plain `nc -l`/`ncat -l`, `socat ... LISTEN`,
+`rlwrap`, `pty.spawn`, `stty raw`), verified against 13 cases including five that
+must NOT become `shell`.
+
 ### The scope gate — closed
 Red-teaming found 9 of 16 out-of-scope vectors unblocked, 5 of them realistic. Now
 **0 of 16, with 0 of 20 ordinary in-scope commands over-blocked**
@@ -168,7 +195,7 @@ guidance, so delegation works, but the orchestrator has no debugging convention.
 | redcat4 | now |
 |---|---|
 | `install_tools.sh` (one-shot Kali toolset) | `toolchain.toml` declares and `doctor` probes; installation is yours |
-| `setup_env.sh` + `pyproject.toml` (pinned venv for `pwncat-cs`) | dropped; install `pwncat-cs` yourself if you want it |
+| `setup_env.sh` + `pyproject.toml` (pinned venv for `pwncat-cs`) | dropped, and correctly: a current Kali ships `penelope`, `impacket`, `nxc`, `evil-winrm`, `ffuf`, `nuclei`, `ligolo-proxy`, `hashcat`, `sqlmap`, `bloodhound-python`, `responder`, `msfconsole` and more. Building a pinned venv for what the OS already provides was work with no buyer. `pwncat-cs` is the exception and it is broken on Python 3.12+ anyway — `pkg_resources` was dropped by setuptools>=81 — so `penelope` is the handler |
 | `burp.sh up/status/down` | `mcp/servers.json` exists but ships empty; Burp wiring is manual |
 | `capabilities/nxc_backupop_bootkey.py` | not carried over |
 

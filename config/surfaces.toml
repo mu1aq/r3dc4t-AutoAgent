@@ -38,7 +38,10 @@ labels = [
 'gobuster|ffuf|feroxbuster|dirb|dirsearch|wfuzz|seclists|wordlist' = "enum"
 'hydra|medusa|patator|(^|[^a-z])brute' = "brute"
 '(^|[^a-z])john|hashcat|hashid|--wordlist' = "crack"
-'/dev/tcp/|bash -i|(^|[^a-z])nc .* -e|pwncat|msfconsole|meterpreter|/bin/sh -i' = "shell"
+# Handlers and listeners. The old rule required `nc .* -e`, so a plain
+# `nc -lvnp 4444` — the most common command in this work — fell through to
+# `other`, and every reverse-shell attempt was invisible to the coverage query.
+'/dev/tcp/|bash -i|/bin/sh -i|(^|[^a-z])nc\b[^|]*-l|ncat\b[^|]*-l|socat[^|]*listen|penelope|pwncat|msfconsole|meterpreter|reverse.?shell|rlwrap|setsid|pty\.spawn|stty raw' = "shell"
 'chisel|ligolo|(^|[^a-z])socat|proxychains|port.?forward|(^|[^a-z])-L [0-9]' = "pivot"
 '(^|[^a-z])gdb|objdump|readelf|(^|[^a-z])strings |ghidra|radare|(^|[^a-z])r2 |pwndbg' = "reversing"
 'login|/auth|signin|password=|token=|authorization|(^|[^a-z])ntlm' = "auth"
@@ -73,6 +76,15 @@ re = 'connection (refused|reset|timed out)|no route to host|network is unreachab
 class = "inconclusive"
 reason = "timeout"
 re = 'timed out|deadline exceeded|operation timed out|read timeout|\btimeout\b.*(expired|reached)'
+[[classify]]
+class = "inconclusive"
+reason = "no-pty"
+# The headless solver has no controlling terminal, so a tool that reads the terminal
+# at startup dies before it does anything. penelope calls termios.tcgetattr at module
+# level. This is NOT the technique failing — the fix is to launch it inside tmux —
+# and it needs its own reason because "tooling" would not say that.
+re = 'termios\.error|inappropriate ioctl for device|not a tty|no controlling terminal|must be run (from|in) a (terminal|tty)|stdin is not a (tty|terminal)'
+
 [[classify]]
 class = "inconclusive"
 reason = "tooling"

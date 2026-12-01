@@ -48,6 +48,25 @@ Facts only; what to do next is your call.
 | `permission denied` (local) | yours, or the target's? Name which side before recording it |
 | empty result set | the query ran and matched nothing, or the query never ran |
 | `command not found` / `ImportError` | your tooling, not their posture |
+| `termios.error` / `Inappropriate ioctl for device` | **no PTY.** You have no controlling terminal, so a tool that reads the terminal at startup died before doing anything. The tool is fine. Launch it inside tmux |
+
+## No PTY is not a failed technique
+
+You run without a controlling terminal. Any handler, debugger or REPL that touches
+the terminal at startup will die at import, not at the point it would have worked:
+
+```
+termios.error: (25, 'Inappropriate ioctl for device')
+```
+
+That says nothing about the target, the payload, or the listener. It says the
+process had no terminal. Start it in tmux and drive it with `send-keys`; the same
+command then runs normally. Recording this as a refuted vector throws away a
+working path — which is why it is classified `inconclusive / no-pty` rather than a
+negative.
+
+Tools known to need this: a reverse-shell handler (`penelope`, `pwncat-cs`),
+`msfconsole`, `gdb`, and anything that prompts.
 
 ## Throttling contaminates history
 

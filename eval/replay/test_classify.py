@@ -30,6 +30,13 @@ CASES = [
     ("getst.py -spn cifs/dc01 x/j", "Kerberos SessionError: KRB_AP_ERR_SKEW(Clock skew too great)", 1, "inconclusive", "kerberos"),
     ("kinit josh", "kinit: Password incorrect while getting initial credentials", 1, "conclusive_failure", "kerberos"),
     ("curl https://x.htb/", "error:0A000102:SSL routines::unsupported protocol", 35, "inconclusive", "web"),
+    # no controlling terminal: the handler died at import, which says nothing about
+    # the target. A real signature from /usr/bin/penelope on Kali.
+    ("penelope -p 4444",
+     "  File \"/usr/lib/python3/dist-packages/penelope.py\", line 5966, in <module>\n"
+     "    TTY_NORMAL = termios.tcgetattr(sys.stdin)\n"
+     "termios.error: (25, 'Inappropriate ioctl for device')", 1, "inconclusive", "shell"),
+    ("msfconsole -q -x 'exploit'", "stdin is not a tty", 1, "inconclusive", "shell"),
 ]
 
 

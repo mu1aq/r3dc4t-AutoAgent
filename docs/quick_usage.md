@@ -58,10 +58,17 @@ line tells you which. Fix blockers, ignore degraded until you need that tool.
 redcat fetch     # optional: pinned wordlists/refs into var/data/
 ```
 
-**Optional tooling.** `doctor` lists what is absent and what that costs — for
-example no `impacket` means the AD and SMB path is largely unavailable, no `ida`
-means binary analysis falls back to `objdump` and `gdb`. Install what you need for
-the work in front of you; `DEGRADED` never blocks a run.
+**Optional tooling.** On a current Kali almost nothing needs installing: `penelope`,
+`impacket`, `nxc`, `evil-winrm`, `ffuf`, `nuclei`, `ligolo-proxy`, `hashcat`,
+`sqlmap`, `bloodhound-python`, `responder` and `msfconsole` are already there.
+`doctor` lists what is absent and what that costs — no `ida` means binary analysis
+falls back to `objdump` and `gdb`. Install only what the work in front of you needs;
+`DEGRADED` never blocks a run.
+
+Tools that read the terminal — a reverse-shell handler, `msfconsole`, `gdb` — are
+probed through a PTY, because probing them with a pipe reports a working tool as
+broken. The agent has the same constraint and must launch them inside tmux; see
+`.claude/skills/redcat/recipes/reverse-shell-handler.md`.
 
 **Privileged commands.** The agent is told to use `sudo -A`. Put `SUDO_PASS` in
 `.env` and an askpass is wired from it, so the password never reaches a command line

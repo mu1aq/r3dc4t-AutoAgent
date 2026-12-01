@@ -180,6 +180,7 @@ MCP_CFG="$ROOT/$(CFG_GET "['claude']['mcp_config']")"
   CLAUDE_ARGS+=( --dangerously-skip-permissions )
 
 export TMPDIR="$RUNDIR/tmp"; mkdir -p "$TMPDIR"
+
 [ "$(CFG_GET "['net']['askpass']")" = "True" ] && rc_askpass_setup "$TMPDIR"
 
 if [ "$DRY" = "1" ]; then

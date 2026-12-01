@@ -13,6 +13,14 @@ git     = { probe = "git --version",     hint = "apt install git" }
 
 [optional]
 # Each entry names what is LOST when absent — doctor prints that, and the run continues.
+# `pty = true`: the tool reads the terminal at import or startup, so probing it
+# with a pipe on stdin reports a WORKING tool as broken. penelope calls
+# termios.tcgetattr(sys.stdin) at module level and raises
+# "Inappropriate ioctl for device" without a PTY. doctor probes these through
+# `script -qec`, and the agent must launch them inside tmux for the same reason.
+penelope   = { probe = "penelope --version", pty = true, loses = "no reverse-shell handler with PTY upgrade and session management; falls back to nc + a manual PTY" }
+pwncat-cs  = { probe = "pwncat-cs --version", pty = true, loses = "the alternative handler is unavailable" }
+msfconsole = { probe = "msfconsole --version", loses = "no Metasploit handlers or modules" }
 openvpn    = { probe = "openvpn --version", loses = "no auto VPN tunnel; route the target yourself" }
 ida        = { probe = "ida64 -h",          loses = "binary analysis falls back to objdump/gdb only" }
 burpsuite  = { probe = "which burpsuite",   loses = "no Burp-over-MCP web proxying" }

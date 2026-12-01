@@ -1,4 +1,4 @@
-<!-- translated-from: docs/quick_usage.md@f370576632e3 -->
+<!-- translated-from: docs/quick_usage.md@7213d05df05a -->
 
 # 빠른 사용법
 
@@ -60,10 +60,17 @@ redcat doctor    # 선언된 모든 의존성을 프로브
 redcat fetch     # 선택: 핀된 워드리스트·레퍼런스를 var/data/로
 ```
 
-**선택적 도구.** `doctor`가 무엇이 없고 그것이 무엇을 잃게 하는지 나열합니다 —
-예를 들어 `impacket`이 없으면 AD·SMB 경로가 대부분 불가능해지고, `ida`가 없으면
-바이너리 분석이 `objdump`·`gdb`로 떨어집니다. 지금 할 작업에 필요한 것만 설치하세요.
-`DEGRADED`는 런을 막지 않습니다.
+**선택적 도구.** 최신 Kali라면 설치할 것이 거의 없습니다 — `penelope`, `impacket`,
+`nxc`, `evil-winrm`, `ffuf`, `nuclei`, `ligolo-proxy`, `hashcat`, `sqlmap`,
+`bloodhound-python`, `responder`, `msfconsole`이 이미 있습니다. `doctor`가 무엇이
+없고 그것이 무엇을 잃게 하는지 나열합니다 — `ida`가 없으면 바이너리 분석이
+`objdump`·`gdb`로 떨어집니다. 지금 할 작업에 필요한 것만 설치하세요. `DEGRADED`는
+런을 막지 않습니다.
+
+터미널을 읽는 도구(리버스셸 핸들러, `msfconsole`, `gdb`)는 PTY를 통해 프로브합니다.
+파이프로 프로브하면 **정상 도구를 고장난 것으로 보고**하기 때문입니다. agent도 같은
+제약을 받으므로 tmux 안에서 띄워야 합니다 —
+`.claude/skills/redcat/recipes/reverse-shell-handler.md` 참조.
 
 **권한 명령.** agent는 `sudo -A`를 쓰도록 지시받습니다. `.env`에 `SUDO_PASS`를 넣으면
 그것으로 askpass가 배선되어, 비밀번호가 명령줄이나 로그에 절대 닿지 않습니다. 또는
