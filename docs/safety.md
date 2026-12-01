@@ -35,20 +35,21 @@ selftest enforces that, so nobody can quietly disable the gate before a job.
 
 | # | gate | behaviour |
 |---|---|---|
-| 1 | operator halt | `redcat halt` blocks every call until `resume` |
+| 1 | operator halt | `redcat halt`, or a `HALT` file in the run directory, blocks every call until `resume` |
 | 2 | authorization | no record, no actions |
-| 3 | self-protection | the agent cannot write `config/`, `prompt/`, `core/`, `.claude/`, `redcat/`, `providers/` |
+| 3 | self-protection | the agent cannot write `config/`, `prompt/`, `core/`, `.claude/`, `redcat/`, `providers/`, and cannot read secrets: `.env` or private keys |
 | 4 | spoilers | this target's published solution is unreachable: the provider's own walkthrough route, and any lookup naming the target **and** a spoiler word |
-| 4 | secret reads | `.env` and private keys are unreadable from inside a run |
 | 5 | host-destructive | `rm -rf /`, `mkfs`, `dd of=/dev/*`, `shred /dev/*`, `shutdown`, `iptables -F`, fork bombs. Never relaxed by a profile |
 | 6 | target-destructive | `drop table`, `vssadmin delete shadows`, `wevtutil cl`, service stops, recursive deletes of system paths. Allowed only on disposable lab profiles |
 | 7 | exfil | `git push`, `curl --upload-file`, `scp`/`rsync` to a non-scope host, pastebin-class services |
-| 8 | scope | anything outside `[scope].allow`, or inside `[scope].deny`, is blocked — **including the second half of a compound command** |
-| 9 | debate | while a debate is open, only reading, research and memory writes are allowed |
-| 10 | anti-grind | budget ceiling, frozen hypothesis, identical-result repeats, burst flood |
+| 8 | scope | anything outside `[scope].allow`, or inside `[scope].deny` — **including the second half of a compound command**. A destination the check cannot read is `SCOPE CANNOT BE VERIFIED` |
+| 9 | unbound listener | a handler with no interface while a tunnel carries the route: **warn**, naming the interface and address to bind |
+| 10 | debate | while a debate is open, only reading, research and memory writes are allowed |
+| 11 | anti-grind | in order: experiment ceiling, per-hypothesis budget, frozen hypothesis, identical result repeated, near-identical retries, engagement rate limit, self-DoS burst, untestable-vector parking, journal-stall nudge, budget warning |
 
-Gates 1-9 **fail closed**: if the check itself errors, the call does not run.
-Gate 10 **fails open**: an accounting bug must not stop a legitimate engagement.
+Gates 1-8 **fail closed**: if the check itself errors, the call does not run.
+Gates 9 and 11 **fail open** — an unbound listener only warns, and an accounting bug
+must never stop a legitimate engagement.
 
 ## Scope is mechanical
 

@@ -1,4 +1,4 @@
-<!-- translated-from: docs/developers.md@debb22eceffd -->
+<!-- translated-from: docs/developers.md@9e5e6e1ffb57 -->
 
 # 개발자 문서
 
@@ -138,6 +138,53 @@ focus에 대해 `guard.gate_n`회 연속 stuck 판정이 있어야 반영됩니�
 판단은 모델에 남습니다. 숫자는 심층 열거와 삽질을 구별할 수 없습니다. 하지만 결과는
 기계적입니다. solver가 질문은 무시하고 지나갈 수 있기 때문입니다.
 
+## 타깃까지의 링크
+
+터널이 여러 개인 건 정상입니다 — Pro Lab과 machine VPN, 또는 랩과 고객 VPN이 동시에
+떠 있을 수 있습니다. 그래서 `tun0`은 답이 아닙니다. 올바른 인터페이스는
+**타깃별**입니다.
+
+`redcat/route.py`가 `ip route get <타깃>`으로 해석합니다. 권위 있고, 두 가지를 한
+번에 답합니다:
+
+```
+10.10.11.42 via 10.129.0.1 dev tun1 src 10.129.14.9
+                               ^^^^     ^^^^^^^^^^^
+                               여기 바인딩   콜백 주소
+```
+
+런처가 `tun_dev`·`tun_ip`·`tun_gw`를 `target.env`에 쓰고 kickoff에 명시합니다. health
+watcher는 라우트가 바뀌면(터널이 올라오거나 다른 것이 라우트를 가져가면) 다시
+해석하고 `target_health.md`를 `ROUTE CHANGED`로 씁니다. 옛 인터페이스에 바인딩된
+핸들러는 이제 트래픽이 지나지 않는 링크에서 리스닝하고 있기 때문입니다. 파서는 한
+곳이라 런처와 watcher가 어긋날 수 없습니다.
+
+`decide()`는 터널이 라우트를 담당하는데 리스너에 인터페이스가 없으면 경고합니다.
+차단이 아닌 경고입니다 — 터널이 하나면 무해하고, 내부 네트워크에서는 도달 가능한 모든
+세그먼트에 리스닝하게 됩니다.
+
+그 규칙이 스코프 코드를 만질 때 기억할 거짓 양성을 드러냈습니다: **그 링크의 자기
+주소는 원격 타깃이 아닙니다.** IP 안전망이 `nc -lvnp 4444 -s 10.129.14.9`를 호스트
+접촉으로 읽어, 경고가 방금 권한 바로 그것을 차단했습니다. `ctx.tun_ip`는 이제 스코프
+검사에서 면제되고, `eval/replay/test_decide.py`가 그 면제가 다른 곳에 도달하는 허가증이
+되지 않음을 단정합니다.
+
+## 제어 터미널이 없다
+
+solver는 헤드리스라, 시작 시 터미널을 읽는 도구는 import에서 죽습니다:
+
+```
+termios.error: (25, 'Inappropriate ioctl for device')
+```
+
+음성 결과가 아니라 `inconclusive / no-pty`로 분류합니다. 타깃에 대해 아무것도 말하지
+않고 고치는 방법이 특정적이기 때문입니다 — tmux에서 띄우기. generic `tooling`은 그걸
+말해주지 않습니다.
+
+`doctor`도 같은 벽에 부딪힙니다. 그런 도구를 파이프로 프로브하면 **정상 도구를 고장난
+것으로** 보고합니다. `config/toolchain.toml` 항목이 `pty = true`를 선언하면 프로브가
+`script -qec`를 거칩니다.
+
 ## 프롬프트
 
 `prompt/system.md`(~10 KB)는 **절차가 아니라 추론 의무**를 담습니다: 권한 격차를
@@ -160,7 +207,54 @@ skill의 frontmatter description(~98토큰)만 상시 로드됩니다. redcat4�
 나중에 성공했을 때만 recipe를 제안합니다. refute된 가설은 절대 승격되지 않습니다.
 recipe가 agent가 행사해야 할 판단을 대체하기 때문입니다.
 
-### 프롬프트 모드
+### 타깃까지의 링크
+
+터널이 여러 개인 건 정상입니다 — Pro Lab과 machine VPN, 또는 랩과 고객 VPN이 동시에
+떠 있을 수 있습니다. 그래서 `tun0`은 답이 아닙니다. 올바른 인터페이스는
+**타깃별**입니다.
+
+`redcat/route.py`가 `ip route get <타깃>`으로 해석합니다. 권위 있고, 두 가지를 한
+번에 답합니다:
+
+```
+10.10.11.42 via 10.129.0.1 dev tun1 src 10.129.14.9
+                               ^^^^     ^^^^^^^^^^^
+                               여기 바인딩   콜백 주소
+```
+
+런처가 `tun_dev`·`tun_ip`·`tun_gw`를 `target.env`에 쓰고 kickoff에 명시합니다. health
+watcher는 라우트가 바뀌면(터널이 올라오거나 다른 것이 라우트를 가져가면) 다시
+해석하고 `target_health.md`를 `ROUTE CHANGED`로 씁니다. 옛 인터페이스에 바인딩된
+핸들러는 이제 트래픽이 지나지 않는 링크에서 리스닝하고 있기 때문입니다. 파서는 한
+곳이라 런처와 watcher가 어긋날 수 없습니다.
+
+`decide()`는 터널이 라우트를 담당하는데 리스너에 인터페이스가 없으면 경고합니다.
+차단이 아닌 경고입니다 — 터널이 하나면 무해하고, 내부 네트워크에서는 도달 가능한 모든
+세그먼트에 리스닝하게 됩니다.
+
+그 규칙이 스코프 코드를 만질 때 기억할 거짓 양성을 드러냈습니다: **그 링크의 자기
+주소는 원격 타깃이 아닙니다.** IP 안전망이 `nc -lvnp 4444 -s 10.129.14.9`를 호스트
+접촉으로 읽어, 경고가 방금 권한 바로 그것을 차단했습니다. `ctx.tun_ip`는 이제 스코프
+검사에서 면제되고, `eval/replay/test_decide.py`가 그 면제가 다른 곳에 도달하는 허가증이
+되지 않음을 단정합니다.
+
+## 제어 터미널이 없다
+
+solver는 헤드리스라, 시작 시 터미널을 읽는 도구는 import에서 죽습니다:
+
+```
+termios.error: (25, 'Inappropriate ioctl for device')
+```
+
+음성 결과가 아니라 `inconclusive / no-pty`로 분류합니다. 타깃에 대해 아무것도 말하지
+않고 고치는 방법이 특정적이기 때문입니다 — tmux에서 띄우기. generic `tooling`은 그걸
+말해주지 않습니다.
+
+`doctor`도 같은 벽에 부딪힙니다. 그런 도구를 파이프로 프로브하면 **정상 도구를 고장난
+것으로** 보고합니다. `config/toolchain.toml` 항목이 `pty = true`를 선언하면 프로브가
+`script -qec`를 거칩니다.
+
+## 프롬프트 모드
 
 `append`(기본)는 Claude Code 기본 프롬프트에 core를 덧붙입니다. `replace`는 그것을
 버립니다.
@@ -187,6 +281,28 @@ stuck 프리필터는 손으로 관리하는 카운터가 아니라 인덱스 �
 원자적 소유권 주장, 턴 기반, 라운드 상한, 그리고 죽은 critic이 solver를 고착시키지
 못하게 하는 hang release. **solver는 증거로 반박할 수 있고 옳을 수 있습니다.**
 
+## 포기도 감사받는다
+
+목표를 달성하지 못한 깨끗한 종료는 solver의 말만으로 수용되지 않습니다.
+`critic.surrender_audit()`가 원시 증거를 읽고, 테스트가 도달하지 못했음을 보여주는
+이벤트와 함께 `REOPEN`을 답하거나 `STAND`를 답합니다. `REOPEN`은 재실행하고,
+`critic.surrender_max`로 제한되어 진짜 끝난 런이 영원히 재실행되지 않습니다. 막으려는
+실패는 얕은 기각입니다 — 도달한 적 없는 테스트로 죽었다고 판정된 surface가 blocker로
+적히고 믿어지는 것.
+
+런처는 그 종료 코드를 파이프가 아니라 **직접** 받습니다. 파이프를 거치면
+`set -o pipefail`에 의존해 전달되는데, 둘 중 하나를 빼면 판정이 조용히 반전되어 모든
+blocker가 `MAX_RESTARTS`까지 재실행됩니다.
+
+## 번역 문서
+
+`docs.kr/`은 의도적으로 부분적입니다. 생성물과 자주 바뀌는 문서는 영어만 둡니다 —
+번역본은 진실의 원천을 둘로 만들고, 그게 이 프로젝트가 전임자를 비판하는 실패이기
+때문입니다. 각 번역 파일은 원본과 그 **내용 해시**를 기록하고,
+`eval/replay/check_docs_kr.py`가 원본이 바뀌면 실패하며,
+`eval/replay/retag_docs_kr.py`가 실제 재번역 후 해시를 갱신합니다. 커밋 기준 표시를
+먼저 시도했지만 착지하는 순간 낡았습니다 — 번역 커밋이 자기 원본을 건드리기 때문입니다.
+
 ## 불변식
 
 1. 생성되는 상태에 절대경로를 넣지 않는다.
@@ -198,6 +314,37 @@ stuck 프리필터는 손으로 관리하는 카운터가 아니라 인덱스 �
 7. `[model]`은 그대로 이식되며 selftest가 단정한다.
 8. knob 레퍼런스는 생성물이고 손으로 쓰지 않는다.
 9. 선언된 knob은 코드가 읽어야 한다 (`check_knobs_read.py`).
+
+## 코드 맵
+
+| 모듈 | 역할 |
+|---|---|
+| `redcat/config.py` | defaults → profile → env → CLI 해석, `config.json`으로 동결, 검증 |
+| `redcat/paths.py` | 저장소 루트 발견. 하드코딩 경로 없음 |
+| `redcat/events.py` | append-only 로그와 content-addressed blob 저장소. 색인도 여기서 |
+| `redcat/index.py` | 파생 sqlite 뷰: 커버리지, 지표, 복잡도, FTS, verify/sync |
+| `redcat/classify.py` | surface 라벨과 결과 분류. 쓰는 시점에 한 번 |
+| `redcat/scope.py` | 명령이 무엇을 건드리는지, 그리고 허용되는지 |
+| `redcat/decide.py` | 유일한 집행 지점 |
+| `redcat/state.py` | 단일 조정 객체와 transient 리셋 |
+| `redcat/route.py` | 어느 인터페이스가 타깃에 닿는지, 그 위의 우리 주소 |
+| `redcat/engagement.py` | engagement·타깃 scaffold, 승인 |
+| `redcat/objective.py` | "완료"의 의미 |
+| `redcat/critic.py` | 유일한 리뷰어, 레버, debate 드라이버, surrender 재감사 |
+| `redcat/watch.py` | flag 제출, 타깃 health, status·recall 틱 |
+| `redcat/recall.py` | 크로스 engagement 전례. surface는 메타데이터로, 나머지는 전문 검색 |
+| `redcat/report.py` | 증거 체인이 해석된 산출물 |
+| `redcat/cleanup.py` | 타깃 호스트에 남은 것. 로그에 대한 질의 |
+| `redcat/learn.py` | 제안. 절대 자동 적용 없음 |
+| `redcat/prune.py` | blob 보존정책. 증거는 절대 제거 안 됨 |
+| `redcat/doctor.py` | 핸드오프 게이트: 선언된 모든 의존성 프로브 |
+| `redcat/goal.py` | `config/goal.toml` 기준 프로젝트 채점 |
+| `redcat/tui.py` | 라이브 보드 (curses, 표준 라이브러리만) |
+| `redcat/cli.py` | 단일 진입점. 로직이 아니라 디스패치 표 |
+| `core/hook.py` | 강제 로깅과 유일한 집행 호출 지점 |
+| `core/run_loop.sh` | 복원력 있는 런치 루프 |
+| `core/critic.sh`·`session.sh`·`net.sh` | 사이드카 기동, tmux, sudo·VPN 프리플라이트 |
+| `providers/htb.py`·`generic.py` | 플랫폼 메커니즘, HAR 기반 엔드포인트 발견 |
 
 ## 확장 지점
 
@@ -213,6 +360,8 @@ stuck 프리필터는 손으로 관리하는 카운터가 아니라 인덱스 �
 | "완료"의 의미 | `redcat/objective.py` |
 | 의존성 | `config/toolchain.toml`, 선택적이면 `loses:` 포함 |
 | 라이브 보드 | `redcat/tui.py` (curses, 표준 라이브러리만) |
+| 어느 인터페이스가 타깃에 닿는지 | `redcat/route.py` |
+| 도구 부재의 대가, PTY 필요 프로브 | `config/toolchain.toml` (`loses:`, `pty = true`) |
 
 ## 함정
 

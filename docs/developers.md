@@ -121,6 +121,55 @@ teardown, provider stop on a met objective.
 never trusts the agent's own numbers. This split is from redcat4 and is worth
 preserving.
 
+## The link to the target
+
+More than one tunnel is normal: a Pro Lab and a machine VPN, or a lab and a client
+VPN, can be up at the same time. So `tun0` is never an answer — the right interface
+is **per target**.
+
+`redcat/route.py` resolves it with `ip route get <target>`, which is authoritative
+and answers both halves at once:
+
+```
+10.10.11.42 via 10.129.0.1 dev tun1 src 10.129.14.9
+                               ^^^^     ^^^^^^^^^^^
+                               bind here    callback address
+```
+
+The launcher writes `tun_dev`, `tun_ip` and `tun_gw` into `target.env` and names
+them in the kickoff. The health watcher re-resolves when the route changes — a
+tunnel coming up or another taking the route — and rewrites `target_health.md` as
+`ROUTE CHANGED`, because a handler bound to the old interface is then listening on a
+link that no longer carries the traffic. One parser, used by both, so the launcher
+and the watcher cannot disagree.
+
+`decide()` warns when a listener has no interface while a tunnel carries the route.
+A warn rather than a block: unbound is harmless with one tunnel up, and on an
+internal network it puts the listener on every reachable segment.
+
+That rule exposed a false positive worth keeping in mind when touching the scope
+code: **our own address on the link is not a remote target.** The IP safety net
+read `nc -lvnp 4444 -s 10.129.14.9` as touching a host and blocked the exact thing
+the warning had just advised. `ctx.tun_ip` is now exempt from the scope check, and
+`eval/replay/test_decide.py` asserts the exemption does not become a licence to
+reach elsewhere.
+
+## No controlling terminal
+
+The solver is headless, so a tool that reads the terminal at startup dies at import:
+
+```
+termios.error: (25, 'Inappropriate ioctl for device')
+```
+
+This is classified `inconclusive / no-pty` rather than a negative, because it says
+nothing about the target and the fix is specific — launch it in tmux. A generic
+`tooling` class would not say that.
+
+The same wall catches `doctor`: probing such a tool with a pipe on stdin reports a
+working tool as broken. A `config/toolchain.toml` entry can declare `pty = true`
+and the probe runs through `script -qec`.
+
 ## The prompt
 
 `prompt/system.md` (~9 KB) carries **reasoning obligations, not procedures**:
@@ -182,6 +231,29 @@ form and `redcat eval` scores against it, reporting MET / NOT MET / UNMEASURED p
 criterion. When deciding whether a change is worth making, that file is the
 authority — not taste.
 
+## Giving up, audited
+
+A clean solver exit that does not meet the objective is not accepted on the solver's
+word. `critic.surrender_audit()` reads the raw evidence and answers `REOPEN` with
+the event that shows a test never arrived, or `STAND`. `REOPEN` relaunches, bounded
+by `critic.surrender_max` so a genuinely finished run is not relaunched forever.
+The guarded failure is the shallow dismissal: a surface judged dead on a test that
+never reached it, written up as a blocker and believed.
+
+The launcher captures that exit code **directly** rather than through a pipe. Via a
+pipe it depended on `set -o pipefail` to propagate, and dropping either would have
+silently inverted the decision — every blocker re-opening to `MAX_RESTARTS`.
+
+## Translated documentation
+
+`docs.kr/` is deliberately partial: generated and fast-changing documents stay
+English-only, because a translation is a second source of truth and that is the
+failure this project criticises its predecessor for. Each translated file records
+its source and a **content hash** of it; `eval/replay/check_docs_kr.py` fails when a
+source has changed since, and `eval/replay/retag_docs_kr.py` rewrites the hashes
+after an actual re-translation. A commit-based marker was tried first and was stale
+on arrival, because a translation commit necessarily touches its own sources.
+
 ## Invariants
 
 1. No absolute path in generated state.
@@ -193,6 +265,37 @@ authority — not taste.
 6. `events.jsonl` is append-only; anything else is derivable.
 7. `[model]` is ported verbatim and asserted by the selftest.
 8. The knob reference is generated, never hand-written.
+
+## Code map
+
+| module | job |
+|---|---|
+| `redcat/config.py` | resolve defaults → profile → env → CLI, freeze to `config.json`, validate |
+| `redcat/paths.py` | discover the repository root; never a hardcoded path |
+| `redcat/events.py` | the append-only log and the content-addressed blob store; also indexes |
+| `redcat/index.py` | the derived sqlite view: coverage, metrics, complexity, FTS, verify/sync |
+| `redcat/classify.py` | surface labels and the outcome class, decided once at write time |
+| `redcat/scope.py` | what a command is touching, and whether it is allowed |
+| `redcat/decide.py` | the ONE enforcement point |
+| `redcat/state.py` | the single coordination object, with the transient reset |
+| `redcat/route.py` | which interface reaches the target, and our address on it |
+| `redcat/engagement.py` | engagement and target scaffolding, authorization |
+| `redcat/objective.py` | what "done" means |
+| `redcat/critic.py` | the one reviewer, its levers, the debate driver, the surrender audit |
+| `redcat/watch.py` | flag submission, target health, status and recall ticks |
+| `redcat/recall.py` | cross-engagement precedent, by surface metadata and by full text |
+| `redcat/report.py` | the deliverable, with the evidence chain resolved |
+| `redcat/cleanup.py` | what was left on target hosts, as a query over the log |
+| `redcat/learn.py` | proposals; never applied |
+| `redcat/prune.py` | blob retention; evidence is never removed |
+| `redcat/doctor.py` | the handoff gate: probe every declared dependency |
+| `redcat/goal.py` | score the project against `config/goal.toml` |
+| `redcat/tui.py` | the live board (curses, stdlib only) |
+| `redcat/cli.py` | one entrypoint; a dispatch table, not logic |
+| `core/hook.py` | force-logging and the only enforcement call site |
+| `core/run_loop.sh` | the resilient launch loop |
+| `core/critic.sh`, `core/session.sh`, `core/net.sh` | sidecar launch, tmux, sudo and VPN pre-flight |
+| `providers/htb.py`, `generic.py` | platform mechanics, and HAR-driven endpoint discovery |
 
 ## Extension points
 
@@ -208,6 +311,8 @@ authority — not taste.
 | what "done" means | `redcat/objective.py` |
 | a dependency | `config/toolchain.toml`, with `loses:` if optional |
 | the live board | `redcat/tui.py` (curses, stdlib only) |
+| which interface reaches a target | `redcat/route.py` |
+| what a tool's absence costs, or a PTY-requiring probe | `config/toolchain.toml` (`loses:`, `pty = true`) |
 
 ## Gotchas
 

@@ -66,12 +66,40 @@ for p in sorted(DOCS.glob("*.md")):
     if p.name not in readme:
         fail(f"{p.name} is not linked from README.md")
 
-# 6. the safety doc must state the enforcement order, since it is load-bearing
+# 6. every module must be named in developers.md.
+#    Found by audit: route.py, the no-pty class, the PTY probe and the listener
+#    warning existed only in known_gaps.md — which reads as "what is broken", not as
+#    the place a reader looks. A new module landing undocumented is the recurring
+#    shape of that, so it is checked rather than remembered.
+dev = (DOCS / "developers.md").read_text()
+for mod in sorted((ROOT / "redcat").glob("*.py")):
+    if mod.stem == "__init__":
+        continue
+    if mod.name not in dev and f"`{mod.stem}" not in dev and f"{mod.stem}." not in dev:
+        fail(f"developers.md never mentions redcat/{mod.name} — a reader looking for "
+             f"it would find nothing")
+
+# 6b. each enforcement gate in decide() must appear in safety.md's order table,
+#     because that table is what an operator checks before a real engagement.
+safety_body = (DOCS / "safety.md").read_text().lower()
+for gate, token in (("halt", "halt"), ("authorization", "authorization"),
+                    ("self-protection", "self-protection"),
+                    ("spoiler", "spoiler"), ("secret", "secret"),
+                    ("host-destructive", "destructive"), ("exfil", "exfil"),
+                    ("scope", "scope"), ("listener", "listener"),
+                    ("debate", "debate"), ("anti-grind", "anti-grind")):
+    if token not in safety_body:
+        fail(f"safety.md's enforcement table is missing the {gate} gate")
+
+# 7. the safety doc must state the enforcement order, since it is load-bearing
 safety = (DOCS / "safety.md").read_text()
-for must in ("fail closed", "fails open", "halt", "authorization", "scope",
+for must in ("fail closed", "halt", "authorization", "scope",
              "enforcement order"):
     if must not in safety.lower():
         fail(f"safety.md does not cover {must!r}")
+for any_of in (("fails open", "fail open"),):
+    if not any(v in safety.lower() for v in any_of):
+        fail(f"safety.md does not cover the fail-open split ({any_of[0]})")
 
 if rc == 0:
     n = len(list(DOCS.glob("*.md")))

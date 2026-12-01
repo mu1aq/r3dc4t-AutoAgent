@@ -60,8 +60,11 @@ and refuses a group larger than five. Document it in
 [usage_full.md](usage_full.md).
 
 ### A provider
-`providers/<name>.py` with five functions: `resolve`, `start`, `stop`,
-`submit_proof`, `is_complete`. Keep platform specifics out of `redcat/` —
+`providers/<name>.py` with four functions: `resolve`, `start`, `stop`,
+`submit_proof`, plus the optional `info`/`active`/`reset_target` actions that
+`redcat target` exposes. "Done" is NOT a provider question — `redcat/objective.py`
+owns it, because the objective belongs to the engagement rather than to the
+platform. Keep platform specifics out of `redcat/` —
 redcat4 had `RC2_FLAG_RE` in its shared library and HTB welded into
 `rc2_solved`, which is why it could not express a real engagement.
 

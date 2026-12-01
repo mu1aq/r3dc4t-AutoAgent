@@ -258,7 +258,9 @@ var/engagements/<engagement>/
   engagement.toml        scope, authorization, rules, objective  (operator-owned)
   targets/<target>/
     config.json          the FROZEN configuration this run uses
-    target.env           resolved target facts
+    target.env           resolved target facts, incl. tun_dev / tun_ip / tun_gw
+                         (which interface reaches the target, and the address it
+                          sees us as — bind handlers there, not 0.0.0.0)
     worldmodel.md        verified facts + the privilege map
     hypotheses.md        the ranked board with falsifiers
     journal.md           append-only decision trail
@@ -291,6 +293,9 @@ var/engagements/<engagement>/
 | `SCOPE CANNOT BE VERIFIED` | the destination is not in the command text. Name targets as a literal IP or FQDN instead of `-iL file`, a placeholder, or a decoded command — see [safety.md](safety.md) |
 | `NO AUTHORIZATION RECORD` | fill `client`, `authorized_by`, `window.end` |
 | HTB name will not resolve | drop a fresh logged-in HAR into `var/har/`; `redcat doctor` shows token state |
+| `SCOPE CANNOT BE VERIFIED` on a listener you bound correctly | fixed: your own address on the link is exempt. If it recurs, the address in the command is not the one in `target.env` — check `redcat status` |
+| a handler is up but nothing connects | check which interface it bound. `ss -lntp` shows the address, not just the port; `0.0.0.0:4444` with two tunnels up can take the callback on the wrong link |
+| `termios.error: Inappropriate ioctl for device` | no controlling terminal. The tool is fine — launch it in tmux. Classified `inconclusive / no-pty`, never a refuted vector |
 | privileged commands hang | put `SUDO_PASS` in `.env` (an askpass is wired from it, so the password never reaches argv or a log), or give the account NOPASSWD sudo |
 | target unreachable | set `[network].vpn` in `engagement.toml` (or `HTB_OVPN` in `.env`). The launcher connects it and probes the target; `net.vpn_autofix = true` also reconnects when a different profile is up or the gateway says host-unreachable, which is the wrong-region case |
 | Pro Lab support | not implemented; the open questions are in [roadmap.md](roadmap.md) |

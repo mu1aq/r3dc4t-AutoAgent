@@ -1,4 +1,4 @@
-<!-- translated-from: docs/usage_full.md@0bdfe6e8eab5 -->
+<!-- translated-from: docs/usage_full.md@7ddcc3d7e4f8 -->
 
 # 전체 사용법
 
@@ -171,8 +171,8 @@ hook이 발사되지 않으면 런처가 **중단**합니다. 아무것도 기�
 라이브 보드. 키는 [quick_usage.md](quick_usage.md#4-지켜보기) 참조.
 
 ### `redcat status [target] [--gaps]`
-1회성: 타깃, 프로파일, objective 진행, 예산, 관측 복잡도, 증거 품질, debate 상태,
-게이팅 지표, surface 요약. `--gaps`는 surface별 콜 / conclusive 승 / refute /
+1회성: 타깃, **타깃에 닿는 인터페이스와 그 링크 위의 우리 주소**, 프로파일, objective
+진행, 예산, 관측 복잡도, 증거 품질, debate 상태, 게이팅 지표, surface 요약. `--gaps`는 surface별 콜 / conclusive 승 / refute /
 inconclusive와 공수는 있었지만 판정에 도달하지 못한 surface, 한 번도 건드리지 않은
 라벨을 보여줍니다. (`redcat gaps`로도 됩니다.)
 
@@ -245,7 +245,9 @@ var/engagements/<engagement>/
   engagement.toml        스코프, 승인, 규칙, objective  (운영자 소유)
   targets/<target>/
     config.json          이 런이 쓰는 동결된 설정
-    target.env           해석된 타깃 사실
+    target.env           해석된 타깃 사실 + tun_dev / tun_ip / tun_gw
+                         (어느 인터페이스가 타깃에 닿는지, 타깃이 보는 우리 주소 —
+                          핸들러는 0.0.0.0이 아니라 거기 바인딩)
     worldmodel.md        검증된 사실 + 권한 지도
     hypotheses.md        반증 조건이 붙은 순위 보드 (FOCUS 줄 포함)
     journal.md           append-only 결정 기록
@@ -278,6 +280,9 @@ var/engagements/<engagement>/
 | `SCOPE CANNOT BE VERIFIED` | 목적지가 명령 텍스트에 없습니다. `-iL file`·자리채움·디코드 대신 리터럴 IP나 FQDN으로 적으세요 — [safety.md](safety.md) |
 | `NO AUTHORIZATION RECORD` | `client`, `authorized_by`, `window.end`를 채우세요 |
 | HTB 이름이 해석되지 않음 | 로그인된 새 HAR을 `var/har/`에 떨어뜨리세요. `redcat doctor`가 토큰 상태를 보여줍니다 |
+| 올바로 바인딩한 리스너에 `SCOPE CANNOT BE VERIFIED` | 수정됨 — 링크의 자기 주소는 면제입니다. 재발하면 명령의 주소가 `target.env`의 것과 다릅니다. `redcat status`로 확인 |
+| 핸들러는 떠 있는데 아무도 붙지 않음 | 어느 인터페이스에 바인딩됐는지 확인. `ss -lntp`는 포트만이 아니라 **주소**를 보여줍니다. 터널 두 개에 `0.0.0.0:4444`면 콜백이 잘못된 링크로 갈 수 있습니다 |
+| `termios.error: Inappropriate ioctl for device` | 제어 터미널 없음. 도구는 정상입니다 — tmux에서 띄우세요. `inconclusive / no-pty`로 분류되며 절대 refuted 벡터가 아닙니다 |
 | 권한 명령이 멈춤 | `.env`에 `SUDO_PASS`를 넣으세요(askpass가 배선되어 비밀번호가 argv나 로그에 닿지 않습니다). 또는 계정에 NOPASSWD sudo |
 | 타깃 도달 불가 | `engagement.toml`의 `[network].vpn`(또는 `.env`의 `HTB_OVPN`)을 설정하세요. 런처가 연결하고 타깃에 프로브합니다. `net.vpn_autofix = true`는 다른 프로필이 떠 있거나 게이트웨이가 host-unreachable을 반환할 때(잘못된 리전) 재연결도 합니다 |
 | solver가 critic을 무시 | 무시할 수 없습니다 — debate가 타깃 행동을 차단합니다. `redcat status`에서 debate 상태를 확인하세요 |

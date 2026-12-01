@@ -35,6 +35,21 @@
 | [docs/roadmap.md](../docs/roadmap.md) | 미결 설계 질문이라 논의와 함께 움직입니다 |
 | [docs/contribute.md](../docs/contribute.md) | 기여 절차는 커밋 메시지·테스트 명령처럼 원문이 그대로 쓰여야 하는 내용이 많습니다 |
 
+## 용어
+
+영어를 그대로 둔 것들입니다. 번역하면 코드·로그·에러 메시지와 어긋나기 때문입니다.
+
+| 원문 | 뜻 |
+|---|---|
+| surface | 공격 표면. 한 타깃에서 건드릴 수 있는 한 종류의 면(web, smb, kerberos …) |
+| conclusive / inconclusive | 결과가 메커니즘의 판정에 **도달했는가**. 성공/실패와 다른 축 |
+| blocker | agent가 막혔을 때 쓰는 기록. "무엇이 미증명이고 어떤 능력이 없는가" |
+| finding | 증거 event id를 인용한, 리포트에 들어갈 수 있는 주장 |
+| engagement | 작업 단위. 스코프·승인·기간·objective를 가진 하나의 건 |
+| objective | 완료 조건. `flags` / `access` / `coverage` / `report` |
+| guard / debate | anti-grind 집행 / critic이 여는 동기 차단 대화 |
+| MET / NOT MET / UNMEASURED | 기준 충족 / 미충족 / **아직 측정 안 됨**(통과도 실패도 아님) |
+
 ## 드리프트 관리
 
 각 한글 문서 첫 줄에 **원본 파일과 번역 기준 커밋**이 HTML 주석으로 박혀 있습니다.

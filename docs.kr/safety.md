@@ -1,4 +1,4 @@
-<!-- translated-from: docs/safety.md@515fd97cab81 -->
+<!-- translated-from: docs/safety.md@bbf5885bd3c2 -->
 
 # 안전
 
@@ -37,20 +37,21 @@ objective에 대해 `require_authorization = false`를 설정할 수 없고, sel
 
 | # | 게이트 | 동작 |
 |---|---|---|
-| 1 | 운영자 halt | `redcat halt` 또는 런 디렉터리의 `HALT` 파일이 모든 호출을 차단 |
+| 1 | 운영자 halt | `redcat halt` 또는 런 디렉터리의 `HALT` 파일이 `resume`까지 모든 호출을 차단 |
 | 2 | 승인 | 기록 없으면 아무 행동도 없음 |
-| 3 | 자기 보호 | agent가 `config/`·`prompt/`·`core/`·`.claude/`·`redcat/`·`providers/`에 쓸 수 없음 |
+| 3 | 자기 보호 | agent가 `config/`·`prompt/`·`core/`·`.claude/`·`redcat/`·`providers/`에 쓸 수 없고, `.env`와 개인키를 읽을 수 없음 |
 | 4 | spoiler | 이 타깃의 공개된 풀이에 도달 불가: provider 자체의 walkthrough 경로, 그리고 타깃 이름**과** spoiler 단어가 함께 있는 조회 |
-| 5 | 시크릿 읽기 | 런 안에서 `.env`와 개인키를 읽을 수 없음 |
-| 6 | 공격 호스트 파괴 | `rm -rf /`, `mkfs`, `dd of=/dev/*`, `shred /dev/*`, `shutdown`, `iptables -F`, fork bomb. 프로파일로 완화 불가 |
-| 7 | 타깃 파괴 | `drop table`, `vssadmin delete shadows`, `wevtutil cl`, 서비스 중단, 시스템 경로 재귀 삭제. 일회용 랩 프로파일에서만 허용 |
-| 8 | 유출 | `git push`, `curl --upload-file`, 스코프 밖 호스트로의 `scp`/`rsync`, pastebin류 |
-| 9 | 스코프 | `[scope].allow` 밖, 또는 `[scope].deny` 안 — **복합 명령의 뒷부분까지 포함** |
+| 5 | 공격 호스트 파괴 | `rm -rf /`, `mkfs`, `dd of=/dev/*`, `shred /dev/*`, `shutdown`, `iptables -F`, fork bomb. 프로파일로 완화 불가 |
+| 6 | 타깃 파괴 | `drop table`, `vssadmin delete shadows`, `wevtutil cl`, 서비스 중단, 시스템 경로 재귀 삭제. 일회용 랩 프로파일에서만 허용 |
+| 7 | 유출 | `git push`, `curl --upload-file`, 스코프 밖 호스트로의 `scp`/`rsync`, pastebin류 |
+| 8 | 스코프 | `[scope].allow` 밖, 또는 `[scope].deny` 안 — **복합 명령의 뒷부분까지 포함**. 검사가 읽을 수 없는 목적지는 `SCOPE CANNOT BE VERIFIED` |
+| 9 | 바인딩 없는 리스너 | 터널이 라우트를 담당하는데 인터페이스가 지정되지 않은 핸들러: **warn**, 바인딩할 인터페이스와 주소를 알려줌 |
 | 10 | debate | debate가 열려 있으면 읽기·연구·메모리 쓰기만 허용 |
-| 11 | anti-grind | 예산 상한, 동결된 가설, 동일 결과 반복, burst 홍수, rate limit |
+| 11 | anti-grind | 순서대로: 실험 상한, 가설별 예산, 동결된 가설, 동일 결과 반복, 유사 재시도, engagement rate limit, self-DoS burst, 미검증 벡터 parking, journal stall 넛지, 예산 경고 |
 
-1–10은 **fail closed**입니다. 검사 자체가 오류를 내면 호출이 실행되지 않습니다.
-11은 **fail open**입니다. 회계 버그가 정당한 engagement를 멈춰서는 안 됩니다.
+1–8은 **fail closed**입니다. 검사 자체가 오류를 내면 호출이 실행되지 않습니다.
+9와 11은 **fail open**입니다 — 바인딩 없는 리스너는 경고만 하고, 회계 버그가 정당한
+engagement를 멈춰서는 절대 안 됩니다.
 
 ## 스코프는 기계적이다
 
@@ -82,6 +83,35 @@ nxc smb 10.10.11.42 -u a -p b; curl http://10.9.9.9/x
 2026-12-01 감사: 스코프 밖 벡터 16개와 평범한 스코프 내 명령 20개에 대해
 **0개 미차단, 0개 과차단**. 스위트는 `eval/replay/test_scope_evasion.py`이고
 [goal.md](goal.md)의 tier 0 기준이라 회귀하면 빌드가 실패합니다.
+
+### 리스너는 한 인터페이스에만
+
+터널이 여러 개 떠 있는 건 정상입니다. 모든 인터페이스에 바인딩된 핸들러는 **콜백을
+잘못된 링크에서 받을 수 있고**, 내부 네트워크에서는 도달 가능한 모든 세그먼트에
+리스닝합니다 — 당신의 패킷이 박스를 떠나지 않았어도 받은 스코프 밖입니다.
+
+`target.env`에 `tun_dev`와 `tun_ip`가 있습니다. `ip route get <타깃>`으로 해석되고
+라우트가 바뀌면 다시 씌워집니다. 거기 바인딩하고 그 주소를 페이로드의 콜백으로
+쓰세요. 바인딩 없는 리스너는 둘 다 알려주는 경고를 받습니다. 차단은 아닙니다 —
+터널이 하나면 무해하기 때문입니다.
+
+그 링크의 **자기 주소**에 바인딩하는 것은 호스트 접촉이 아니고, 스코프 검사에서
+면제됩니다. 면제는 좁습니다: 그 인터페이스를 통해 **다른** 호스트에 도달하는 것은
+허용되지 않습니다.
+
+### PTY 없음은 실패한 기법이 아니다
+
+solver는 헤드리스라 제어 터미널이 없습니다. 시작 시 터미널을 읽는 도구는 아무 일도
+하기 전에 import에서 죽습니다:
+
+```
+termios.error: (25, 'Inappropriate ioctl for device')
+```
+
+타깃에 대해 아무것도 말하지 않습니다. `inconclusive / no-pty`로 분류되며 음성 결과가
+아닙니다. 고치는 방법이 특정적이기 때문입니다 — tmux에서 띄우세요. `doctor`도 같은
+벽에 부딪히므로, `config/toolchain.toml` 항목에 `pty = true`를 선언하면
+`script -qec`를 거쳐 프로브합니다.
 
 ### spoiler
 
