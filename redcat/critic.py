@@ -109,6 +109,16 @@ def ask(cfg: dict, system_file: Path, prompt: str, timeout: int = 600,
             "--disable-slash-commands"]
     env = dict(os.environ)
     env.pop("ANTHROPIC_API_KEY", None)
+    # .env is the authority for the token, not whatever this process inherited.
+    # The critic runs as a tmux SIDECAR, so it inherits the tmux SERVER's
+    # environment -- and a server that has been up for days carries whatever was
+    # exported when it started. One held a 21-character placeholder left by a test
+    # harness, so every critic call since returned "401 Invalid bearer token" while
+    # the solver, which the launcher hands the real token explicitly, ran fine. The
+    # run was unreviewed and nothing said why.
+    tok = config.load_dotenv().get("CLAUDE_CODE_OAUTH_TOKEN", "")
+    if tok:
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = tok
     try:
         # cwd explicitly: inheriting it made the call depend on where the tmux
         # server happened to be started, and a deleted directory there killed the

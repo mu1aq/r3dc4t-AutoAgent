@@ -113,6 +113,7 @@ def _pre(data: dict, rundir: Path, cfg: dict, log: events.Log, tool: str,
             k for k, v in board.items()
             if v.get("state") not in ("refuted", "confirmed", "parked"))
         ctx = Ctx(cfg=cfg, state=st, scope=scope, rundir=str(rundir),
+                  fresh=(rundir / "logs/.fresh").is_file(),
                   root=cfg["_resolved"]["root"], authorized=_authorized(eng) or
                   not cfg.get("safety", {}).get("require_authorization", True),
                   objective_allows_destructive=not cfg.get("safety", {})

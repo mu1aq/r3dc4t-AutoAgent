@@ -90,5 +90,26 @@ chk("a frozen alternative does not count as live",
 chk("a broken state is ALLOW, never BLOCK",
     pacing.pace("Bash", "x", {"budget": None}, {}, G, {})[0], ALLOW)
 
+# The deadlock, seen live the first time the hard stop fired. The board moved from
+# a file the model edits to a COMMAND it runs, and the exemption did not follow:
+# the stop blocked `redcat hypothesis --refute`, the one action that clears it.
+# The solver rewrote hypotheses.md instead and carried on believing the board had
+# moved, which it had not -- the file is a projection.
+for cmd in ("redcat hypothesis --confirm H14 --evidence 1",
+            "redcat hypothesis --park H14 --missing 'a credential'",
+            "cd /somewhere && redcat hypothesis --refute H14 --because x",
+            "redcat hypothesis"):
+    chk(f"never blocked: {cmd[:34]}",
+        pacing.pace("Bash", cmd, CFG, st(spent=hard * 9), G, CFG["safety"])[0] != BLOCK,
+        True)
+chk("ordinary work past the stop is still blocked",
+    v(spent=hard * 9), BLOCK)
+chk("a command that merely mentions the word is not an exemption",
+    pacing.pace("Bash", "echo redcathypothesis", CFG, st(spent=hard * 9), G,
+                CFG["safety"])[0], BLOCK)
+chk("the memory stall exempts it too",
+    pacing.pace("Bash", "redcat hypothesis --focus H9", CFG,
+                st(spent=0, journal_stall=99), G, CFG["safety"])[0] != BLOCK, True)
+
 print(f"pacing: {PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

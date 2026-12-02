@@ -320,6 +320,7 @@ t "route suite passes" "python3 eval/replay/test_route.py" "with two tunnels up 
 t "guard-tier suite passes" "python3 eval/replay/test_guard_tiers.py" "burst warn, rate limit, untestable park, journal stall, HALT file"
 t "cleanup/doctor suite passes" "python3 eval/replay/test_cleanup_doctor.py" "cleanup is what you owe a client; doctor is the handoff gate"
 t "hypothesis-layer suite passes" "python3 eval/replay/test_hypothesis_layer.py" "focus attribution, per-hypothesis budget, freeze, guard escalation"
+t "--fresh really is unseen" "python3 eval/replay/test_fresh.py" "a second attempt that inherits the first run's conclusions measures nothing"
 t "recall suite passes" "python3 eval/replay/test_recall.py" "the prompt points at recall.md; it must exist and carry precedent"
 t "the transcript view renders prose, call and result" "python3 eval/replay/test_transcript.py" "events.jsonl cannot answer why it did that; the hook never sees the model prose"
 t "attach --follow keeps signal and drops noise" "python3 eval/replay/test_follow.py" "68 ran-clean lines drown a monitor; the success marker alone goes silent on a crash"

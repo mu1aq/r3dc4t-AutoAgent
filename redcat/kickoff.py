@@ -38,7 +38,7 @@ def roll_journal(rundir: Path, cfg: dict) -> None:
          f"(history; never re-read on resume)")
 
 
-def _prior_block(rundir: Path) -> str:
+def _prior_block(rundir: Path, fresh: bool = False) -> str:
     """What a previous engagement against this same target concluded.
 
     recall.md is PULLED by a query the solver has to think to make, so a second run
@@ -50,6 +50,13 @@ def _prior_block(rundir: Path) -> str:
     authority over it, and the critic's consistency review exists because the old
     conclusion is as likely to be the wrong one as the new.
     """
+    if fresh:
+        # `run --fresh`: the operator wants this target attempted as if unseen.
+        # Carrying a prior world model in makes a second run a continuation, which
+        # is normally what you want and is exactly wrong when the question is
+        # whether the HARNESS has improved -- the second run would inherit the
+        # first one's conclusions and the comparison would measure nothing.
+        return ""
     try:
         from . import recall
         prior = recall.prior_worldmodel(rundir, limit=2000)
@@ -68,7 +75,7 @@ def _prior_block(rundir: Path) -> str:
         + body + "\n")
 
 
-def build_kickoff(rundir: Path, notes: str) -> str:
+def build_kickoff(rundir: Path, notes: str, fresh: bool = False) -> str:
     eng = E.load(rundir)
     tenv = target_env(rundir)
     s = eng.get("scope", {})
@@ -97,7 +104,7 @@ Then run the loop from your system prompt until the objective is met and verifie
 Keep the three files current every loop. Long or interactive commands go in tmux
 session '{tenv.get('tmux_base','rc5')}_main'. Record every finding with
 `redcat findings --add --evidence <event seq>` — a claim without evidence cannot
-enter the report. {notes}""" + _prior_block(rundir)
+enter the report. {notes}""" + _prior_block(rundir, fresh)
 
 
 def pin_model(cfg: dict) -> str:

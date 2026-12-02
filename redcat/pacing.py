@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import time
 
-from .verdicts import (ALLOW, BLOCK, DEBATE_SAFE, WARN, _msg,
+from .verdicts import (ALLOW, BLOCK, DEBATE_SAFE, WARN, _msg, clears_a_brake,
                        effective_guard as _effective_guard,
                        fingerprint as _fp)
 
@@ -74,7 +74,7 @@ def _hypothesis(tool, cmd, cfg, st, g, sf, mode) -> tuple[str, str]:
         return ALLOW, ""
     spent = int(st.get("per_hypothesis", {}).get(hyp, {}).get("spent", 0))
     cap, hard, band, mult = budget(cfg, st)
-    if spent >= hard and tool not in DEBATE_SAFE:
+    if spent >= hard and not clears_a_brake(tool, cmd):
         # Enforcement, not the thirtieth nudge. One hypothesis took 146 calls against
         # a cap of 36 while this warned on every one of them; a budget that only
         # warns is a log line. Cleared the way MEMORY STALL is, by doing what it
@@ -98,7 +98,8 @@ def _hypothesis(tool, cmd, cfg, st, g, sf, mode) -> tuple[str, str]:
             "NEW information the next attempt would produce, or switch.")
         # Under guard.mode="block" this blocked the memory writes too, so the one
         # action that clears it was itself refused. Same exemption as the hard stop.
-        return (BLOCK if mode == "block" and tool not in DEBATE_SAFE else WARN), m
+        return (BLOCK if mode == "block" and not clears_a_brake(tool, cmd)
+                else WARN), m
     return ALLOW, ""
 
 
@@ -246,7 +247,8 @@ def _memory(tool, cmd, cfg, st, g, sf, mode) -> tuple[str, str]:
     # deadlocking: every tool that can WRITE the journal stays allowed, so the block
     # is cleared by doing the thing it asks for. core/hook.py resets the counter on a
     # journal write.
-    if stall >= int(g.get("journal_stall_block", 40)) and tool not in DEBATE_SAFE:
+    if stall >= int(g.get("journal_stall_block", 40)) \
+            and not clears_a_brake(tool, cmd):
         return BLOCK, _msg(
             f"MEMORY STALL: {stall} experiments since the last journal entry.",
             "Target actions are blocked until you write one. This is not a nudge:",

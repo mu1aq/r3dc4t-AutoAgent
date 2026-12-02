@@ -14,6 +14,23 @@ DEBATE_SAFE = {"Read", "Glob", "Grep", "WebSearch", "TodoWrite", "Write", "Edit"
                "NotebookEdit"}
 
 
+import re as _re
+
+# The board moved from a file the model edits to a COMMAND it runs, and the
+# exemption did not follow: the hard stop blocked `redcat hypothesis --refute`,
+# which is the one action that clears it. Observed as a live deadlock the first
+# time the stop fired. Every brake that tells the agent to close a hypothesis must
+# let it close one.
+_BOARD = _re.compile(r"(^|[;&|]|\s)redcat\s+hypothesis\b")
+
+
+def clears_a_brake(tool: str, cmd: str) -> bool:
+    """Is this the action a brake is ASKING for? Those are never blocked."""
+    if tool in DEBATE_SAFE:
+        return True
+    return bool(cmd) and bool(_BOARD.search(cmd))
+
+
 def _msg(*lines: str) -> str:
     bar = "\u2500" * 72
     return "\n".join([bar, *lines, bar])

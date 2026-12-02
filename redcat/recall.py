@@ -16,9 +16,42 @@ from . import index
 from .paths import root
 
 
-def corpus_dbs(r: Path | None = None) -> list[Path]:
+def corpus_dbs(r: Path | None = None, exclude_target: Path | None = None) -> list[Path]:
+    """Every engagement's index. With exclude_target, every one EXCEPT the prior
+    runs against that same machine.
+
+    `run --fresh` means "attempt this as if unseen", and recall would otherwise
+    walk straight back in: the corpus is keyed by technology, but the richest
+    match for a target is always that target's own previous run. Suppressing the
+    kickoff's world model and leaving recall open would measure nothing.
+    """
     r = r or root()
-    return sorted((r / "var/engagements").glob("*/targets/*/logs/index.db"))
+    dbs = sorted((r / "var/engagements").glob("*/targets/*/logs/index.db"))
+    if exclude_target is None:
+        return dbs
+    mine_id, mine_name = _identity(Path(exclude_target))
+    keep = []
+    for db in dbs:
+        tid, name = _identity(db.parent.parent)
+        if (mine_id and tid == mine_id) or (mine_name and name == mine_name):
+            continue
+        keep.append(db)
+    return keep
+
+
+def _exclude(rundir=None):
+    """-> the target dir to exclude from the corpus, or None. Only a fresh run
+    excludes anything; an ordinary one wants its own history."""
+    if rundir is None:
+        return None
+    return Path(rundir) if fresh_run(rundir) else None
+
+
+def fresh_run(rundir: Path | str) -> bool:
+    """Marker written by the launcher for `run --fresh`. A file rather than a
+    config knob because the watchers and the critic read it from disk, mid-run,
+    in processes that never saw the launcher's arguments."""
+    return (Path(rundir) / "logs/.fresh").is_file()
 
 
 def _fts_literal(q: str) -> str:
@@ -28,10 +61,11 @@ def _fts_literal(q: str) -> str:
     return '"' + q.replace('"', '""') + '"'
 
 
-def search_corpus(query: str, limit: int = 8, r: Path | None = None) -> list[dict]:
+def search_corpus(query: str, limit: int = 8, r: Path | None = None,
+                  rundir: Path | None = None) -> list[dict]:
     query = _fts_literal(query)
     out: list[dict] = []
-    for db in corpus_dbs(r):
+    for db in corpus_dbs(r, _exclude(rundir)):
         target = db.parent.parent.name
         eng = db.parent.parent.parent.parent.name
         try:
@@ -74,7 +108,7 @@ def prior_on_target(rundir: Path, cfg: dict, limit: int = 6,
     if not (mine_id or mine_name):
         return []
     out: list[dict] = []
-    for db in corpus_dbs(r):
+    for db in corpus_dbs(r, _exclude(rundir)):
         td = db.parent.parent
         if td.resolve() == rundir.resolve():
             continue
@@ -110,7 +144,7 @@ def prior_worldmodel(rundir: Path, limit: int = 2500,
     rundir = Path(rundir)
     mine_id, mine_name = _identity(rundir)
     out = []
-    for db in corpus_dbs(r):
+    for db in corpus_dbs(r, _exclude(rundir)):
         td = db.parent.parent
         if td.resolve() == rundir.resolve():
             continue
@@ -156,13 +190,14 @@ def terms_for(rundir: Path, cfg: dict, limit: int = 8) -> list[str]:
     return out[:limit]
 
 
-def search_surface(surface: str, limit: int = 4, r: Path | None = None) -> list[dict]:
+def search_surface(surface: str, limit: int = 4, r: Path | None = None,
+                   rundir: Path | None = None) -> list[dict]:
     """Precedent for a SURFACE. A surface label is metadata, not text, so the
     full-text path cannot find it: `getuserspns.py ...` never contains the word
     "kerberos". Conclusive results first, because that is what precedent means.
     """
     out: list[dict] = []
-    for db in corpus_dbs(r):
+    for db in corpus_dbs(r, _exclude(rundir)):
         target = db.parent.parent.name
         eng = db.parent.parent.parent.parent.name
         try:
@@ -217,8 +252,8 @@ def write_recall(rundir: Path, terms: list[str], r: Path | None = None) -> Path:
     me = rundir.name
     for t in terms:
         # hits from THIS target are not precedent; they are the run you are in
-        src = search_surface(t, limit=4, r=r) if _is_surface(t, r) \
-            else search_corpus(t, limit=4, r=r)
+        src = search_surface(t, limit=4, r=r, rundir=rundir) if _is_surface(t, r) \
+            else search_corpus(t, limit=4, r=r, rundir=rundir)
         hits = [h for h in src if h["target"] != me]
         if not hits:
             continue

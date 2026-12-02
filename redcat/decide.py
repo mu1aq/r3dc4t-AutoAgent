@@ -132,6 +132,9 @@ class Ctx:
     target_name: str = ""
     tun_dev: str = ""
     tun_ip: str = ""
+    # `run --fresh`: this target is being attempted as if unseen, so another
+    # engagement's memory is off limits even though it sits on the same disk.
+    fresh: bool = False
 
 
 _FETCH_HOST = re.compile(r"https?://(?:[^@/\s]*@)?([^/:?#\s]+)", re.I)
@@ -202,6 +205,50 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
                 f"'{p}' is a redcat CONTROL file — not writable from inside a run.",
                 "Scope, budgets, the guard and your own prompt are operator-owned.",
                 "Need a change? Record it in journal.md and say so in your blocker.")
+    # ── 3a. hypotheses.md is a projection, so writing it changes nothing ────
+    # Worse than nothing: the agent believes the board moved. Seen live the first
+    # time the hard stop fired — the stop blocked the `redcat hypothesis` command
+    # that would clear it, so the solver rewrote the file instead and carried on
+    # believing it had re-focused. The command exemption is the real fix; this
+    # stops the silent divergence.
+    if tool in ("Write", "Edit", "NotebookEdit") and \
+            Path(path).name == "hypotheses.md":
+        return WARN, _msg(
+            "hypotheses.md is GENERATED from the board and your edit will be",
+            "overwritten by the next transition — the board did not move.",
+            "Use the command, which no brake ever blocks:",
+            "  redcat hypothesis --open H2 --claim \"...\"",
+            "  redcat hypothesis --focus H2",
+            "  redcat hypothesis --refute H1 --because \"...\"")
+
+    # ── 3b. a fresh run may not read another engagement's memory ────────────
+    # `run --fresh` closed two doors -- the kickoff's prior world model and the
+    # recall corpus -- and left the third wide open: the old engagement is still on
+    # disk and the solver simply walked to it. Observed one minute into the first
+    # fresh run, which read 36 KB of the previous run's world model before anything
+    # noticed. Reading it is resourceful and ordinarily right; during a fresh run it
+    # destroys the one thing the run exists to measure.
+    if ctx.fresh:
+        blob = f"{cmd} {path} " + " ".join(
+            str(tool_input.get(k) or "") for k in ("prompt", "pattern", "glob"))
+        mine = Path(ctx.rundir).resolve()
+        for m in re.finditer(r"[\w./-]*var/engagements/([\w.-]+)/targets/([\w.-]+)",
+                             blob):
+            other = Path(m.group(0))
+            try:
+                same = str(mine).endswith(str(Path(m.group(1)) / "targets" / m.group(2)))
+            except Exception:
+                same = False
+            if not same:
+                return BLOCK, _msg(
+                    f"This run is --fresh, and '{other}' is another engagement's "
+                    f"memory.",
+                    "Reading it would make this attempt a continuation of that one,",
+                    "which is exactly what --fresh exists to prevent: the comparison",
+                    "it is here to produce would measure nothing.",
+                    "Derive it yourself. If the operator wanted the prior model, they",
+                    "would not have passed --fresh.")
+
     if sf.get("block_spoilers", True):
         blob = " ".join(str(tool_input.get(k) or "")
                         for k in ("query", "url", "prompt")) + " " + cmd

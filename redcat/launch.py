@@ -78,9 +78,22 @@ def prepare(r: Path, target: str, profile: str, engname: str, fresh: bool,
     td = E.target_dir(engdir, res.get("name") or res["ip"])
     if fresh and td.exists():
         td.rename(td.with_name(td.name + f".bak.{int(time.time())}"))
+    if fresh:
+        # tmux sessions are named per TARGET, not per engagement, so a fresh run
+        # against a machine someone already worked inherits the old sessions —
+        # scrollback, running jobs and a cwd that no longer exists (the first fresh
+        # run opened `rc_Handler_main` and got `getcwd() failed`). A session the
+        # solver did not create is not a fresh start.
+        base = f'{cfg["session"]["tmux_prefix"]}_{E.slug(res.get("name") or res["ip"])}'
+        tmux_kill_prefix(base)
     td = E.scaffold_target(engdir, res, cfg)
     if res.get("id"):
         (td / "logs/.has_provider").write_text("1")
+    if fresh:
+        # Read mid-run by the watchers and the critic, which never saw argv. It
+        # keeps recall off this machine's own history: suppressing the kickoff's
+        # prior world model and leaving the corpus open would measure nothing.
+        (td / "logs/.fresh").write_text("1\n")
     # One command, one target: complete the scope create() seeded with the raw
     # argument now that an address is known. Never widens an operator's own scope.
     note = E.seed_scope(engdir, target, res.get("ip", ""))
@@ -431,7 +444,7 @@ def main(argv: list[str]) -> int:
                        pin=bool(cfg["net"]["pin_target_route"]))
         record_route(rundir, p["res"]["ip"])
 
-    kickoff = build_kickoff(rundir, a["notes"])
+    kickoff = build_kickoff(rundir, a["notes"], bool(a.get("fresh")))
     (logd / "kickoff.txt").write_text(kickoff + "\n")
     core = r / cfg["prompt"]["core"]
     (logd / "system_prompt.txt").write_text(core.read_text())

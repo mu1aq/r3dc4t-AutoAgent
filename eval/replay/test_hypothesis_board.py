@@ -90,5 +90,19 @@ closed["hypotheses_live"] = ["H20"]
 chk("closing it silences the warning",
     pacing.pace("Bash", "nmap -p1 10.0.0.1", CFG, closed, G, CFG["safety"])[0], ALLOW)
 
+# Writing the projection is not moving the board, and the agent cannot tell
+import dataclasses  # noqa: E402
+
+from redcat.decide import decide  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "eval/replay"))
+import test_decide as TD  # noqa: E402
+
+v, m = decide("Write", "", {"file_path": "/x/targets/H/hypotheses.md"}, TD.ctx())
+chk("editing the projection warns", v, WARN)
+chk("...and names the command instead", "redcat hypothesis --focus" in m, True)
+chk("the journal is still an ordinary write",
+    decide("Write", "", {"file_path": "/x/targets/H/journal.md"}, TD.ctx())[0], "allow")
+
 print(f"hypothesis board: {PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

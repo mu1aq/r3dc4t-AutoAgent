@@ -730,7 +730,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("target")
     s.add_argument("--engagement")
     s.add_argument("--notes")
-    s.add_argument("--fresh", action="store_true")
+    s.add_argument("--fresh", action="store_true",
+                   help="start this target from nothing: wipe its run directory AND "
+                        "withhold any prior engagement's world model, so a second "
+                        "attempt measures the harness instead of inheriting the "
+                        "first one's conclusions")
     s.add_argument("--lab", choices=["machine", "prolab"],
                    help="which HTB product this target is on; picks the VPN profile "
                         "(default: htb.lab_kind)")
