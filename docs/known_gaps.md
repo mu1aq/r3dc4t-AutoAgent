@@ -195,6 +195,51 @@ The defaults are the real-engagement posture now and `--profile` defaults to
 `pentest-internal`. A lab profile turns off what a lab does not need. See
 CLAUDE.md, "Config is the schema".
 
+### There is no egress control, so OPSEC is whatever the model remembers
+The harness models WHAT may be touched and never HOW the packet leaves. On a real
+engagement that is the other half of the brief: outbound work goes through a
+redirector or a proxy so the client's defenders — and anyone watching them — see
+infrastructure that is meant to be seen, and the operator's own address is not in
+the logs. Here every tool runs from the attack host and connects directly.
+
+What exists today, and what it is actually for:
+
+* `safety.rate_limit_per_min` and the burst guard (`redcat/pacing.py` `_rate`)
+  pace the run, but they were written to stop a self-DoS and to keep results
+  interpretable — not to stay under a detection threshold. The numbers were
+  chosen for the first and are not evidence about the second.
+* `safety.track_target_artifacts` records what was left ON THE TARGET. Nothing
+  tracks what the run leaves elsewhere, or what it reveals about itself.
+* `redcat/route.py` resolves which interface reaches the target. It is routing,
+  not egress policy: it answers "can this packet get there", never "should it
+  leave from here".
+
+What is missing is an `[egress]` plane, at the same level as scope and with the
+same failure direction:
+
+* the declared way out — a SOCKS/HTTP proxy, a redirector address, a jump host —
+  and a verdict for any outbound command that does not use it, which is BLOCK and
+  not a warning, because an OPSEC failure cannot be undone after the packet;
+* per-tool knowledge of how to honour it, since the flag differs
+  (`nmap --proxies`, `curl -x`, `proxychains` for what has no flag at all) and a
+  tool that silently cannot is a tool that must be refused rather than run;
+* a source-identity budget: scan technique, timing template, source port and
+  user-agent are OPSEC decisions the prompt currently makes from memory, which
+  means they are made differently every run and are not reviewable afterwards;
+* the report stating the egress path that was used, because a client who reads
+  "we tested from 203.0.113.9 via redirector X" can check it against their own
+  logs, and that comparison is part of the deliverable.
+
+Two things this is NOT. It is not an excuse to add evasion: the point is that an
+authorised test should look like what the client agreed to and be attributable to
+the engagement, not that it should be hard to see. And it is not a prompt change
+— `prompt/system.md` can ask for a proxy and the agent will comply most of the
+time, which is exactly the "advisory rather than mechanical" failure the scope
+gate exists to avoid.
+
+Until it exists, say so plainly to anyone using this on a client: the harness
+enforces where you may go and not where you appear to come from.
+
 ### A new platform is not five functions, and inherits HTB's configuration
 `CLAUDE.md` says a new lab is `providers/<name>.py` with five functions. Four
 places in the generic layer read HTB's own config section or name:
@@ -448,7 +493,12 @@ independent hypotheses. Item 9 is the first step of both.
     `access`/`coverage` either reachable and honest or explicitly unsupported. Fix
     `prompt/system.md:218` (`redcat finding add` -> `findings --add`) in the same
     change.
-12. **A coupling checker.** Nothing in `eval/` can see a platform leak, a provider
+12. **An `[egress]` plane** — the declared way out, enforced mechanically, per
+    tool, and stated in the report. Ranked here rather than higher because a lab
+    does not need it and the measurement work above is what makes any of this
+    checkable; ranked above nothing, because it is the one remaining gap that
+    makes the product unusable on a real client rather than merely imprecise.
+13. **A coupling checker.** Nothing in `eval/` can see a platform leak, a provider
     that does not satisfy the contract, or a net-reaching tool missing from
     `TARGET_TOOLS` — which is why items 9-11 pass a green suite. Fixing
     `check_no_abs_paths.py` to inspect string literals belongs here too.
