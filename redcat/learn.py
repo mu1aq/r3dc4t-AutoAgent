@@ -69,9 +69,6 @@ def proposals(rundir: Path | str, r: Path | None = None) -> dict:
 
     # 2. surface labels seen in the wild: commands that fell through to 'other'
     others = c.execute(
-        "SELECT e.command, COUNT(*) n FROM events e JOIN event_surfaces s USING(seq) "
-        "WHERE s.surface='other' AND e.kind='tool.post' AND e.command IS NOT NULL "
-        "GROUP BY head(e.command)" if False else
         "SELECT command FROM events e JOIN event_surfaces s USING(seq) "
         "WHERE s.surface='other' AND e.kind='tool.post' AND command IS NOT NULL").fetchall()
     tally: dict[str, int] = {}

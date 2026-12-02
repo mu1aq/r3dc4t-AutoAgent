@@ -46,16 +46,9 @@ def _read_stdin() -> dict:
 
 def _target_env(rundir: Path) -> dict:
     """target.env in one read: the name for the spoiler check, and the interface and
-    address for the listener check."""
-    out: dict[str, str] = {}
-    p = rundir / "target.env"
-    if not p.is_file():
-        return out
-    for line in p.read_text(errors="replace").splitlines():
-        if "=" in line:
-            k, v = line.split("=", 1)
-            out[k.strip()] = v.strip().strip('"')
-    return out
+    address for the listener check. engagement owns the parser; it writes the file."""
+    from redcat import engagement as E
+    return E.target_env(rundir)
 
 
 def _focus(rundir: Path) -> str:
@@ -145,7 +138,7 @@ def _pre(data: dict, rundir: Path, cfg: dict, log: events.Log, tool: str,
         sys.stderr.write(msg + "\n")
         return 2
     if verdict == WARN and msg:
-        log.append("guard.warn", tool=tool, reason=msg[:300])
+        log.append("guard.warn", tool=tool, reason=msg)   # verbatim: a verdict cut mid-sentence is unactionable
         sys.stderr.write(msg + "\n")
     return 0
 
@@ -184,7 +177,7 @@ def _account_post(rundir: Path, cfg: dict, tin: dict, tool: str, cmd: str,
             sig = f"{st['conclusive']['success']}:{loot}"
             if sig != st.get("progress", {}).get("last_fp"):
                 st["progress"] = {"last_fp": sig,
-                                  "last_experiment": st.get("experiments", 0), "stale": 0}
+                                  "last_experiment": st.get("experiments", 0)}
         # debate: writing the reply file hands the turn back to the critic
         if st.get("debate", {}).get("open") and st["debate"].get("turn") == "solver":
             fpath = str(tin.get("file_path") or "")

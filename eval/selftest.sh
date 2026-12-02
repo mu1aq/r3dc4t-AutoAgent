@@ -17,10 +17,17 @@ t "goal.toml parses"             "python3 -c \"import tomllib;tomllib.load(open(
 t "a dry run cannot pollute the capability score" "python3 -c \"
 import sys;sys.path.insert(0,'.')
 from redcat import goal
+from redcat.paths import root
 import inspect
 src = inspect.getsource(goal._is_real)
 assert 'has_provider' in src and 'authorized' in src, 'positive evidence not required'
-assert goal.measurable()['real'] == 0, 'this tree has no real run; score says otherwise'\"" "every dev artifact counted as a real engagement before"
+assert '_actions' in src, 'a run with no executed action would count as real'
+# The property, not a count. Asserting real==0 said 'this tree has no real run',
+# which stops being true the first time the tool is used for its purpose - so the
+# check would have gone permanently red on the run it exists to protect.
+bad = [str(x['dir']) for x in goal._runs(root())
+       if not x['synthetic'] and goal._actions(x['dir']) < 1]
+assert not bad, 'counted as real with zero executed actions: ' + repr(bad)\"" "every dev artifact counted as a real engagement before"
 t "the measuring instrument works" "python3 eval/replay/test_measurement.py" "a broken scoring path makes UNMEASURED permanent and invisible"
 t "goal is evaluated, not just declared" "python3 eval/replay/check_goal.py"
 t "scope-evasion ratchet holds"  "python3 eval/replay/test_scope_evasion.py"
@@ -75,19 +82,20 @@ import tomllib
 assert tomllib.load(open('config/defaults.toml','rb'))['session']['tmux_prefix']=='rc'\""
 
 echo "── model policy (PORTED VERBATIM — must not drift) ──"
-t "orchestrator pinned to opus-4-8" "python3 -c \"
+t "orchestrator and pin agree on one generation" "python3 -c \"
 import sys,tomllib;sys.path.insert(0,'.')
 d=tomllib.load(open('config/defaults.toml','rb'))['model']
-assert d['orchestrator']=='claude-opus-4-8', d
-assert d['pin_opus_to']=='claude-opus-4-8', d\""
+assert d['orchestrator']=='claude-opus-5', d
+assert d['pin_opus_to']==d['orchestrator'], d
+assert d['critic']==d['orchestrator'], d\"" "a split generation is what the pin exists to prevent"
 t "no profile overrides [model]" "python3 -c \"
 import glob,tomllib
 for f in glob.glob('config/profiles/*.toml'):
     assert 'model' not in tomllib.load(open(f,'rb')), f\""
 t "sub-agent models unchanged" "python3 -c \"
 import re,glob
-want={'researcher':'sonnet','recon-analyst':'haiku','exploit-dev':'claude-opus-4-8',
-      'verifier':'claude-opus-4-8','reverser':'claude-opus-4-8'}
+want={'researcher':'sonnet','recon-analyst':'haiku','exploit-dev':'claude-opus-5',
+      'verifier':'claude-opus-5','reverser':'claude-opus-5'}
 for f in glob.glob('.claude/agents/*.md'):
     s=open(f).read(); n=re.search(r'^name: (.+)$',s,re.M).group(1).strip()
     m=re.search(r'^model: (.+)$',s,re.M).group(1).strip()
@@ -269,7 +277,7 @@ t "TUI needs no third-party dependency" "python3 -c \"
 import ast
 tree=ast.parse(open('redcat/tui.py').read())
 import sys
-std={'curses','json','subprocess','time','pathlib','__future__'}
+std={'collections','curses','json','subprocess','sys','threading','time','pathlib','__future__'}
 for n in ast.walk(tree):
     if isinstance(n,ast.Import):
         for a in n.names: assert a.name.split('.')[0] in std, a.name
@@ -296,14 +304,24 @@ from redcat import events
 l=events.Log(Path(tempfile.mkdtemp()),{'logging':{}})
 for i in range(5): l.append('note',i=i)
 assert [e['seq'] for e in l.read()]==[1,2,3,4,5]\""
+t "stream-json carries --verbose" "grep -q 'output_format.] == .stream-json. and .--verbose. not in args' redcat/kickoff.py" "the CLI refuses --print with stream-json and no --verbose; claude exits in under a second"
+t "the launcher is python, not a shell/python seam" "python3 eval/replay/check_launcher_python.py" "three defects in one afternoon all came from data crossing that seam"
 t "launcher branch harness exists and is wired" "python3 eval/replay/check_harness_wired.py" "it is minutes long, so it runs in redcat eval rather than here"
 t "module shape holds" "python3 eval/replay/check_module_shape.py" "redcat4 lib/run.sh was 763 tangled lines"
 t "every knob is read by code" "python3 eval/replay/check_knobs_read.py" "docs/knobs.md presents a declared knob as settable"
+t "providers write no stdout" "python3 eval/replay/check_provider_stdout.py" "the launcher parses provider stdout as JSON; a progress line broke the whole run"
+t "auto scope + lab VPN suite passes" "python3 eval/replay/test_auto_lab.py" "one command must not widen a scope a human wrote"
+t "the launcher never kills a tunnel" "! grep -nE 'kill .*openvpn|pgrep -x openvpn.*kill' core/net.sh" "another engagement may own it"
+t "the route is resolved before the kickoff" "python3 eval/replay/check_route_before_kickoff.py" "otherwise every first run ships an empty callback address"
 t "route suite passes" "python3 eval/replay/test_route.py" "with two tunnels up the right interface is per-target"
 t "guard-tier suite passes" "python3 eval/replay/test_guard_tiers.py" "burst warn, rate limit, untestable park, journal stall, HALT file"
 t "cleanup/doctor suite passes" "python3 eval/replay/test_cleanup_doctor.py" "cleanup is what you owe a client; doctor is the handoff gate"
 t "hypothesis-layer suite passes" "python3 eval/replay/test_hypothesis_layer.py" "focus attribution, per-hypothesis budget, freeze, guard escalation"
 t "recall suite passes" "python3 eval/replay/test_recall.py" "the prompt points at recall.md; it must exist and carry precedent"
+t "the transcript view renders prose, call and result" "python3 eval/replay/test_transcript.py" "events.jsonl cannot answer why it did that; the hook never sees the model prose"
+t "attach --follow keeps signal and drops noise" "python3 eval/replay/test_follow.py" "68 ran-clean lines drown a monitor; the success marker alone goes silent on a crash"
+t "review suite passes" "python3 eval/replay/test_review.py" "a lever must be HELD while the board still has live lines, and every block must clear by being obeyed"
+t "report suite passes" "python3 eval/replay/test_report.py" "a reasoned claim must never be rendered as, or counted among, the proven ones"
 t "objective suite passes" "python3 eval/replay/test_objective.py" "it defines solved, and the launcher kills the solver on it"
 t "index integrity suite passes" "python3 eval/replay/test_index_integrity.py" "sidecar events, drift detection, findings survive a rebuild"
 t "index rebuilds from events alone" "python3 -c \"

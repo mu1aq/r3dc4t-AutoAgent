@@ -176,12 +176,40 @@ redcat --profile pentest-internal run 10.0.0.15 --engagement acme-internal
 ## 4. 지켜보기
 
 ```bash
-redcat attach          # 한 화면: 예산, surface, 이벤트, finding, critic
+redcat attach          # 보드: 예산, surface, finding + 흘러가는 런
+redcat attach --follow # 같은 런을 평문으로 (파이프가 받는 것)
 ```
 
-키: `j`/`k` 이동, `e` 선택한 이벤트의 전체 출력, `f` surface 필터, `F` 필터 해제,
-`p` halt/resume, `r` reindex, `g` gaps, `n` 운영자 노트를 journal과 이벤트 로그에
-주입, `q` 종료.
+가운데 칸은 런이 일어나는 그대로다: 모델의 발화, 인자를 포함한 각 툴 호출, 각 결과,
+각 guard 판정. 위가 오래된 것, 아래가 최신. 모든 줄이 **누가** 했는지(`[main]`, 또는
+`[researcher]`·`[exploit-dev]` 같은 서브에이전트 이름)와 **어떤 종류**의 작업인지
+(`exec`·`read`·`write`·`web`·`agent`·`plan`·`other`)를 말한다.
+
+```
+● 12:15:58 [main]        exec  Bash(cat > /tmp/phase5.py <<'PY' ...)
+  ⎿ == phase 5: where exactly does it fail? ==
+    MSKRB5 7-byte junk (timing ctl)   0xc0000016 MORE_PROCESSING_REQUIRED
+● 12:16:07 [exploit-dev] web   WebSearch(MS-NEGOEX NEGO_MESSAGE layout)
+‼ 12:16:10Z guard.warn Bash H14 has used 125/36 of its attempt budget
+```
+
+`●` 모델의 발화 또는 툴 호출, `✻` thinking, `⎿` 돌아온 것, `‼` 하네스 자신의 판정.
+guard 판정은 로그에서는 괘선으로 둘러싼 여러 줄 배너인데, 두 번의 발생 사이에
+달라지는 첫 줄만 찍는다.
+
+키: `t` 가운데 칸을 라이브 런 ↔ 분류된 이벤트 행으로 전환, `j`/`k` 런 스크롤(이벤트
+행에서는 선택), `e` 선택한 이벤트의 전체 출력(이벤트 행에서만), `f` surface 필터,
+`F` 필터 해제, `p` halt/resume, `r` reindex, `g` gaps, `n` 운영자 노트를 journal과
+이벤트 로그에 주입(ESC 취소), `q` 종료.
+
+파이프에는 그릴 터미널이 없으므로 `redcat attach`가 같은 스트림을 평문으로 찍는다.
+이스케이프 코드가 없어서 로그와 `grep`이 깨끗하다:
+
+```bash
+redcat attach | grep -a "guard.block"      # 모든 거부
+redcat attach --brief                      # 필드당 160자로 자름
+redcat attach --no-thinking                # 모델의 thinking 제외
+```
 
 평문을 선호하면:
 
@@ -225,7 +253,7 @@ redcat findings --add --type sqli --severity high \
   --remediation "쿼리를 파라미터화할 것"
 ```
 
-`--evidence` 숫자는 로그의 이벤트 순번입니다. `redcat attach`가 `#121` 형태로
+`--evidence` 숫자는 로그의 이벤트 순번입니다. `redcat attach`에서 `t`를 누르면 `#121` 형태로
 보여줍니다. 증거 없는 주장은 리포트에 들어갈 수 없고, 그게 설계 의도입니다.
 
 ## 7. 끝난 뒤
@@ -322,7 +350,7 @@ never touched (enumeration gaps)
 F90069d82 [high/confirmed] SQL injection in /api/campaigns id parameter
   target=10.10.11.42 surface=web evidence=124
 ```
-`evidence=124`는 이벤트 순번입니다. `redcat attach`가 `#124`로 보여주고,
+`evidence=124`는 이벤트 순번입니다. `redcat attach`에서 `t`를 누르면 `#124`로 보여주고,
 `redcat report`가 각각을 타임스탬프·명령·결과 분류로 해석합니다. 증거 없는 finding은
 존재할 수 없습니다.
 

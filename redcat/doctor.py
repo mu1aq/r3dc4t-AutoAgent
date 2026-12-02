@@ -222,14 +222,8 @@ def fix(r: Path | None = None) -> list[str]:
         if "/home/" in s.read_text():
             td = s.parent.parent
             try:
-                from . import config as C, engagement as E
-                cfg = C.load_frozen(td)
-                rel = os.path.relpath(r / "core/hook.py", td)
-                import json
-                s.write_text(json.dumps({"hooks": {
-                    ph: [{"matcher": "", "hooks": [{"type": "command",
-                          "command": f'python3 "$CLAUDE_PROJECT_DIR/{rel}" {ph[:3].lower()}'}]}]
-                    for ph in ("PreToolUse", "PostToolUse")}}, indent=2) + "\n")
+                from . import engagement as E
+                E.write_hook_settings(td, r)
                 done.append(f"rewrote relative hook path: {s.relative_to(r)}")
             except Exception as e:
                 done.append(f"could not fix {s}: {e}")

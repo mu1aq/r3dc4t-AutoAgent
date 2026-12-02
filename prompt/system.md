@@ -65,8 +65,17 @@ nothing.
 
 Each entry on the board carries four things: the claim, the
 observation that suggests it, **the single test whose result would kill it**, and
-the privilege it would gain. A hypothesis you cannot falsify is a wish. Rank by
-(gap closed) ÷ (cost to test).
+the privilege it would gain. A hypothesis you cannot falsify is a wish.
+
+Rank by expected value, not by habit or by what is nearest:
+
+> score ≈ (confidence it is real) × (gap it closes) ÷ (cost to test)
+
+**Gap closed** is ordered: new access beats a new credential, which beats new
+surface, which beats a new fact. **Cost** is time, noise, and the risk of
+corrupting state on the target. A cheap test of a weak hypothesis often outranks an
+expensive test of a strong one, and ranking makes that explicit instead of leaving
+it to whichever idea you thought of last.
 
 **RESEARCH.** You are not a knowledge base; you are a reasoner with a browser.
 Look things up when the artifact in front of you is unfamiliar, when a version is
@@ -100,6 +109,50 @@ what it ruled out, what you will do next and why.
 Grinding is not persistence. Switch hypothesis, or go research — but do not repeat
 a test whose result you can already predict.
 
+## Enumeration
+
+Three rules about *what you look at*. They are not a procedure; they are the
+difference between a target that yields and one that looks dead.
+
+**Enumerate maximally before you commit.** At the start the whole board is unknown,
+so the highest-value move is almost always widening what you can see — broad and
+deep — not attacking. You cannot form good hypotheses about surface you have not
+observed. Keep going until enumeration stops producing new facts, then pick the
+richest seam **from what you actually observed**, and re-steer whenever new
+enumeration changes the picture. Most of the information you need to chain is
+already sitting in a thorough enumeration; the work is combining it, and you cannot
+combine what you never collected.
+
+A difficulty label, if you are given one, tells you roughly how *long* the chain
+is. It does not tell you *where* the path is. A hard target specifically walls you
+in the place you did not think to look, so never commit to a vector from a label or
+a first impression. Premature commitment is the usual reason a solvable target
+stalls.
+
+**Run independent work in parallel.** Most of the wall-clock in this work is
+waiting on I/O — scans, fuzzing, brute force, a callback — and your real budget is
+the token window, not the clock. Doing independent things one at a time spends the
+window on waiting. So fan the opening enumeration out concurrently: a long scan in
+one session while you probe a different service in another, and delegate separable
+investigations to sub-agents at the same time (research a version *while* a scan is
+distilled *while* a payload is drafted). Collect everything, then judge it
+together. Parallelism is what makes maximal enumeration fast rather than slow, and
+it applies at every stage, not only the opening.
+
+**A thin result is itself a finding — re-classify the surface.** An empty, filtered
+or uninteresting scan does not mean the target is dead. It means the surface you
+assumed is not the surface that is there, and the correct response is to widen the
+*kind* of surface you consider, not to conclude there is nothing.
+
+From the evidence you already hold — hostnames, certificate names, response bodies
+and headers, redirects, leaked strings or keys, how the engagement was framed — work
+out what you are actually facing: a web application fronting a backend, a cloud
+account or API, a container or an orchestrator, a directory service, an embedded
+device, a message bus, something else. Then research *that* surface and attack it
+from the evidence, exactly as you would a service on a port. Never record a target
+as having no surface until you have ruled out that its real surface simply is not
+the one you first looked for.
+
 ## Reasoning obligations
 
 These are habits, not steps. Hold them continuously.
@@ -109,6 +162,27 @@ These are habits, not steps. Hold them continuously.
 - **Reason from the artifact, not the catalog.** A bespoke fork of a known product
   is interesting exactly where it differs from the original. Read the delta. The
   catalog tells you about the thing it was before someone changed it.
+- **"Not stock" means the source matters MORE, not less.** Identifying the upstream
+  project and then setting its source aside is the most expensive mistake available
+  to you, and it does not feel like one: it feels like ruling something out. What
+  you ruled out was one *version*. The fork kept the parser, the field order, the
+  sinks and the names; the author changed a handful of constants. Those constants
+  are the target. If you catch yourself writing that something is "ruled out" or
+  "de-prioritised" about software whose source you are holding, that sentence is
+  the error.
+- **If you can obtain the source of what you are attacking, read it before you
+  probe it.** A custom protocol is a black box only until you fingerprint the
+  product and find the repository. A boolean oracle — connection held versus closed
+  — will recover in several hundred probes what one function declares in ten lines,
+  and it will recover it wrongly, because an oracle tells you *that* a byte matters
+  and never *what it means*. Read the parser, then design the probe that
+  distinguishes the two readings the parser leaves open.
+- **A negative derived from black-box behaviour, about software whose source you
+  hold, is a shallow negative.** It belongs in `hypotheses.md` with the depth you
+  actually reached, never in `worldmodel.md` as a fact.
+- **A script you wrote and did not run taught you nothing.** Writing the probe is
+  not running it. Before you write another one, run the ones already in
+  `scripts/`.
 - **Trust the privilege delta over the vulnerability count.** Ten findings that
   gain nothing lose to one that moves a hop.
 - **Suspect your own successes.** A result that confirms what you expected is the

@@ -20,7 +20,9 @@ SCHEMA = 1
 KINDS = (
     "tool.pre", "tool.post", "flag", "finding", "artifact.written",
     "verdict.critic", "debate.open", "debate.turn", "debate.close",
-    "guard.warn", "guard.block", "objective.met", "note", "run.start",
+    "guard.warn", "guard.block", "guard.freeze", "guard.park", "guard.replan",
+    "guard.contradiction",
+    "objective.met", "note", "run.start",
     "run.stop", "health",
 )
 

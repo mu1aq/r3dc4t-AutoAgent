@@ -34,9 +34,19 @@ def _flags(rundir: Path) -> dict:
     return out
 
 
-def _accepted(rundir: Path) -> set[str]:
-    p = rundir / "logs/.accepted"
+def accepted(rundir: Path) -> set[str]:
+    """Proof kinds the provider has ACCEPTED. The file has one owner: this module
+    decides what "done" means, so it owns the record of what was accepted."""
+    p = Path(rundir) / "logs/.accepted"
     return set(p.read_text().split()) if p.is_file() else set()
+
+
+def mark_accepted(rundir: Path, kind: str) -> None:
+    p = Path(rundir) / "logs/.accepted"
+    p.write_text(" ".join(sorted(accepted(rundir) | {kind})))
+
+
+_accepted = accepted
 
 
 def _findings(rundir: Path, cfg: dict) -> int:
@@ -77,7 +87,6 @@ def status(rundir: Path | str, cfg: dict) -> dict:
         return {"kind": kind, "need": want, "have": proven,
                 "done": bool(want) and len(proven) == len(want)}
     if kind == "coverage":
-        from . import index
         db = rundir / cfg.get("logging", {}).get("index", "logs/index.db")
         need = obj.get("min_findings", 1)
         n = _findings(rundir, cfg)

@@ -66,6 +66,15 @@ not mistaken for targets.
 If the agent believes a host is in scope and the hook disagrees, it is instructed
 to say so in its blocker. **You** edit the scope; it never does.
 
+Two places an address is **described** rather than reached, and so is not read as a
+destination: the body of a heredoc fed to a pure writer (`cat > journal.md <<EOF`,
+never `bash <<EOF`), and the prose flags of a local bookkeeping command
+(`redcat findings --add --detail "the DC named 10.8.1.1 as its own interface"`).
+Both exemptions are gated on the command word, not on the text: a second command,
+a substitution, or a flag that names a host (`--target-host`) puts the whole string
+back under the check. Recording what a target leaked is not touching what it
+leaked, and blocking it means the evidence cannot be written down.
+
 ## Before a real engagement
 
 1. `redcat doctor` — no blockers.

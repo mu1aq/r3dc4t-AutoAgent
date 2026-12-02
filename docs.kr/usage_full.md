@@ -1,4 +1,4 @@
-<!-- translated-from: docs/usage_full.md@5d8d60a28f42 -->
+<!-- translated-from: docs/usage_full.md@1889c2ca899d -->
 
 # 전체 사용법
 
@@ -25,7 +25,10 @@ redcat --profile pentest-internal run 10.0.0.15
 
 ### `redcat init`
 `.env.example`에서 `.env`를 0600으로 만들고, `claude setup-token` 실행을 제안하고,
-붙여넣은 토큰을 저장하고, `var/state`·`var/har`·`var/engagements`를 만듭니다.
+붙여넣은 토큰을 저장하고, `var/state`·`var/har`·`var/vpn`·`var/engagements`를 만듭니다.
+`.ovpn` 프로필은 `var/vpn/`에 두고 `engagement.toml`의 `[network].vpn`으로 이름을
+지정합니다(`.env`의 `HTB_OVPN`이 폴백). `var/`는 통째로 gitignore이고 `*.ovpn`이
+따로 한 번 더 걸려 있어, 거기 둔 프로필은 커밋될 수 없습니다.
 `--yes`는 확인 질문을 건너뜁니다. 기존 `.env`는 절대 덮지 않습니다.
 
 ### `redcat doctor [--fix] [--quiet]`
@@ -169,7 +172,19 @@ hook이 발사되지 않으면 런처가 **중단**합니다. 아무것도 기�
 집행되지 않았을 것이기 때문입니다.
 
 ### `redcat attach [target]`
-라이브 보드. 키는 [quick_usage.md](quick_usage.md#4-지켜보기) 참조.
+라이브 보드: 예산, surface, finding, critic, 그리고 런 자체를 흘리는 가운데 칸 —
+모델의 발화, 인자를 포함한 모든 툴 호출, 모든 결과, 모든 guard 판정. 위가 오래된
+것, 아래가 최신이다. `t`가 그 칸을 분류된 이벤트 행으로 바꾸고, 거기서는 `j/k`가
+선택, `e`가 그 이벤트의 전체 출력을 연다. 스트림에서는 `j/k`가 과거로 스크롤한다.
+나머지 키는 그대로.
+
+터미널이 없으면 — 또는 `--follow`를 주면 — 같은 스트림이 평문으로 찍힌다. 그래서
+`redcat attach | grep`이 동작한다. `--brief`는 필드당 160자로 자르고 얼마나 버렸는지
+밝히며, `--no-thinking`은 모델의 thinking을 뺀다.
+
+트랜스크립트는 `logs/session_*.log`(런처의 stream-json), 판정은 `logs/events.jsonl`에서
+온다. 재기동하면 다음 attempt의 로그를 따라간다. 전체 키는
+[quick_usage.md](quick_usage.md#4-지켜보기) 참조.
 
 ### `redcat status [target] [--gaps]`
 1회성: 타깃, **타깃에 닿는 인터페이스와 그 링크 위의 우리 주소**, 프로파일, objective

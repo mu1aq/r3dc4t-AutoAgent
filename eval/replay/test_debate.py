@@ -63,7 +63,7 @@ def main() -> int:
     log = events.Log(d, CFG)
     calls = {"n": 0}
 
-    def mock_ask(cfg, sysf, prompt, timeout=600):
+    def mock_ask(cfg, sysf, prompt, timeout=600, **kw):
         calls["n"] += 1
         return 0, "RESOLVED — agreed the surface is untested, not exhausted."
     critic.ask = mock_ask
@@ -97,7 +97,7 @@ def main() -> int:
     critic.claim_debate(d3, "S1", "q")
     log3 = events.Log(d3, CFG)
 
-    def mock_never_resolve(cfg, sysf, prompt, timeout=600):
+    def mock_never_resolve(cfg, sysf, prompt, timeout=600, **kw):
         return 0, "And what evidence supports that?"
     critic.ask = mock_never_resolve
 

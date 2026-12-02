@@ -1,4 +1,4 @@
-<!-- translated-from: docs/developers.md@0efc72d91fb2 -->
+<!-- translated-from: docs/developers.md@47690c9eccb7 -->
 
 # 개발자 문서
 
@@ -88,7 +88,8 @@ redcat run <target>
   ├─ engagement.scaffold_target         메모리 seed, 상대 hook, config.json
   ├─ state.reset_transient              손으로 쓴 rm 목록이 아니라 함수 하나
   ├─ journal 회전                        각 resume의 재수화를 경계
-  ├─ rc_askpass_setup / rc_vpn_ensure   sudo -A 배선, 터널 + 도달성 프로브
+  ├─ rc_vpn_ensure                      터널 + 도달성 프로브 (sudo -A 배선은
+  │                                     redcat/session.py로 이동)
   ├─ 사이드카 (tmux)
   │    rc_<t>_critic   redcat/critic.py   리뷰어 1개 + debate 드라이버
   │    rc_<t>_watch    redcat/watch.py    flag, health, status, recall
@@ -347,12 +348,52 @@ blocker가 `MAX_RESTARTS`까지 재실행됩니다.
 | `redcat/prune.py` | blob 보존정책. 증거는 절대 제거 안 됨 |
 | `redcat/doctor.py` | 핸드오프 게이트: 선언된 모든 의존성 프로브 |
 | `redcat/goal.py` | `config/goal.toml` 기준 프로젝트 채점 |
-| `redcat/tui.py` | 라이브 보드 (curses, 표준 라이브러리만) |
+| `redcat/tui.py` | 라이브 보드 (curses, 표준 라이브러리만). 가운데 칸이 런 자체를 흘린다 |
+| `redcat/transcript.py` | `logs/session_*.log`(stream-json)를 읽는다: 모델의 발화, 각 호출, 각 결과 |
+| `redcat/stream.py` | `redcat attach`의 파이프 안전한 줄 단위 출력: 트랜스크립트 + 하네스 자신의 판정 |
 | `redcat/cli.py` | 단일 진입점. 로직이 아니라 디스패치 표 |
 | `core/hook.py` | 강제 로깅과 유일한 집행 호출 지점 |
-| `core/run_loop.sh` | 복원력 있는 런치 루프 |
-| `core/critic.sh`·`session.sh`·`net.sh` | 사이드카 기동, tmux, sudo·VPN 프리플라이트 |
+| `core/run_loop.sh` | 5줄 shim. `redcat/launch.py`를 exec하는 것 외에 아무것도 하지 않습니다 |
+| `redcat/launch.py` | 복원력 있는 런치 루프: 재기동, usage 백오프, dead-attempt 중단, 워치독 |
+| `redcat/kickoff.py` | solver가 기동 시 받는 내용과, 재개 때 다시 읽는 저널 분량 |
+| `redcat/session.py` | OS 동작: tmux 세션, TTY 없는 `sudo -A`, VPN과 route |
+| `core/critic.sh`·`net.sh` | critic 사이드카 진입점, VPN 프리플라이트 |
 | `providers/htb.py`·`generic.py` | 플랫폼 메커니즘, HAR 기반 엔드포인트 발견 |
+
+## 뷰가 둘인 이유
+
+`logs/events.jsonl`은 분류된 진실이다: 모든 툴 호출과 그 결과, 그리고 그렇게 분류한
+이유. 하지만 agent가 **왜** 그렇게 했는지는 답하지 못한다 — 훅은 툴 호출에만 걸리므로
+모델 자신의 산문은 거기 닿지 않는다. 런처는 처음부터 stream-json 대화 전문을
+`logs/session_*.log`에 써 왔고, 그 파일을 읽는 코드가 없었을 뿐이다.
+
+`redcat attach`는 둘을 함께 읽어 **일어난 순서대로** 찍는다.
+
+| 출처 | 모듈 | 담는 것 |
+|---|---|---|
+| `logs/session_*.log` | `redcat/transcript.py` | 모델의 발화와 thinking, 인자를 포함한 모든 툴 호출, 모든 결과 |
+| `logs/events.jsonl` | `redcat/stream.py` | guard 판정, flag, finding, critic 판정, 운영자 노트 |
+
+뷰 레이어가 결정하는 것 넷. 전부 먼저 관측된 결함이다.
+
+* **귀속.** 서브에이전트의 레코드는 자신을 띄운 `Task` 호출의 `parent_tool_use_id`를
+  들고 있고, 그 호출이 `subagent_type`을 선언했다. 매핑은 파일을 읽으며 만들어지므로,
+  첫 화면에서는 모든 레코드를 **파싱**하되 마지막 `backlog`개만 **출력**한다 —
+  agent 이름을 선언하는 `Task` 호출은 보통 창 위쪽에 있어서, 그냥 건너뛰면 그 작업이
+  전부 `[sub]`로 찍혔다.
+* **호출의 종류.** `transcript.py`의 `CATEGORY`가 툴을 `exec`·`read`·`write`·`web`·
+  `agent`·`plan`으로 묶는다. 목록에 없는 툴은 `other`로 떨어지되 여전히 보인다:
+  새 툴이 보이지 않게 되어서는 안 된다.
+* **색, 그리고 터미널에서만.** `sys.stdout.isatty()`가 가른다. 파이프에 찍힌 이스케이프
+  코드는 그걸 만든 세션보다 오래 살아남으므로 로그와 `grep`에는 평문만 간다. curses는
+  SGR을 못 그리므로 보드는 무색 피드를 받아 줄 선두 기호로 색을 고른다(`stream_attr`).
+* **stdout 하나, 생산자 둘.** 트랜스크립트와 이벤트 피드는 별도 스레드로 돈다.
+  `print()`는 여러 줄 문자열에 대해 원자적이지 않아서, `stream.follow`의 락이 없으면
+  툴 결과가 guard 판정 한가운데로 끼어든다.
+
+기본은 전부 verbose다 — 결과 전문, 블롭 해석 포함. `--brief`는 필드당 160자로 자르되
+**얼마나 버렸는지 함께 찍는다**. 잘린 크기를 숨기는 절단은 분류를 "믿어야만 하는 것"으로
+만든다.
 
 ## 확장 지점
 
@@ -368,6 +409,7 @@ blocker가 `MAX_RESTARTS`까지 재실행됩니다.
 | "완료"의 의미 | `redcat/objective.py` |
 | 의존성 | `config/toolchain.toml`, 선택적이면 `loses:` 포함 |
 | 라이브 보드 | `redcat/tui.py` (curses, 표준 라이브러리만) |
+| `redcat attach`가 찍는 것 | `redcat/transcript.py`(트랜스크립트) + `redcat/stream.py`(판정, 그리고 무엇이 찍을 값어치가 있는지) |
 | 어느 인터페이스가 타깃에 닿는지 | `redcat/route.py` |
 | 도구 부재의 대가, 도구를 찾는 이름 | `config/toolchain.toml` (`loses:`, `find`) |
 

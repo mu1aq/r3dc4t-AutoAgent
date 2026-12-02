@@ -20,7 +20,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, events, index, state
+from . import config, events, index, review, state
 from .paths import run_root
 
 VERDICT_TAGS = ("DEBATE: PASS", "DEBATE: OPEN", "RESOLVED", "ON-TRACK")
@@ -66,15 +66,13 @@ def digest(rundir: Path, cfg: dict, limit: int = 40) -> str:
             "ORDER BY seq DESC LIMIT ?", (limit,)).fetchall()
         for r in reversed(rows):
             out.append(f"  #{r['seq']} [{r['cls']}/{r['reason']}] {(r['command'] or '')[:130]}")
-        c.close()
-    if c:
-        pass
     # the critic's own history, so it can move to the next weakest claim instead of
-    # asking the same question again
+    # asking the same question again. Same connection: a second connect() to the
+    # database already open above was left behind by a merge, along with an `if c:
+    # pass` no-op where its close used to be.
     try:
-        c2 = index.connect(db) if db.exists() else None
-        if c2:
-            rows = c2.execute(
+        if c:
+            rows = c.execute(
                 "SELECT seq,ts,extra FROM events WHERE kind IN "
                 "('verdict.critic','debate.open','debate.close') "
                 "ORDER BY seq DESC LIMIT 6").fetchall()
@@ -85,9 +83,10 @@ def digest(rundir: Path, cfg: dict, limit: int = 40) -> str:
                     body = (x.get("text") or x.get("question") or
                             x.get("outcome") or "")
                     out.append(f"  #{r['seq']} {r['ts']} {str(body)[:220]}")
-            c2.close()
     except Exception:
         pass
+    if c:
+        c.close()
 
     for name in ("worldmodel.md", "hypotheses.md"):
         p = rundir / name
@@ -101,7 +100,8 @@ def digest(rundir: Path, cfg: dict, limit: int = 40) -> str:
 
 
 # ── model call ───────────────────────────────────────────────────────────────
-def ask(cfg: dict, system_file: Path, prompt: str, timeout: int = 600) -> tuple[int, str]:
+def ask(cfg: dict, system_file: Path, prompt: str, timeout: int = 600,
+        cwd: Path | None = None) -> tuple[int, str]:
     model = cfg["model"]["critic"]
     argv = ["claude", "-p", prompt, "--model", model,
             "--append-system-prompt", system_file.read_text(),
@@ -110,7 +110,11 @@ def ask(cfg: dict, system_file: Path, prompt: str, timeout: int = 600) -> tuple[
     env = dict(os.environ)
     env.pop("ANTHROPIC_API_KEY", None)
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env)
+        # cwd explicitly: inheriting it made the call depend on where the tmux
+        # server happened to be started, and a deleted directory there killed the
+        # critic three calls later.
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+                           env=env, cwd=str(cwd) if cwd else None)
         return p.returncode, (p.stdout or p.stderr or "").strip()
     except subprocess.TimeoutExpired:
         return 124, "critic call timed out"
@@ -207,7 +211,7 @@ def drive_debate(rundir: Path, cfg: dict, log: events.Log, sysf: Path) -> str:
             "correctly — answer with RESOLVED and one line of what is now agreed. "
             "Otherwise ask ONE further question, the strongest one, citing the specific "
             "evidence. Never supply a technique or a next step.")
-        rc, text = ask(cfg, sysf, prompt)
+        rc, text = ask(cfg, sysf, prompt, cwd=rundir)
         transcript.open("a").write(f"\n### round {rnd} — critic\n{text}\n")
         log.append("debate.turn", round=rnd, actor="critic", text=text[:2000])
         if rc != 0 or "RESOLVED" in text.upper():
@@ -338,6 +342,14 @@ def _publish(rundir: Path, log: events.Log, tick: int, tag: str,
     return True
 
 
+def _act(rundir: Path, cfg: dict, log: events.Log, text: str) -> None:
+    """Everything a verdict does mechanically: FREEZE/GUARD, then PARK/REPLAN."""
+    focus = state.read(rundir).get("current_hypothesis", "")
+    for act in apply_levers(rundir, cfg, log, text, focus) + \
+            review.apply(rundir, cfg, log, text):
+        sys.stderr.write(f"[critic] {act}\n")
+
+
 def loop(rundir: str | Path, once: bool = False) -> int:
     rundir = Path(rundir).resolve()
     root = run_root(rundir)
@@ -361,32 +373,41 @@ def loop(rundir: str | Path, once: bool = False) -> int:
             continue
         tick += 1
         db = rundir / cfg["logging"]["index"]
-        signals = []
+        signals, claim = [], None
+        review.settle(rundir, log)
+        cand = (None if st.get("critic", {}).get("consistency_done")
+                else review.contradiction(rundir, cfg))
         if db.exists():
             try:
                 c = index.connect(db)
                 signals = index.stuck_signals(c, st, cfg)
+                claim = index.claim_to_review(
+                    c, st.get("critic", {}).get("last_claim_seq", 0))
                 c.close()
             except Exception:
-                signals = []
+                signals, claim = [], None
         dg = digest(rundir, cfg)
         if signals:
             names = ", ".join(s["signal"] for s in signals)
             detail = "\n".join(f"- {s['signal']}: {s['detail']}" for s in signals)
-            prompt = (
-                f"A context-blind prefilter tripped: {names}\n{detail}\n\n"
-                "A threshold cannot tell deep enumeration from grinding, so YOU decide. "
-                "Read the evidence below. If the solver is genuinely stuck, reply with "
-                "'DEBATE: OPEN' then ONE question — the strongest one — citing the specific "
-                "evidence behind it. If this is legitimately deep work, reply "
-                "'DEBATE: PASS' and one line saying what convinced you.\n\n" + dg)
-            rc, text = ask(cfg, sysf, prompt)
+            # A signal that names WHY something failed gets a different question from
+            # one that only counts effort: a cause calls for a decision.
+            if any(x["signal"] in review.CAUSE_SIGNALS for x in signals):
+                prompt = review.cause_prompt(names, detail, dg)
+            else:
+                prompt = (
+                    f"A context-blind prefilter tripped: {names}\n{detail}\n\n"
+                    "A threshold cannot tell deep enumeration from grinding, so YOU "
+                    "decide. Read the evidence below. If the solver is genuinely "
+                    "stuck, reply with 'DEBATE: OPEN' then ONE question — the "
+                    "strongest one — citing the specific evidence behind it. If this "
+                    "is legitimately deep work, reply 'DEBATE: PASS' and one line "
+                    "saying what convinced you.\n\n" + dg)
+            rc, text = ask(cfg, sysf, prompt, cwd=rundir)
             ok = _publish(rundir, log, tick, names, rc, text, signals=names)
             failures = 0 if ok else failures + 1
             if ok:
-                focus = state.read(rundir).get("current_hypothesis", "")
-                for act in apply_levers(rundir, cfg, log, text, focus):
-                    sys.stderr.write(f"[critic] {act}\n")
+                _act(rundir, cfg, log, text)
             if rc == 0 and "DEBATE: OPEN" in text.upper():
                 q = text.split("DEBATE: OPEN", 1)[-1].strip() or text
                 if claim_debate(rundir, names, q[:4000],
@@ -395,18 +416,37 @@ def loop(rundir: str | Path, once: bool = False) -> int:
                         f"\n## opened @ {events.utc()} signal={names}\n{q}\n")
                     log.append("debate.open", signal=names, question=q[:2000])
                     drive_debate(rundir, cfg, log, sysf)
-        else:
-            prompt = ("Routine review. Find the WEAKEST claim in the evidence below and ask "
-                      "about it. Do not praise; an unconditional 'on track' teaches nothing. "
-                      "If nothing is weak, answer 'ON-TRACK' plus the one assumption you would "
-                      "most want tested next.\n\n" + dg)
-            rc, text = ask(cfg, sysf, prompt)
-            ok = _publish(rundir, log, tick, "routine", rc, text)
+        elif cand:
+            # Once per run, and before any claim review: a contradicted foundation
+            # makes every later question the wrong one.
+            rc, text = ask(cfg, sysf, review.contradiction_prompt(cand, dg), cwd=rundir)
+            ok = _publish(rundir, log, tick, "consistency", rc, text)
             failures = 0 if ok else failures + 1
             if ok:
-                focus = state.read(rundir).get("current_hypothesis", "")
-                for act in apply_levers(rundir, cfg, log, text, focus):
-                    sys.stderr.write(f"[critic] {act}\n")
+                _act(rundir, cfg, log, text)
+                with state.locked(rundir) as s2:
+                    s2.setdefault("critic", {})["consistency_done"] = True
+        else:
+            # A quiet tick alternates between reviewing effort and attacking a result.
+            # Until this existed the critic never once asked whether a recorded
+            # success was TRUE, only whether the solver looked stuck.
+            every = max(1, int(cfg["critic"].get("claim_review_every", 2)))
+            kind = "claim" if claim and tick % every == 0 else "routine"
+            if kind == "claim":
+                prompt = review.claim_prompt(claim, dg)
+            else:
+                prompt = ("Routine review. Find the WEAKEST claim in the evidence below "
+                          "and ask about it. Do not praise; an unconditional 'on track' "
+                          "teaches nothing. If nothing is weak, answer 'ON-TRACK' plus "
+                          "the one assumption you would most want tested next.\n\n" + dg)
+            rc, text = ask(cfg, sysf, prompt, cwd=rundir)
+            ok = _publish(rundir, log, tick, kind, rc, text)
+            failures = 0 if ok else failures + 1
+            if ok:
+                _act(rundir, cfg, log, text)
+                if kind == "claim":
+                    with state.locked(rundir) as s2:
+                        s2.setdefault("critic", {})["last_claim_seq"] = claim["seq"]
         if failures >= MAX_CONSECUTIVE_FAILURES:
             # A critic that cannot reach a model is not a critic. Stop rather than
             # spin: the hunt continues without review, and the operator sees why in

@@ -24,26 +24,12 @@ def _provider(cfg: dict):
 
 
 def _target(rundir: Path) -> dict:
-    out: dict[str, str] = {}
-    p = rundir / "target.env"
-    if p.is_file():
-        for line in p.read_text().splitlines():
-            if "=" in line:
-                k, v = line.split("=", 1)
-                out[k] = v.strip().strip('"')
-    return out
+    from . import engagement as E
+    return E.target_env(rundir)   # engagement writes target.env, so it parses it
 
 
-def _accepted(rundir: Path) -> set[str]:
-    p = rundir / "logs/.accepted"
-    return set(p.read_text().split()) if p.is_file() else set()
-
-
-def _mark_accepted(rundir: Path, kind: str) -> None:
-    p = rundir / "logs/.accepted"
-    cur = _accepted(rundir)
-    cur.add(kind)
-    p.write_text(" ".join(sorted(cur)))
+# objective owns logs/.accepted: it is the module that decides what "done" means
+from .objective import accepted as _accepted, mark_accepted as _mark_accepted
 
 
 def flag_watcher(rundir: Path, cfg: dict, log: events.Log, stop: threading.Event) -> None:
@@ -110,15 +96,7 @@ def _record_route(rundir: Path, ip: str, log: events.Log) -> dict:
     per-target, and more than one tunnel is normal — a lab and a client VPN, or a
     Pro Lab and a machine, can be up at the same time."""
     from . import route
-    r = route.route_for(ip)
-    p = rundir / "target.env"
-    if not p.is_file():
-        return r
-    body = [l for l in p.read_text().splitlines()
-            if not l.startswith(("tun_dev=", "tun_ip=", "tun_gw="))]
-    body += [f'tun_dev="{r.get("dev","")}"', f'tun_ip="{r.get("src","")}"',
-             f'tun_gw="{r.get("via","")}"']
-    p.write_text("\n".join(body) + "\n")
+    r = route.write_tun(rundir, ip)
     log.append("health", state="route", ip=ip, dev=r.get("dev") or None,
                src=r.get("src") or None,
                index_text=route.describe(ip))

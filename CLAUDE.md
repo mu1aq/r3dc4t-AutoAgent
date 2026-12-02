@@ -38,12 +38,18 @@ keeps their proven engine and replaces the data and config layers.
 - **Config is the schema.** Every knob lives in `config/defaults.toml` with a
   comment, and is read from the frozen `config.json`, never from the environment.
   Adding a knob means one edit, not three.
-- **Model settings are off limits.** `[model]` in `defaults.toml` and the `model:`
-  lines in `.claude/agents/*.md` are ported verbatim and asserted by the selftest.
-  Do not tune them while changing anything else.
+- **Model settings change only on purpose.** `[model]` in `defaults.toml` and the
+  `model:` lines in `.claude/agents/*.md` are asserted by the selftest, which also
+  asserts that the orchestrator, the critic and every opus sub-agent are the SAME
+  generation — a split is what the pin exists to prevent. Do not tune them while
+  changing anything else; change them in a commit that does nothing but that.
 - **Prompt is prose, code is plumbing.** To change how the agent thinks, edit
-  `prompt/system.md`. Keep it under ~12 KB and keep attack procedures out of it;
-  the selftest enforces both.
+  `prompt/system.md`. The selftest enforces two things: it stays under 20 KB, and it
+  carries no attack procedure. Those are the only limits. An earlier ~12 KB rule here
+  was tighter than the test and cost the prompt its strategic reasoning — ranking by
+  expected value, enumerating maximally before committing, running independent work
+  in parallel, re-classifying a surface after a thin result. Reasoning obligations
+  belong in the prompt however long they run; only procedures are banned.
 - **No playbooks.** `.claude/skills/redcat/` routes by *question*. A command may
   enter `recipes/` only when the failure it prevents was classified mechanical
   (tooling/encoding), never when a hypothesis was refuted.
@@ -67,6 +73,7 @@ keeps their proven engine and replaces the data and config layers.
 | a new lab/platform | `providers/<name>.py`, five functions |
 | what the critic asks / when it opens a debate | `prompt/roles/critic.md`, `redcat/critic.py` |
 | the live board | `redcat/tui.py` (curses, stdlib only — no new dependency) |
+| what `redcat attach` prints | `redcat/stream.py` (which events are worth a line) and `redcat/transcript.py` (how a stream-json record reads) |
 | what gets promoted to a recipe | `redcat/learn.py` `MECHANICAL` |
 | what "done" means | `redcat/objective.py` |
 | a dependency | `config/toolchain.toml`, with a `loses:` note if optional |
@@ -87,6 +94,11 @@ keeps their proven engine and replaces the data and config layers.
   `prompt.replace_acknowledged`.
 - `redcat/tui.py` must route every screen write through `_put`; a raw `addnstr`
   crashes on the bottom-right cell and takes the whole board down.
+- The view layer has two producers and one stdout. `print()` is not atomic across a
+  multi-line string, so `stream.follow` holds a lock — without it a tool result lands
+  inside a guard verdict. Colour is gated on `sys.stdout.isatty()`: escape codes in a
+  pipe outlive the session, and curses cannot render SGR at all, so the board takes a
+  colourless feed and colours by line mark instead.
 - Watchers exit on `state["watchers_stop"]`, never on a `.stop` file — a stale one
   is what silently killed every redcat4 watcher at t=0 on resume.
 - The hook runs twice per tool call (~65 ms each, vs 47 ms for the predecessor's

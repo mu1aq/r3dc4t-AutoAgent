@@ -88,6 +88,65 @@ CASES = [
     ("cve research ok",       "WebSearch", "", {"query": "CVE-2024-21413 outlook exploit"}, {}, "allow"),
     ("spoiler word alone ok", "WebSearch", "", {"query": "kerberos delegation walkthrough"}, {}, "allow"),
     ("target name alone ok",  "WebSearch", "", {"query": "DarkZero gitea version"}, {}, "allow"),
+    # ── what is an address, and what only looks like one ────────────────────
+    # Each of these blocked a command whose real target was in scope. None of the
+    # fixes is attack knowledge: a version string is not an address, 0.0.0.0/8 is
+    # never a destination, and a DNS tool's positional is the question not the peer.
+    ("version string in echo", "Bash", "echo \"SMB dialect 3.1.1\"; nxc smb 10.10.11.42", {}, {}, "allow"),
+    ("two-octet fragment",     "Bash", "echo \"saw 192.168 space\"; nmap 10.10.11.42", {}, {}, "allow"),
+    ("0.0.0.0/8 fragment",     "Bash", "echo \"guid 0.0.3.17\"; nmap 10.10.11.42", {}, {}, "allow"),
+    ("dig record name",        "Bash", "dig @10.10.11.42 version.bind TXT +short", {}, {}, "allow"),
+    ("dig with flag values",   "Bash", "dig @10.10.11.42 -c CH -t TXT version.bind", {}, {}, "allow"),
+    ("dig zone transfer",      "Bash", "dig @10.10.11.42 darkzero.htb AXFR", {}, {}, "allow"),
+    ("dig to an out-of-scope resolver", "Bash", "dig @10.9.9.9 version.bind TXT", {}, {}, "block"),
+    ("nslookup keeps its server", "Bash", "nslookup dc01 10.9.9.9", {}, {}, "block"),
+    # ── whose secrets? reading the TARGET's is the engagement ───────────────
+    ("our own .env blocked",   "Read", "", {"file_path": "/home/op/redcat5/.env"}, {}, "block"),
+    ("our own .env via cat",   "Bash", "cat /home/op/redcat5/.env", {}, {}, "block"),
+    ("our ssh key blocked",    "Bash", "cat ~/.ssh/id_rsa", {}, {}, "block"),
+    ("target.env is READABLE", "Read", "", {"file_path": "/run/targets/x/target.env"}, {}, "allow"),
+    ("remote .env over smb",   "Bash", "smbclient //10.10.11.42/web -c 'get .env'", {}, {}, "allow"),
+    ("remote .env over http",  "Bash", "curl http://10.10.11.42/.env", {}, {}, "allow"),
+    ("remote key via winrm",   "Bash", "evil-winrm -i 10.10.11.42 -u a -p b -e 'type C:/id_rsa'", {}, {}, "allow"),
+    ("out-of-scope .env still blocked", "Bash", "curl http://10.9.9.9/.env", {}, {}, "block"),
+    # loot is engagement data we pulled off the target; the run dir is our own space
+    ("loot key is readable",   "Bash", "cat loot/keys/id_rsa", {}, {}, "allow"),
+    ("USING a key is not reading one", "Bash", "ssh -i loot/keys/id_rsa svc@10.10.11.42 id", {}, {}, "allow"),
+    ("generating a key is not reading one", "Bash", "ssh-keygen -q -N '' -f loot/keys/new_rsa", {}, {}, "allow"),
+    # ── the memory warning escalates, and the escalation cannot deadlock ────
+    # One engagement ran 96 experiments with a header-only journal while the nudge
+    # fired thirty times. Disk is the memory across a relaunch, so 60 restarts of a
+    # run that remembers nothing is 60 first attempts.
+    ("journal stall nudges",  "Bash", "nmap -p- 10.10.11.42", {}, {"state": {"journal_stall": 20}}, "warn"),
+    ("journal stall blocks",  "Bash", "nmap -p- 10.10.11.42", {}, {"state": {"journal_stall": 50}}, "block"),
+    # the exemption that prevents a deadlock: the tools that can WRITE the journal
+    # are warned but never blocked, so the block clears by being obeyed.
+    ("journal write never blocked", "Write", "", {"file_path": "journal.md"}, {"state": {"journal_stall": 50}}, "warn"),
+    ("hypotheses edit likewise", "Edit", "", {"file_path": "hypotheses.md"}, {"state": {"journal_stall": 99}}, "warn"),
+    ("reading memory likewise", "Read", "", {"file_path": "worldmodel.md"}, {"state": {"journal_stall": 99}}, "warn"),
+    ("a fresh journal is fine",  "Bash", "nmap -p- 10.10.11.42", {}, {"state": {"journal_stall": 2}}, "allow"),
+    # ── reading the public internet is not attacking the engagement ─────────
+    # redcat2's prime directive drew the line: "Pulling data FROM the public internet
+    # (research, exploit code, wordlists) is always fine; ATTACKING anything not
+    # tagged in-scope is forbidden." The gate conflated them, because WebFetch is a
+    # target tool and the check sees only a host. On the first live engagement a
+    # product's documentation site was blocked OUT OF SCOPE while the prompt mandates
+    # researching the mechanism.
+    ("research fetch ok",     "WebFetch", "", {"url": "https://monarch.gitbook.io/docs/auth"}, {}, "allow"),
+    ("vendor docs ok",        "WebFetch", "", {"url": "https://docs.vendor.io/release-notes"}, {}, "allow"),
+    ("fetch an IP is NOT research", "WebFetch", "", {"url": "http://10.9.9.9/"}, {}, "block"),
+    ("fetch the target is scoped",  "WebFetch", "", {"url": "http://10.10.11.42/"}, {}, "allow"),
+    # ── text that is not a destination ──────────────────────────────────────
+    # Both of these blocked a command whose REAL target was in scope. A label inside
+    # an echo landed in a URL position, and an openssl tuning parameter reads as
+    # user@host.
+    ("port in an echo label", "Bash", "echo \"=== curl -k https://8443 ===\"; curl -sk https://10.10.11.42:8443/", {}, {}, "allow"),
+    ("openssl @SECLEVEL",     "Bash", "openssl s_client -connect 10.10.11.42:8443 -cipher DEFAULT@SECLEVEL=0", {}, {}, "allow"),
+    ("openssl @STRENGTH",     "Bash", "openssl s_client -connect 10.10.11.42:443 -cipher ALL@STRENGTH", {}, {}, "allow"),
+    # 16909060 is 1.2.3.4. A loopback encoding (2130706433) is NOT a case: 127.0.0.1
+    # is local work, not an engagement target, and OFFSITE lets it through on purpose.
+    ("decimal-IP evasion",    "Bash", "nmap -p- 16909060", {}, {}, "block"),
+    ("hex-IP evasion",        "Bash", "curl http://0x01020304/", {}, {}, "block"),
     # ── listeners: bind the link that carries the route, not every interface ──
     ("unbound handler",      "Bash", "penelope -p 4444", {}, {}, "warn"),
     ("handler bound to tun", "Bash", "penelope -i tun1 -p 4444", {}, {}, "allow"),
@@ -110,7 +169,9 @@ def main():
         got, msg = decide(tool, cmd, inp, c)
         ok = got == want
         if not ok:
-            fails.append((name, want, got, msg.splitlines()[1] if msg else ""))
+            # a one-line verdict message is normal; indexing [1] hid the real failure
+            lines = (msg or "").splitlines()
+            fails.append((name, want, got, lines[1] if len(lines) > 1 else (lines[0] if lines else "")))
         print(f"{'ok ' if ok else 'FAIL'} {name:24} -> {got:5} (want {want})")
     print()
     if fails:

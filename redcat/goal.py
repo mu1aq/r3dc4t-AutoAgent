@@ -107,6 +107,23 @@ def tier0(sp: dict, r: Path, fast: bool = False) -> Tier:
 
 
 # ── runs on disk ─────────────────────────────────────────────────────────────
+def _actions(td: Path) -> int:
+    """Tool calls this run actually executed.
+
+    Counted from logs/events.jsonl rather than logs/index.db: the log is the
+    append-only truth and the index is a derived view the operator may delete.
+    """
+    p = td / "logs/events.jsonl"
+    if not p.is_file():
+        return 0
+    n = 0
+    with p.open(errors="replace") as fh:
+        for line in fh:
+            if '"tool.post"' in line:
+                n += 1
+    return n
+
+
 def _is_real(td: Path) -> bool:
     """Does this run count toward the capability criteria?
 
@@ -116,11 +133,20 @@ def _is_real(td: Path) -> bool:
     remembered to touch a file — and four of them did, inflating the score. A score
     that can be polluted by a dry run is not a measurement.
 
-    A real run either resolved a target through a provider, or belongs to an
-    engagement with a valid authorization record. A stub, a dry run and a fixture
-    have neither.
+    Three things must hold. The run is not marked synthetic. It executed at least one
+    tool call. And it either resolved a target through a provider, or belongs to an
+    engagement with a valid authorization record.
+
+    The action requirement is the one learned most recently. A launch that died before
+    the solver acted — a missing CLI flag, a dead hook, a stale scope — still
+    scaffolds the directory and still writes logs/.has_provider, so it was being
+    counted as a real engagement. One of them did: an attempt that lasted two seconds
+    and produced a single critic verdict and no actions at all. A run in which nothing
+    was attempted cannot be evidence about capability in either direction.
     """
     if (td / "logs/.synthetic").exists():
+        return False
+    if _actions(td) < 1:
         return False
     if (td / "logs/.has_provider").exists():
         return True
@@ -136,12 +162,8 @@ def _runs(r: Path) -> list[dict]:
         if not (td / "config.json").is_file():
             continue
         cfg = config.load_frozen(td)
-        tenv = {}
-        if (td / "target.env").is_file():
-            for line in (td / "target.env").read_text().splitlines():
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    tenv[k] = v.strip().strip('"')
+        from . import engagement as E
+        tenv = E.target_env(td)
         m = {}
         db = td / cfg["logging"]["index"]
         if db.exists():

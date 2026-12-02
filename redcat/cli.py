@@ -56,7 +56,7 @@ def cmd_init(a) -> int:
             env.write_text(txt)
             env.chmod(0o600)
             print("  stored in .env (0600)")
-    for d in ("var/state", "var/har", "var/engagements"):
+    for d in ("var/state", "var/har", "var/vpn", "var/engagements"):
         (r / d).mkdir(parents=True, exist_ok=True)
     print(f"\n  HTB token is automatic: drop a logged-in HAR into {r/'var/har'}/")
     print(_c("dim", "  (nothing machine-writes .env; the HTB token caches to var/state/)"))
@@ -260,11 +260,7 @@ def cmd_target(a) -> int:
         td = _resolve_target_dir(None)
         if not td:
             return 1
-        tenv = {}
-        for line in (td / "target.env").read_text().splitlines():
-            if "=" in line:
-                k, v = line.split("=", 1)
-                tenv[k] = v.strip().strip('"')
+        tenv = E.target_env(td)
         res = {"name": tenv.get("target_name"), "ip": tenv.get("target_ip"),
                "id": int(tenv["target_id"]) if tenv.get("target_id") else None}
 
@@ -364,12 +360,7 @@ def cmd_status(a) -> int:
     st = state.read(td)
     obj = objective.status(td, cfg)
     print(_c("b", f"{td.parent.parent.name} / {td.name}"))
-    tenv = {}
-    if (td / "target.env").is_file():
-        for line in (td / "target.env").read_text().splitlines():
-            if "=" in line:
-                k, v = line.split("=", 1)
-                tenv[k] = v.strip('"')
+    tenv = E.target_env(td)
     print(f"  target     {tenv.get('target_name','?')} ({tenv.get('target_ip','?')}) "
           f"os={tenv.get('os_hint') or '?'}")
     if tenv.get("tun_dev"):
@@ -424,17 +415,7 @@ def cmd_gaps(a) -> int:
     cfg = config.load_frozen(td)
     conn = index.connect(td / cfg["logging"]["index"])
     labels = config.load_toml(root() / "config/surfaces.toml")["labels"]
-    g = index.gaps(conn, labels)
-    print(_c("b", "coverage — effort AND whether it reached a verdict"))
-    for r in g["coverage"]:
-        flag = _c("warn", " <- effort, no verdict") if r["surface"] in g["effort_without_verdict"] else ""
-        w, rf, inc = r["wins"] or 0, r["refuted"] or 0, r["inconclusive"] or 0
-        print(f"  {r['surface']:14} calls={r['calls']:4} win={w:3} "
-              f"refuted={rf:3} inconclusive={inc:3}{flag}")
-    print(_c("b", "\nnever touched (enumeration gaps)"))
-    print("  " + (", ".join(g["untouched"]) or "(none)"))
-    print(_c("dim", "\nA surface with effort but no verdict is NOT tested — re-angle it."
-                    " A surface with zero effort is a gap — enumerate it."))
+    print(index.gaps_text(conn, labels))
     return 0
 
 
@@ -459,35 +440,64 @@ def cmd_findings(a) -> int:
         return 1
     cfg = config.load_frozen(td)
     conn = index.connect(td / cfg["logging"]["index"])
-    if a.add:
+    if a.add or a.assess:
         import time
         import uuid
-        if not a.evidence:
-            print(_c("bad", "a finding REQUIRES --evidence <seq>[,<seq>...]"))
-            print("  Evidence-free claims cannot enter a report. That is the point.")
+        # Two kinds of claim, and the distinction is the point.
+        #
+        #   --add     a FINDING: proven. It cannot exist without evidence event ids,
+        #             and that constraint lives here and in the report, not in a
+        #             paragraph asking the model to be careful.
+        #   --assess  an ASSESSMENT: reasoned but not proven. Reasoning can reach a
+        #             correct conclusion before anything demonstrates it, and
+        #             throwing that away loses real signal -- so it is recordable,
+        #             but it requires its argument, is labelled everywhere it
+        #             appears, and is never counted as a finding.
+        if a.add and a.assess:
+            print(_c("bad", "--add and --assess are different kinds of claim; pick one"))
             return 2
-        fid = a.id or f"F{uuid.uuid4().hex[:8]}"
+        if a.add and not a.evidence:
+            print(_c("bad", "a finding REQUIRES --evidence <seq>[,<seq>...]"))
+            print("  Evidence-free claims cannot enter a report as findings.")
+            print("  Reasoned but unproven? Record it with --assess --rationale '...'")
+            return 2
+        if a.assess and not a.rationale:
+            print(_c("bad", "an assessment REQUIRES --rationale: why you believe it"))
+            print("  An unproven claim without its argument is just an assertion.")
+            return 2
+        if a.assess and a.evidence:
+            print(_c("bad", "an assessment carries no evidence; use --add for a proven claim"))
+            return 2
+        kind = "assessment" if a.assess else "finding"
+        pfx = "A" if a.assess else "F"
+        fid = a.id or f"{pfx}{uuid.uuid4().hex[:8]}"
         rec = {"id": fid, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                "type": a.type, "target": a.target_host or "", "surface": a.surface or "",
                "severity": a.severity, "confidence": a.confidence, "title": a.title,
-               "detail": a.detail or "", "evidence": a.evidence, "repro": a.repro or "",
-               "verified_by": a.verified_by or "", "remediation": a.remediation or ""}
+               "detail": a.detail or "", "evidence": a.evidence or "", "repro": a.repro or "",
+               "verified_by": a.verified_by or "", "remediation": a.remediation or "",
+               "claim_kind": kind, "rationale": a.rationale or ""}
         # The event is the durable record; the table is a view of it. Recording the
         # finding only in the table meant `redcat reindex` destroyed it.
         from .events import Log
         Log(td, cfg).append("finding", finding=rec,
-                            index_text=f"{a.title} {a.detail or ''}")
+                            index_text=f"{a.title} {a.detail or ''} {a.rationale or ''}")
         index.upsert_finding(conn, rec)
         conn.commit()
-        print(f"finding {fid} recorded with evidence {a.evidence}")
+        print(f"{kind} {fid} recorded "
+              + (f"with evidence {a.evidence}" if a.evidence else "(no evidence: reasoned)"))
         return 0
-    rows = conn.execute("SELECT * FROM findings ORDER BY severity, ts").fetchall()
+    rows = conn.execute("SELECT * FROM findings ORDER BY claim_kind, severity, ts").fetchall()
     if not rows:
         print("no findings recorded")
         return 0
     for r in rows:
-        print(f"{_c('b', r['id'])} [{r['severity']}/{r['confidence']}] {r['title']}")
-        print(f"  target={r['target']} surface={r['surface']} evidence={r['evidence']}")
+        mark = _c("warn", " ASSESSMENT") if r["claim_kind"] == "assessment" else ""
+        print(f"{_c('b', r['id'])} [{r['severity']}/{r['confidence']}]{mark} {r['title']}")
+        print(f"  target={r['target']} surface={r['surface']} "
+              + (f"evidence={r['evidence']}" if r["evidence"] else "evidence=NONE (reasoned)"))
+        if r["claim_kind"] == "assessment" and r["rationale"]:
+            print(f"  rationale: {r['rationale'][:140]}")
     return 0
 
 
@@ -521,7 +531,8 @@ def cmd_attach(a) -> int:
     td = _resolve_target_dir(a.target)
     if not td:
         return 1
-    return attach(td)
+    mode = "follow" if a.follow else ("board" if a.board else "auto")
+    return attach(td, mode, cap=160 if a.brief else 0, show_thinking=not a.no_thinking)
 
 
 def cmd_learn(a) -> int:
@@ -613,19 +624,18 @@ def cmd_prompt(a) -> int:
 
 
 def cmd_run(a) -> int:
-    r = root()
-    sh = r / "core/run_loop.sh"
-    argv = [str(sh), a.target, "--profile", a.profile]
-    if a.engagement:
-        argv += ["--engagement", a.engagement]
-    if a.notes:
-        argv += ["--notes", a.notes]
+    """Launch the solver. In-process: there is no shell between here and the loop."""
+    from .launch import main as launch
+    argv = [a.target, "--profile", a.profile]
+    for flag, val in (("--engagement", a.engagement), ("--notes", a.notes),
+                      ("--lab", a.lab)):
+        if val:
+            argv += [flag, val]
     if a.fresh:
-        argv += ["--fresh"]
+        argv.append("--fresh")
     if a.dry_run:
-        argv += ["--dry-run"]
-    os.execv("/bin/bash", ["bash", *argv])
-    return 0
+        argv.append("--dry-run")
+    return launch(argv)
 
 
 # ── grouped help ─────────────────────────────────────────────────────────────
@@ -633,13 +643,18 @@ def cmd_run(a) -> int:
 # no native grouping for subcommands, so the groups are declared here and a custom
 # formatter renders them. Membership is asserted by the selftest, so a new command
 # cannot be added without being placed.
+# `dev` exists because the two commands in it are not operator tools and reading them
+# as such made the interface look four times its working size. `eval` scores THIS
+# PROJECT against config/goal.toml -- it never touches a target. `config` inspects and
+# regenerates the schema and the knob reference. An operator running an engagement
+# needs neither; someone working ON redcat needs both.
 GROUPS = [
-    ("setup",    "first run and health",        ["init", "doctor", "fetch", "config"]),
-    ("goal",     "what this project is for",    ["eval"]),
+    ("setup",    "first run and health",        ["init", "doctor", "fetch"]),
     ("engage",   "define and launch work",      ["new", "run", "target"]),
     ("watch",    "while it runs",               ["attach", "status", "halt", "resume"]),
     ("results",  "what came out",               ["findings", "report", "cleanup", "recall"]),
     ("maintain", "after a run",                 ["learn", "prune", "reindex"]),
+    ("dev",      "working ON redcat, not with it", ["eval", "config"]),
 ]
 HIDDEN = ["critic", "gaps", "prompt"]   # sidecar entry point + merged aliases
 
@@ -678,7 +693,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--yes", action="store_true")
     s.set_defaults(fn=cmd_init)
 
-    s = sub.add_parser("doctor", description="probe every declared dependency", help="probe every declared dependency")
+    s = sub.add_parser("doctor", description="look up every declared dependency", help="look up every declared dependency")
     s.add_argument("--fix", action="store_true", help="apply reversible repairs")
     s.add_argument("--quiet", action="store_true", help="only non-ok rows")
     s.set_defaults(fn=cmd_doctor)
@@ -716,11 +731,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--engagement")
     s.add_argument("--notes")
     s.add_argument("--fresh", action="store_true")
+    s.add_argument("--lab", choices=["machine", "prolab"],
+                   help="which HTB product this target is on; picks the VPN profile "
+                        "(default: htb.lab_kind)")
     s.add_argument("--dry-run", action="store_true")
     s.set_defaults(fn=cmd_run)
 
-    s = sub.add_parser("attach", description="live board (curses)", help="live board (curses TUI)")
+    s = sub.add_parser("attach", description="the live board (curses): budget, surfaces, findings, critic, and a centre pane streaming the run itself. --follow for the same stream as plain lines, which is also what a pipe gets.",
+                       help="live board (curses TUI); --follow for the plain-line stream")
     s.add_argument("target", nargs="?")
+    s.add_argument("--follow", "-f", action="store_true", help="the plain-line stream instead of the board: prose, calls, results, verdicts")
+    s.add_argument("--board", action="store_true", help="the board (the default on a terminal)")
+    s.add_argument("--brief", action="store_true", help="cap each follow field at 160 chars (default: verbose, full result)")
+    s.add_argument("--no-thinking", action="store_true", help="leave the model's thinking out of the follow transcript")
     s.set_defaults(fn=cmd_attach)
 
     s = sub.add_parser("learn", description="propose recipes and labels (never applies)", help="propose recipes/labels from this run (never applies)")
@@ -760,9 +783,17 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--limit", type=int, default=8)
     s.set_defaults(fn=cmd_recall)
 
-    s = sub.add_parser("findings", description="list or add an evidence-backed finding")
+    s = sub.add_parser("findings",
+                       description="list, or record a proven finding (--add) or a "
+                                   "reasoned assessment (--assess)")
     s.add_argument("target", nargs="?")
-    s.add_argument("--add", action="store_true")
+    s.add_argument("--add", action="store_true",
+                   help="record a PROVEN finding; requires --evidence")
+    s.add_argument("--assess", action="store_true",
+                   help="record a reasoned but UNPROVEN claim; requires --rationale "
+                        "and takes no evidence")
+    s.add_argument("--rationale", help="why an assessment is believed (REQUIRED with "
+                                       "--assess)")
     s.add_argument("--id")
     s.add_argument("--type", default="misc")
     s.add_argument("--title", default="")
@@ -773,7 +804,8 @@ def build_parser() -> argparse.ArgumentParser:
                    choices=["info", "low", "medium", "high", "critical"])
     s.add_argument("--confidence", default="confirmed",
                    choices=["suspected", "likely", "confirmed"])
-    s.add_argument("--evidence", help="comma-separated event seq numbers (REQUIRED)")
+    s.add_argument("--evidence",
+                   help="comma-separated event seq numbers (REQUIRED with --add)")
     s.add_argument("--repro")
     s.add_argument("--verified-by")
     s.add_argument("--remediation")

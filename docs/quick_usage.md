@@ -173,12 +173,42 @@ redcat --profile pentest-internal run 10.0.0.15 --engagement acme-internal
 ## 4. Watch it
 
 ```bash
-redcat attach          # one screen: budget, surfaces, events, findings, critic
+redcat attach          # the board: budget, surfaces, findings + the live run
+redcat attach --follow # the same run as plain lines (what a pipe gets)
 ```
 
-Keys: `j`/`k` move, `e` full output of the selected event, `f` filter by surface,
-`F` clear the filter, `p` halt/resume, `r` reindex, `g` gaps, `n` inject an
-operator note into the journal and the event log, `q` quit.
+The centre pane is the run as it happens: the model's prose, each tool call with
+its arguments, each result, and each guard verdict — oldest at the top, newest at
+the bottom. Every line says **who** did it (`[main]`, or a sub-agent by name such as
+`[researcher]`, `[exploit-dev]`) and **what kind** of work it was (`exec`, `read`,
+`write`, `web`, `agent`, `plan`, `other`).
+
+```
+● 12:15:58 [main]        exec  Bash(cat > /tmp/phase5.py <<'PY' ...)
+  ⎿ == phase 5: where exactly does it fail? ==
+    MSKRB5 7-byte junk (timing ctl)   0xc0000016 MORE_PROCESSING_REQUIRED
+● 12:16:07 [exploit-dev] web   WebSearch(MS-NEGOEX NEGO_MESSAGE layout)
+‼ 12:16:10Z guard.warn Bash H14 has used 125/36 of its attempt budget
+```
+
+`●` the model speaking or calling a tool, `✻` its thinking, `⎿` what came back,
+`‼` the harness's own verdict. A guard verdict is a framed multi-line banner in the
+log; only its first line — the part that differs between two firings — is printed.
+
+Keys: `t` swap the centre pane between the live run and the classified event rows,
+`j`/`k` scroll the run (or select a row), `e` full output of the selected event
+(event rows only), `f` filter by surface, `F` clear the filter, `p` halt/resume,
+`r` reindex, `g` gaps, `n` inject an operator note into the journal and the event
+log (ESC cancels), `q` quit.
+
+Through a pipe there is no terminal to draw on, so `redcat attach` prints the same
+stream as plain lines — no escape codes, so a log or a `grep` stays clean:
+
+```bash
+redcat attach | grep -a "guard.block"      # every refusal
+redcat attach --brief                      # cap each field at 160 characters
+redcat attach --no-thinking                # drop the model's thinking
+```
 
 If you prefer plain text:
 
@@ -298,7 +328,7 @@ rather than a dead end.
 F90069d82 [high/confirmed] SQL injection in /api/campaigns id parameter
   target=10.10.11.42 surface=web evidence=124
 ```
-`evidence=124` is an event sequence number. `redcat attach` shows events as `#124`,
+`evidence=124` is an event sequence number. `redcat attach` shows events as `#124` under `t`,
 and `redcat report` resolves each one to its timestamp, command and outcome class.
 A finding cannot exist without one.
 

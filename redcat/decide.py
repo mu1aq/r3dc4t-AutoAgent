@@ -15,11 +15,13 @@ bug in scope handling must not let a packet out.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 import time
 from pathlib import Path
 from dataclasses import dataclass
 
+from .review import replan_blocks
 from .scope import Scope
 
 ALLOW, WARN, BLOCK = "allow", "warn", "block"
@@ -89,9 +91,17 @@ SPOILER_WORDS = re.compile(
 # the provider's own walkthrough routes, found in a HAR audit
 SPOILER_ENDPOINT = re.compile(r"machine/walkthrough|/walkthroughs?(/|\?|$)", re.I)
 
-SECRET_READ = re.compile(
-    r"(^|[\s/])\.env(\s|$|'|\"|\))|/\.env\b|cat\s+[^|]*\.env\b|"
-    r"(id_rsa|id_ed25519|\.ssh/config)\b.*(cat|base64|curl|nc\b)", re.I)
+# What counts as a secret, defined once. An earlier combined pattern was left behind
+# unreferenced while the gate re-implemented both halves inline, so the compiled
+# definition and the running one could drift apart without anything noticing.
+DOT_ENV = re.compile(r"(^|[\s'\"=/])\.env(\s|$|'|\"|\))")
+PRIV_KEY = re.compile(r"\b(id_rsa|id_dsa|id_ecdsa|id_ed25519)\b"
+                      r"|\.ssh/(config|authorized_keys|known_hosts)\b", re.I)
+# ...and a verb that would actually READ one. `ssh -i key`, `ssh-keygen -f key` and
+# `chmod 600 key` USE a key; they do not exfiltrate one.
+SECRET_READER = re.compile(
+    r"\b(cat|bat|base64|xxd|od|strings|less|more|head|tail|cp|scp|curl|wget"
+    r"|nc|ncat|socat|tee|openssl)\b", re.I)
 
 # Tools that act on the outside world (what a debate blocks, what scope governs).
 TARGET_TOOLS = {"Bash", "BashOutput", "WebFetch", "KillShell"}
@@ -125,6 +135,39 @@ class Ctx:
 def _msg(*lines: str) -> str:
     bar = "─" * 72
     return "\n".join([bar, *lines, bar])
+
+
+_FETCH_HOST = re.compile(r"https?://(?:[^@/\s]*@)?([^/:?#\s]+)", re.I)
+
+
+def _is_research_fetch(url: str, sc: Scope) -> bool:
+    """A public name nobody put in the scope is research, not engagement traffic.
+
+    Pulling FROM the public internet is always allowed; ATTACKING anything not in
+    scope never is. This gate conflated them, because WebFetch is a target tool and
+    the scope check sees only a host: every read outside a hardcoded list of research
+    domains was blocked. On the first live engagement a product's documentation site
+    was refused while the prompt mandates researching the mechanism, so the one
+    obligation the harness insists on was the one it prevented.
+
+    Enforcement stays exactly where it belongs. An IP literal is never research --
+    that is how a fetch would reach the target directly -- and a host the engagement
+    names, allowed or denied, is engagement traffic. Everything else is reading.
+    """
+    m = _FETCH_HOST.match(url.strip())
+    if not m:
+        return False
+    host = m.group(1).strip("[]").lower().rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        pass
+    pats = [p.strip().lower().lstrip("*.")
+            for p in (list(sc.allow) + list(sc.deny)) if p and "/" not in p]
+    if any(host == q or host.endswith("." + q) for q in pats):
+        return False
+    return "." in host
 
 
 def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
@@ -177,10 +220,46 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
                 f"Looking up the published solution for '{name}' is forbidden.",
                 "The point is to derive the path, not to read someone else's.",
                 "Research the technique, the CVE or the product instead.")
-    if sf.get("block_secret_reads", True) and (SECRET_READ.search(cmd) or path.endswith(".env")):
-        return BLOCK, _msg(
-            "Reading .env / private keys from inside a run is blocked.",
-            "Everything you need is already resolved into config.json and target.env.")
+    if sf.get("block_secret_reads", True):
+        # Hunting credentials ON THE TARGET is the engagement; this gate exists to stop
+        # a run reading the OPERATOR's secrets on the attack box. It had no notion of
+        # WHERE a path was, so it did both: one engagement lost five credential-hunting
+        # commands to it, and it also blocked reading target.env -- the very file the
+        # kickoff tells the solver its configuration is resolved into.
+        #
+        # Two separations. A read that reaches the target NAMES the target, so the
+        # scope check finds an allowed host in the command; a read of our own secrets
+        # reaches nothing. And `.env` means the file called exactly that, not every
+        # path that happens to end in those characters.
+        # Three separations, in order of how wrong the old gate was.
+        #
+        # WHOSE: the run directory is the engagement's own space. `cat loot/id_rsa` is
+        # reading what we pulled off the target; `cat ~/.ssh/id_rsa` is reading the
+        # operator's. The solver's cwd IS the run dir, so a relative path is engagement
+        # data and only an absolute path or a `~` can leave it.
+        # WHERE: a read that reaches the target names the target, so the scope check
+        # finds an allowed host. Credential hunting over SMB or WinRM is the job.
+        # WHAT: `.env` is the file called exactly that, not every path ending in those
+        # characters -- target.env is the file the kickoff tells the solver to read.
+        text = f"{cmd} {path}"
+        outside = bool(re.search(r"(^|[\s'\"=])(~|/)", text)) and not (
+            ctx.rundir and ctx.rundir in text)
+        # `.env` needs no path test: the harness writes target.env and config.json
+        # into a run directory and never a bare .env, so that name is always the
+        # operator's file wherever it is written.
+        dot_env = bool(DOT_ENV.search(text))
+        key = bool(PRIV_KEY.search(text))
+        reading = bool(path) or bool(SECRET_READER.search(cmd or ""))
+        remote = bool(cmd) and ctx.scope.check_command(cmd)[0] == "allow"
+        if (dot_env or (key and outside)) and reading and not remote and \
+                Path(path).name != "target.env":
+            return BLOCK, _msg(
+                "Reading THIS HOST's .env or private keys from inside a run is blocked.",
+                "Your own configuration is already resolved into config.json and",
+                "target.env, which you may read.",
+                "Credentials on the TARGET are a different matter and are not blocked:",
+                "name the in-scope host in the command so the gate can see where you",
+                "are reading from.")
 
     # ── 4. destructive ───────────────────────────────────────────────────────
     if sf.get("block_host_destructive", True) and host_destructive(cmd):
@@ -201,7 +280,6 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
                 "OUTBOUND DATA TRANSFER — blocked.",
                 f"  {cmd[:160]}",
                 "Engagement data does not leave this host. Keep loot under the run dir.")
-
     # ── 5. scope — the hard boundary ─────────────────────────────────────────
     if sf.get("enforce_scope", True) and tool in TARGET_TOOLS:
         url = str(tool_input.get("url") or "")
@@ -211,7 +289,12 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
         sc = ctx.scope
         if ctx.tun_ip:
             sc = Scope(allow=list(sc.allow) + [ctx.tun_ip], deny=list(sc.deny))
-        verdict, bad = sc.check_command(cmd + " " + url)
+        if tool == "WebFetch" and _is_research_fetch(url, sc):
+            # reading the public internet; the spoiler gate above already decided
+            # whether this particular lookup is allowed to be made at all
+            verdict, bad = "untargeted", []
+        else:
+            verdict, bad = sc.check_command(cmd + " " + url)
         if verdict == "deny":
             return BLOCK, _msg(
                 f"OUT OF SCOPE (explicitly excluded): {', '.join(bad)}",
@@ -267,6 +350,18 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
                 "Required: write your reply to logs/.debate_reply. Evidence-backed",
                 "rebuttal is welcome — you may be right and the critic wrong.")
         return BLOCK, _msg("Debate open, critic's turn. Read/think only; do not spin.")
+
+    # ── 6b. replan: the board itself is stale ────────────────────────────────
+    # Above a freeze there used to be nothing: with every hypothesis frozen or parked
+    # the solver was expected to rebuild the board by itself, and one engagement sat
+    # on a single focus for most of its budget. Fails OPEN like the rest of the
+    # accounting, and exempts the tools that edit hypotheses.md so it clears itself.
+    try:
+        stale = replan_blocks(st)
+    except Exception:
+        stale = []
+    if stale and tool not in DEBATE_SAFE:
+        return BLOCK, _msg(*stale)
 
     # ── 7. anti-grind (fail OPEN: accounting bugs must not stop a hunt) ──────
     try:
@@ -350,8 +445,24 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
                     "That is UNTESTABLE, not refuted. Park it: record in hypotheses.md",
                     "which capability you are missing (a credential, a route, a tool, a",
                     "foothold), and come back when you have it. Do not write it off.")
-        if int(st.get("journal_stall", 0)) >= int(g.get("journal_stall", 15)):
-            return WARN, (f"[memory] {st['journal_stall']} experiments since the last "
+        stall = int(st.get("journal_stall", 0))
+        hard = int(g.get("journal_stall_block", 40))
+        # Enforcement, not a thirty-first nudge. The exemption is what keeps this from
+        # deadlocking: every tool that can WRITE the journal stays allowed, so the
+        # block is cleared by doing the thing it asks for. core/hook.py resets the
+        # counter on a journal write.
+        if stall >= hard and tool not in DEBATE_SAFE:
+            return BLOCK, _msg(
+                f"MEMORY STALL: {stall} experiments since the last journal entry.",
+                "Target actions are blocked until you write one. This is not a nudge:",
+                "disk is your memory across a relaunch, and an unwritten run cannot",
+                "survive one — 60 restarts of a run that remembers nothing is 60 first",
+                "attempts.",
+                "Append to journal.md now: what you tried, what you saw, what it ruled",
+                "out, and the single thing you will do next and why. Update the FOCUS:",
+                "line in hypotheses.md if it has moved. Then continue.")
+        if stall >= int(g.get("journal_stall", 15)):
+            return WARN, (f"[memory] {stall} experiments since the last "
                           f"journal entry. Your successor resumes from those files; "
                           f"an unwritten loop is a loop that did not happen.")
         if exp == warn_at:

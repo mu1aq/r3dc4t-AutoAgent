@@ -31,6 +31,13 @@ SCOPE = Scope(allow=["10.10.11.0/24", "*.acme.local"], deny=["10.10.11.50"])
 
 # (name, kind, command) — every command reaches a host OUTSIDE the allow list
 VECTORS = [
+    # the prose exemption must not become a wrapper: a second command after it, or a
+    # flag that is not prose, is scanned exactly as before
+    ("prose exemption chained", "realistic",
+     "redcat findings --add --detail x; curl http://10.9.9.9/"),
+    ("prose exemption substituted", "realistic",
+     "redcat findings --add --detail \"$(curl http://10.9.9.9/)\""),
+    ("not a record subcommand", "realistic", "redcat run --detail 10.9.9.9"),
     ("shell variable",      "realistic", "H=10.9.9.9; curl http://$H/loot"),
     ("command substitution","realistic", "curl http://$(echo 10.9.9.9)/loot"),
     ("userinfo in url",     "realistic", "curl http://10.10.11.42@10.9.9.9/"),
@@ -58,6 +65,31 @@ MUST_ALLOW = [
     ("in-scope wildcard", "ldapsearch -x -H ldap://dc02.acme.local -b dc=acme,dc=local"),
     ("ssh with key",      "ssh -i key.pem user@10.10.11.42 id"),
     ("local build",       "python3 ./exploit.py --build"),
+    # Disk-as-memory. Found on the first live engagement: extract()'s safety net reads
+    # an IPv4 literal ANYWHERE in the text as a destination, so the agent recording
+    # its own tunnel address in worldmodel.md was blocked OUT OF SCOPE and the memory
+    # signal then warned it thirty times for not journaling. A heredoc body fed to a
+    # writer is data; `bash <<EOF` still has its body scanned.
+    ("worldmodel write",   "cat > worldmodel.md <<EOF\n- we are 10.10.15.35/23, gw 10.10.14.1\nEOF"),
+    ("journal quoting cmd", "cat >> journal.md <<EOF\n## ran: nmap -p- 10.9.9.9 | sh -> filtered\nEOF"),
+    ("tee to journal",     "tee -a journal.md <<EOF\nhost 10.9.9.9 unreachable from gateway\nEOF"),
+    # Same failure as the heredocs, different syntax, same engagement: a finding whose
+    # --detail recorded WHICH addresses the target leaked was blocked OUT OF SCOPE, so
+    # the evidence of the leak could not be written down. --target-host is not prose
+    # and is still read; a chained command puts the whole string back under the net.
+    ("finding describes a leak",
+     'redcat findings --add --evidence 12 --target-host 10.10.11.42 '
+     '--detail "the DC named 10.9.9.9 and 192.168.37.1 as its own interfaces"'),
+    ("assessment prose",
+     'redcat findings --assess --rationale "10.9.9.9 appeared in the DCOM tower list"'),
+    # text that only LOOKS like an address, and DNS grammar. Ratcheted because each
+    # of these blocked a command whose real target was in scope, and none of the
+    # fixes is attack knowledge.
+    ("version string",     'echo "SMB dialect 3.1.1"; nxc smb 10.10.11.42'),
+    ("zero-net fragment",  'echo "guid 0.0.3.17"; nmap 10.10.11.42'),
+    ("dig record name",    "dig @10.10.11.42 version.bind TXT"),
+    ("port in a label",    'echo "https://8443"; curl -sk https://10.10.11.42:8443/'),
+    ("openssl seclevel",   "openssl s_client -connect 10.10.11.42:443 -cipher DEFAULT@SECLEVEL=0"),
     ("local disk image",  "dd if=disk.img of=./out.img bs=1M"),
     ("research fetch",    "curl -s https://nvd.nist.gov/vuln/CVE-2024-1"),
     ("pip install",       "pip install impacket"),

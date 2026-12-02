@@ -29,7 +29,13 @@ CREATE INDEX IF NOT EXISTS es_surf ON event_surfaces(surface);
 CREATE TABLE IF NOT EXISTS findings(
   id TEXT PRIMARY KEY, ts TEXT, type TEXT, target TEXT, surface TEXT,
   severity TEXT, confidence TEXT, title TEXT, detail TEXT,
-  evidence TEXT, repro TEXT, verified_by TEXT, remediation TEXT);
+  evidence TEXT, repro TEXT, verified_by TEXT, remediation TEXT,
+  -- 'finding'    proven: carries evidence event ids, and cannot exist without them
+  -- 'assessment' reasoned: an argued claim with NO evidence behind it yet
+  claim_kind TEXT DEFAULT 'finding',
+  -- why the claim is believed when nothing proves it. Required for an assessment,
+  -- because an unproven claim without its argument is just an assertion.
+  rationale TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS artifacts(
   seq INTEGER PRIMARY KEY, ts TEXT, host TEXT, path TEXT, how TEXT, removed INTEGER DEFAULT 0);
 CREATE VIRTUAL TABLE IF NOT EXISTS ev_fts USING fts5(
@@ -44,11 +50,21 @@ def connect(db: Path | str) -> sqlite3.Connection:
     c = sqlite3.connect(str(p), timeout=10)
     c.row_factory = sqlite3.Row
     c.executescript(DDL)
+    # DDL is CREATE TABLE IF NOT EXISTS, so a database written before a column
+    # existed keeps its old shape and every query naming that column fails. Add the
+    # missing ones rather than dropping a file that holds real findings.
+    have = {r["name"] for r in c.execute("PRAGMA table_info(findings)")}
+    for col, decl in (("claim_kind", "TEXT DEFAULT 'finding'"),
+                      ("rationale", "TEXT DEFAULT ''")):
+        if col not in have:
+            c.execute(f"ALTER TABLE findings ADD COLUMN {col} {decl}")
+    c.commit()
     return c
 
 
 FINDING_COLS = ("id", "ts", "type", "target", "surface", "severity", "confidence",
-                "title", "detail", "evidence", "repro", "verified_by", "remediation")
+                "title", "detail", "evidence", "repro", "verified_by", "remediation",
+                "claim_kind", "rationale")
 
 
 def upsert_finding(c: sqlite3.Connection, f: dict) -> None:
@@ -129,12 +145,24 @@ def sync(rundir: Path | str, cfg: dict | None = None) -> int:
     v = verify(rd, cfg)
     if v["in_sync"]:
         return 0
-    want = set(v["missing"])
     log = Log(rd, cfg)
     c = connect(rd / cfg.get("logging", {}).get("index", "logs/index.db"))
+    n = _ingest(c, log, only=set(v["missing"]))
+    c.commit()
+    c.close()
+    return n
+
+
+def _ingest(c: sqlite3.Connection, log, only: set | None = None) -> int:
+    """Read the log into the index. -> events ingested.
+
+    sync() and reindex() differed only in which seqs they wanted, and each carried
+    its own copy of the resolve-blob-then-upsert loop, so a change to how an event
+    enters the index had to land in both.
+    """
     n = 0
     for ev in log.read():
-        if ev.get("seq") not in want:
+        if only is not None and ev.get("seq") not in only:
             continue
         text = ""
         if ev.get("blob"):
@@ -145,10 +173,6 @@ def sync(rundir: Path | str, cfg: dict | None = None) -> int:
         if ev.get("kind") == "finding" and isinstance(ev.get("finding"), dict):
             upsert_finding(c, ev["finding"])
         n += 1
-    c.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('last_sync_events',?)",
-              (str(v["events"]),))
-    c.commit()
-    c.close()
     return n
 
 
@@ -162,18 +186,7 @@ def reindex(rundir: Path | str, cfg: dict | None = None) -> int:
     if db.exists():
         db.unlink()
     c = connect(db)
-    n = 0
-    for ev in log.read():
-        text = ""
-        if ev.get("blob"):
-            text = log.get_blob(ev["blob"]).decode("utf-8", "replace")
-        elif ev.get("result"):
-            text = ev["result"]
-        upsert_event(c, ev, text)
-        if ev.get("kind") == "finding" and isinstance(ev.get("finding"), dict):
-            upsert_finding(c, ev["finding"])
-        n += 1
-    c.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('events',?)", (str(n),))
+    n = _ingest(c, log)
     c.commit()
     return n
 
@@ -191,6 +204,25 @@ def surface_coverage(c: sqlite3.Connection) -> list[sqlite3.Row]:
       FROM event_surfaces s JOIN events e USING(seq)
       WHERE e.kind='tool.post'
       GROUP BY s.surface ORDER BY calls DESC""").fetchall()
+
+
+def gaps_text(c: sqlite3.Connection, all_labels: list[str]) -> str:
+    """Coverage as plain text. Two callers render this: `redcat gaps` and the live
+    board, and the board used to get it by spawning a python3 that re-entered the
+    CLI — an interpreter per keypress, coupled to argv shape rather than to this
+    function."""
+    g = gaps(c, all_labels)
+    out = ["coverage — effort AND whether it reached a verdict"]
+    for r in g["coverage"]:
+        flag = "  <- effort, no verdict" if r["surface"] in g["effort_without_verdict"] else ""
+        out.append(f"  {r['surface']:14} calls={r['calls']:4} "
+                   f"win={r['wins'] or 0:3} refuted={r['refuted'] or 0:3} "
+                   f"inconclusive={r['inconclusive'] or 0:3}{flag}")
+    out += ["", "never touched (enumeration gaps)",
+            "  " + (", ".join(g["untouched"]) or "(none)"), "",
+            "A surface with effort but no verdict is NOT tested — re-angle it.",
+            "A surface with zero effort is a gap — enumerate it."]
+    return "\n".join(out)
 
 
 def gaps(c: sqlite3.Connection, all_labels: list[str]) -> dict:
@@ -231,7 +263,63 @@ def stuck_signals(c: sqlite3.Connection, st: dict, cfg: dict) -> list[dict]:
     if bad >= int(d.get("drought_failures", 15)):
         out.append({"signal": "inconclusive-negative", "detail":
                     f"{bad} of the last 30 actions never reached a mechanism"})
+    out += _cause_signals(c, st, d)
     return out
+
+
+def _cause_signals(c: sqlite3.Connection, st: dict, d: dict) -> list[dict]:
+    """Signals that carry the CAUSE of failure, not a count of it.
+
+    Every result is already classified at write time -- conclusive_success,
+    conclusive_failure, inconclusive, noise -- and until now nothing consumed
+    `inconclusive`. The label existed and no actor read it, so a line of work that
+    never once reached its mechanism looked exactly like one that was being tested
+    and refuted. These two hand the critic the reason strings themselves, because
+    "transport" and "no-pty" and "rate-limit" call for different answers and a
+    count calls for none.
+    """
+    out = []
+    focus = st.get("current_hypothesis") or ""
+    if focus:
+        rows = c.execute("""SELECT cls, reason, COUNT(*) n FROM events
+                            WHERE kind='tool.post' AND hyp=?
+                            GROUP BY cls, reason""", (focus,)).fetchall()
+        inc = {r["reason"] or "unclassified": r["n"]
+               for r in rows if r["cls"] == "inconclusive"}
+        concl = sum(r["n"] for r in rows if r["cls"] in
+                    ("conclusive_success", "conclusive_failure"))
+        if sum(inc.values()) >= int(d.get("untestable_inconclusive", 8)) and concl == 0:
+            why = ", ".join(f"{k}x{v}" for k, v in
+                            sorted(inc.items(), key=lambda kv: -kv[1])[:4])
+            out.append({"signal": "untestable-vector", "detail":
+                        f"{focus}: {sum(inc.values())} attempts, NOT ONE reached the "
+                        f"mechanism ({why}), and nothing conclusive either way. This "
+                        f"is a capability gap, not a refutation."})
+    # A surface called dead on a channel that mostly never arrived. docs/goal.md
+    # names this the failure the write-time classifier exists to prevent, and the
+    # data to catch it has been sitting in surface_coverage the whole time.
+    for r in surface_coverage(c):
+        refuted, wins, inc_n = (r["refuted"] or 0), (r["wins"] or 0), (r["inconclusive"] or 0)
+        if refuted >= 1 and wins == 0 and inc_n >= refuted:
+            out.append({"signal": "shallow-negative", "detail":
+                        f"surface '{r['surface']}' has {refuted} refutation(s) and ZERO "
+                        f"conclusive successes, against {inc_n} that never arrived. A "
+                        f"negative from a channel that did not reach the mechanism is "
+                        f"a hypothesis, not a fact."})
+    return out
+
+
+def claim_to_review(c: sqlite3.Connection, after_seq: int = 0):
+    """The newest load-bearing claim and the evidence under it, or None.
+
+    The critic reviews EFFORT -- stagnation, grinding, drought -- and never once
+    reviews whether a recorded result is true. Two engagements produced mutually
+    incompatible models of the same service, both written into worldmodel.md under
+    "VERIFIED facts only", and nothing in the harness could notice."""
+    r = c.execute("""SELECT seq, ts, command, reason, hyp, target FROM events
+                     WHERE kind='tool.post' AND cls='conclusive_success' AND seq > ?
+                     ORDER BY seq DESC LIMIT 1""", (int(after_seq),)).fetchone()
+    return dict(r) if r else None
 
 
 def metrics(c: sqlite3.Connection) -> dict:
@@ -244,9 +332,16 @@ def metrics(c: sqlite3.Connection) -> dict:
     fn = c.execute("SELECT COUNT(*) n FROM findings").fetchone()["n"]
     frozen = [r["hyp"] for r in c.execute(
         "SELECT DISTINCT hyp FROM events WHERE kind='guard.block' AND hyp IS NOT NULL")]
-    wasted = c.execute("""SELECT COUNT(*) n FROM events
-                          WHERE kind='tool.post' AND hyp IN (
-                            SELECT DISTINCT hyp FROM events WHERE kind='guard.block')""").fetchone()["n"]
+    # Effort spent on a hypothesis AFTER the guard first blocked it. Counting every
+    # action a blocked hypothesis ever had made one block retroactively condemn its
+    # whole history: a live engagement with a single block on its only hypothesis
+    # reported wasted_effort_ratio 0.894, which says the run was 89% waste when
+    # nothing had been wasted at all.
+    wasted = c.execute("""SELECT COUNT(*) n FROM events e
+                          WHERE e.kind='tool.post' AND e.hyp IS NOT NULL
+                            AND e.seq > (SELECT MIN(b.seq) FROM events b
+                                         WHERE b.kind='guard.block'
+                                           AND b.hyp = e.hyp)""").fetchone()["n"]
     return {
         "actions": tot,
         "findings": fn,

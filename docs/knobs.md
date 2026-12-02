@@ -47,10 +47,10 @@ model policy — PORTED VERBATIM FROM redcat4. DO NOT TUNE HERE.
 
 | key | default | meaning |
 |---|---|---|
-| `orchestrator` | `"claude-opus-4-8"` | — |
-| `pin_opus_to` | `"claude-opus-4-8"   # bare `opus`/opus-5+ caps to this; sonnet/haiku pass through` | — |
+| `orchestrator` | `"claude-opus-5"` | One generation across the orchestrator, the critic and every opus sub-agent. The previous pin held all of them at claude-opus-4-8 because redcat4 found a bare alias or a Claude-5 id tripped the real-time cyber safeguard harder; that pin is now claude-opus-5 by operator decision. If refusals or truncations rise on a hunt, this is the first knob to look at, and `no_pin = true` lets a bare alias through. |
+| `pin_opus_to` | `"claude-opus-5"     # bare `opus` resolves here; sonnet/haiku pass through` | — |
 | `no_pin` | `false` | — |
-| `critic` | `"claude-opus-4-8"` | — |
+| `critic` | `"claude-opus-5"` | — |
 | `prompt_cache_ttl` | `"1h"` | — |
 | `subagent_prompt_cache_ttl` | `"1h"` | — |
 
@@ -63,6 +63,7 @@ resilient run loop
 | `max_restarts` | `20` | auto-relaunch budget on crash/overflow |
 | `hang_kill_s` | `600` | no output for this long -> kill the attempt |
 | `usage_backoff_s` | `1800` | token/usage limit: back off, resume, do NOT spend a restart |
+| `api_error_backoff_s` | `60` | The API being UNREACHABLE is not the solver spinning. An attempt that ended in "API Error: Can't reach the API server" produces zero tool calls, which the dead-attempt stop then counts as a dead attempt -- three transient DNS failures in a row would end a 60-restart run with "consecutive dead attempts", a diagnosis naming the solver for a network fault. Backed off like a usage limit instead, against the same usage_max_waits ceiling: both mean "the API is not available", and neither is the hunt's fault. |
 | `usage_max_waits` | `12` | — |
 | `dead_attempts_stop` | `3` | generic spin stop (replaces redcat4's local-safeguard-specific cyber-spin kill): N consecutive attempts that produce ZERO tool calls -> stop. Cause-agnostic. |
 | `journal_keep_lines` | `200` | roll older journal entries to archive before launch |
@@ -90,7 +91,9 @@ anti-grind guard (signals stay; enforcement is ONE decide())
 | `identical_result_limit` | `2` | same cmd returned the same bytes this many times -> block |
 | `stall_experiments` | `12` | experiments on one hypothesis with no new evidence -> ask judge |
 | `journal_stall` | `15` | experiments with no journal write -> nudge |
+| `journal_stall_block` | `40` | ...and past this, BLOCK. A warning that repeats and never escalates is a warning nobody has to read: one engagement took 96 experiments with a header-only journal while this nudge fired thirty times. Disk IS the memory across a relaunch, so an unwritten run cannot survive one. The block exempts the tools that write the journal, so it clears itself by being obeyed. |
 | `gate_n` | `2` | consecutive stuck verdicts on the SAME focus before the critic's GUARD escalation is honoured. One bad read must not clamp a legitimate deep line of work. |
+| `replan_dead` | `3` | frozen-or-parked hypotheses before a critic REPLAN is honoured. Below this the board still has live lines and one bad read must not be able to discard them. |
 | `burst_window_s` | `60` | — |
 | `burst_max` | `25` | varying-payload flood to one endpoint -> warn |
 | `burst_hard` | `60` | -> block |
@@ -104,6 +107,7 @@ one critic (replaces oversee + auditor + sameness-judge + surrender gate)
 | `enabled` | `true` | — |
 | `interval_s` | `420` | — |
 | `surrender_max` | `2` | The Socratic contract and the four stuck signals are defined in prompt/roles/critic.md and redcat/index.py:stuck_signals, not duplicated here as config nothing reads. times a clean-exit blocker may be re-audited before the solver's judgement stands |
+| `claim_review_every` | `2` | on a quiet tick, review a recorded RESULT this often instead of reviewing effort. The critic's four stuck signals all measure effort, so until this existed nothing ever asked whether a recorded success was true. 1 = every quiet tick. |
 
 ## `[debate]`
 
@@ -120,6 +124,7 @@ stuck-debate: the one synchronous, blocking channel
 | `surface_calls` | `60` | — |
 | `drought_failures` | `15` | — |
 | `drought_floor` | `50` | — |
+| `untestable_inconclusive` | `8` | inconclusive results on the CURRENT focus, with nothing conclusive either way, before the critic is handed the reason strings and asked to choose between a re-angle and a park. Every result has been classified at write time all along; this is the first thing that reads `inconclusive`. |
 
 ## `[safety]`
 
@@ -161,8 +166,8 @@ network pre-flight The .ovpn PATH is per-engagement (engagement.toml [network].v
 | key | default | meaning |
 |---|---|---|
 | `vpn_enabled` | `true` | — |
-| `vpn_autofix` | `false` | reconnect automatically when a different profile is already up, or when the target routes but the gateway says host-unreachable (the wrong-region case) |
 | `route_wait_s` | `20` | seconds to wait for a route to appear after starting openvpn |
+| `pin_target_route` | `true` | When the tunnel we bring up is NOT the one holding the route to the target, send that one target down it with a /32. Two tunnels sharing a /23 both want to install the lab's /16 and only the first can, so the second comes up healthy and carries nothing. A /32 disturbs no other route, which matters when the tunnel holding the /16 belongs to another engagement. Set false to leave host routing untouched. |
 | `askpass` | `true` | make `sudo -A` work without a TTY: from SUDO_PASS in .env, or from an askpass the operator already exported |
 
 ## `[health]`
@@ -200,3 +205,7 @@ HTB provider (one provider among several)
 | `ip_wait_tries` | `15` | — |
 | `ip_wait_interval_s` | `180` | — |
 | `stop_on_solve` | `true` | terminate the machine once both flags are ACCEPTED |
+| `lab_kind` | `"machine"` | Which HTB product this engagement is on. It selects the VPN profile, because a machine and a Pro Lab are different networks. `redcat run --lab machine|prolab` overrides it for one run. |
+| `vpn_dir` | `"var/vpn"` | Where .ovpn profiles live, and the glob that picks one per lab_kind. The launcher NEVER disconnects a tunnel that is already up: it brings the matching profile up ALONGSIDE it and redcat/route.py then resolves the interface per target. |
+| `vpn_glob_machine` | `"machines_*.ovpn"` | — |
+| `vpn_glob_prolab` | `"pro_labs_*.ovpn"` | — |

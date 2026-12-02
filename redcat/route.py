@@ -17,6 +17,27 @@ _DEV = re.compile(r"\bdev\s+(\S+)")
 _SRC = re.compile(r"\bsrc\s+(\S+)")
 
 
+def write_tun(rundir, ip: str) -> dict:
+    """Rewrite target.env's tun_dev/tun_ip/tun_gw for `ip`. -> the route.
+
+    Two callers wrote these three lines with the same five lines of code: the
+    launcher once before the kickoff is composed, and the health watcher whenever
+    the route moves mid-run. Only their side effects differ -- one prints, one logs
+    a health event -- so only those stay with the caller.
+    """
+    from pathlib import Path
+    r = route_for(ip)
+    p = Path(rundir) / "target.env"
+    if not p.is_file():
+        return r
+    body = [l for l in p.read_text().splitlines()
+            if not l.startswith(("tun_dev=", "tun_ip=", "tun_gw="))]
+    body += [f'tun_dev="{r.get("dev", "")}"', f'tun_ip="{r.get("src", "")}"',
+             f'tun_gw="{r.get("via", "")}"']
+    p.write_text("\n".join(body) + "\n")
+    return r
+
+
 def route_for(ip: str, timeout: int = 5) -> dict:
     """-> {"dev": str, "src": str, "via": str, "tunnel": bool}. Empty on no route."""
     if not ip:

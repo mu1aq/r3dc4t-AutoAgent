@@ -120,6 +120,26 @@ else:
 chk("an explicit synthetic marker still wins",
     goal.measurable(sandbox)["real"], 6)
 
+# A launch that died before the solver acted still scaffolds the directory and still
+# writes logs/.has_provider, so it carried every piece of positive evidence while
+# proving nothing. One did: an attempt that lasted two seconds and logged a single
+# critic verdict with no actions at all. Capability cannot be measured from a run in
+# which nothing was attempted, in either direction.
+cfg = config.resolve("htb-box")
+dead = E.create("m-deadlaunch", "htb-box", ["10.0.0.0/8"], sandbox)
+dtd = E.scaffold_target(dead, {"name": "deadlaunch", "ip": "10.0.0.9",
+                               "difficulty": "Insane"}, cfg, sandbox)
+(dtd / "logs/.has_provider").write_text("1")
+events.Log(dtd, cfg).append("verdict.critic", note="sidecar ran, solver did not")
+chk("a launch with zero executed actions counts no actions", goal._actions(dtd), 0)
+chk("and is NOT real despite a provider record", goal._is_real(dtd), False)
+before = goal.measurable(sandbox)["real"]
+events.Log(dtd, cfg).append("tool.post", tool="Bash", command="id",
+                            cls="inconclusive", reason="transport")
+chk("one executed action makes it real", goal._is_real(dtd), True)
+chk("and the score moves by exactly that one run",
+    goal.measurable(sandbox)["real"] - before, 1)
+
 shutil.rmtree(sandbox, ignore_errors=True)
 print()
 if fails:

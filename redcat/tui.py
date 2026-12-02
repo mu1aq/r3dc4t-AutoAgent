@@ -14,14 +14,19 @@ from __future__ import annotations
 
 import curses
 import json
-import subprocess
+import sys
 import time
+from collections import deque
 from pathlib import Path
 
 from . import config, index, objective, state
 
 CLS_COLOR = {"conclusive_success": 2, "conclusive_failure": 3,
              "inconclusive": 4, "noise": 5}
+# cls[:4] rendered conclusive_success and conclusive_failure both as "conc" -- the one
+# distinction the board exists to make, lost to a slice.
+CLS_TAG = {"conclusive_success": "WIN ", "conclusive_failure": "FAIL",
+           "inconclusive": "inco", "noise": "nois"}
 REFRESH = 2.0
 
 
@@ -45,14 +50,8 @@ def _put(scr, y: int, x: int, text: str, attr: int = 0, width: int | None = None
 
 
 def _target(rundir: Path) -> dict:
-    out: dict[str, str] = {}
-    p = rundir / "target.env"
-    if p.is_file():
-        for line in p.read_text().splitlines():
-            if "=" in line:
-                k, v = line.split("=", 1)
-                out[k] = v.strip().strip('"')
-    return out
+    from . import engagement as E
+    return E.target_env(rundir)   # engagement writes target.env, so it parses it
 
 
 class Model:
@@ -64,6 +63,38 @@ class Model:
         self.sel = 0
         self.rows: list[dict] = []
         self.msg = ""
+        # The centre pane defaults to the same stream `redcat attach` prints, because
+        # "#712 conc" answers nothing an operator asks mid-run. The classified event
+        # rows stay one keypress away, since `e` and `f` only work on those.
+        self.view = "stream"
+        self.stream: deque = deque(maxlen=4000)
+        self.toff = 0                       # lines scrolled back from the newest
+        self._feed()
+
+    def _feed(self) -> None:
+        """Both sources into one ring buffer, on background threads. The board itself
+        must never block on a file read: a missed keypress is a halt that did not
+        happen."""
+        from . import transcript
+        from . import stream as stream_mod
+        import threading
+        threading.Thread(target=transcript.follow, daemon=True,
+                         args=(self.rundir, 1.0, 60, 0, True),
+                         kwargs={"emit": self.stream.append}).start()
+
+        def events() -> None:
+            ev = self.rundir / self.cfg["logging"]["events"]
+            while not ev.is_file():
+                time.sleep(1.0)
+            tail = transcript.Tail(ev)
+            while True:
+                for raw in tail.lines():
+                    line = stream_mod._ev_line(raw, 0, None)
+                    if line:
+                        self.stream.append(line)
+                time.sleep(1.0)
+
+        threading.Thread(target=events, daemon=True).start()
 
     def refresh(self) -> None:
         self.st = state.read(self.rundir)
@@ -80,7 +111,7 @@ class Model:
             self.findings = [dict(r) for r in c.execute(
                 "SELECT id,severity,title,target FROM findings ORDER BY severity")]
             self.metrics = index.metrics(c)
-            q = ("SELECT seq,ts,cls,reason,command,target FROM events "
+            q = ("SELECT seq,ts,cls,reason,command,target,tool,bytes FROM events "
                  "WHERE kind='tool.post'")
             args: tuple = ()
             if self.filter:
@@ -101,6 +132,63 @@ class Model:
                     return log.get_blob(ev["blob"]).decode("utf-8", "replace")
                 return str(ev.get("result") or "(no stored output)")
         return "(event not found)"
+
+
+# Which colour pair a stream line gets, by its leading mark. curses cannot render
+# the SGR codes the pipe view uses, so the pane colours by prefix instead.
+def stream_attr(line: str) -> int:
+    if line.startswith("\u203c"):
+        return 3 if "guard.block" in line[:40] else 4
+    if line.startswith("\u273b"):
+        return 1
+    if line.lstrip().startswith("\u23bf"):
+        return 2
+    return 5
+
+
+def draw_stream(scr, m, y0: int, x0: int, cw: int, rows: int) -> None:
+    """The live run in the centre pane: oldest at the top, newest at the bottom.
+    An ANSI escape would print as garbage through curses, so the feed is colourless
+    and the colour is chosen here, per line, from the mark it starts with."""
+    lines: list[str] = []
+    for raw in list(m.stream):
+        for part in str(raw).splitlines() or [""]:
+            lines.append(part)
+    end = len(lines) - m.toff
+    window = lines[max(0, end - rows):max(0, end)]
+    for i, line in enumerate(window):
+        if y0 + i >= y0 + rows:
+            break
+        _put(scr, y0 + i, x0, " " + line[:cw - 1],
+             curses.color_pair(stream_attr(line)), width=cw)
+
+
+def event_row(r: dict, cw: int) -> str:
+    """One board line. Read/Write/Edit/Agent carry no command, so the row used to be
+    blank; and cls[:4] rendered conclusive_success and conclusive_failure both as
+    "conc", losing the one distinction the board exists to make."""
+    tag = CLS_TAG.get(r["cls"], (r["cls"] or "?")[:4])
+    what = r["command"] or f"({r.get('tool') or 'tool'}) {r.get('reason') or ''} {r.get('bytes') or 0}B"
+    return f" #{r['seq']:<5} {tag:4} {str(what)[:max(1, cw - 14)]}"
+
+
+def _draw_centre(scr, m, x0: int, cw: int, body_h: int, h: int) -> None:
+    """The centre pane, in whichever of its two views is selected."""
+    if m.view == "stream":
+        back = f" (back {m.toff})" if m.toff else ""
+        _put(scr, 3, x0, f" live run — newest last{back}   [t] classified events",
+             curses.A_UNDERLINE, width=cw)
+        draw_stream(scr, m, 4, x0, cw, max(1, min(body_h, h - 6)))
+        return
+    label = f" events{f' [{m.filter}]' if m.filter else ''} — newest first   [t] live run"
+    _put(scr, 3, x0, label, curses.A_UNDERLINE, width=cw)
+    for i, r in enumerate(m.rows[:body_h]):
+        yy = 4 + i
+        if yy >= h - 2:
+            break
+        cp = curses.color_pair(CLS_COLOR.get(r["cls"], 5))
+        attr = cp | (curses.A_REVERSE if i == m.sel else 0)
+        _put(scr, yy, x0, event_row(r, cw), attr, width=cw)
 
 
 def _draw(scr, m: Model) -> None:
@@ -160,17 +248,7 @@ def _draw(scr, m: Model) -> None:
     # ── center: event stream ──
     x0 = side + 1
     cw = w - x0
-    label = f" events{f' [{m.filter}]' if m.filter else ''} — newest first"
-    _put(scr, 3, x0, label, curses.A_UNDERLINE, width=cw)
-    for i, r in enumerate(m.rows[:body_h]):
-        yy = 4 + i
-        if yy >= h - 2:
-            break
-        cp = curses.color_pair(CLS_COLOR.get(r["cls"], 5))
-        attr = cp | (curses.A_REVERSE if i == m.sel else 0)
-        tag = (r["cls"] or "?")[:4]
-        line = f" #{r['seq']:<5} {tag:4} {(r['command'] or '')[:cw-14]}"
-        _put(scr, yy, x0, line, attr, width=cw)
+    _draw_centre(scr, m, x0, cw, body_h, h)
     # ── footer ──
     crit = m.rundir / "critic.md"
     note = ""
@@ -178,8 +256,8 @@ def _draw(scr, m: Model) -> None:
         first = [l for l in crit.read_text().splitlines()[1:] if l.strip()]
         note = first[0][:w - 10] if first else ""
     _put(scr, h - 2, 0, f" critic: {note}".ljust(w), curses.A_DIM)
-    keys = (" q quit  j/k move  e output  f filter surface  F clear  p halt/resume  "
-            "r reindex  g gaps  n note ")
+    keys = (" q quit  t view  j/k scroll  e output  f filter surface  F clear  "
+            "p halt/resume  r reindex  g gaps  n note ")
     _put(scr, h - 1, 0, (m.msg or keys).ljust(w), curses.color_pair(1))
     scr.refresh()
 
@@ -207,16 +285,56 @@ def _pager(scr, text: str, title: str) -> None:
 
 
 def _prompt(scr, label: str) -> str:
+    """Read a line, with ESC to cancel. getstr() alone has no way out: once `n` was
+    pressed the operator had to commit a note or kill the board."""
     h, w = scr.getmaxyx()
-    curses.echo()
-    _put(scr, h - 1, 0, (label + " ").ljust(w), curses.color_pair(1))
-    scr.move(h - 1, len(label) + 1)
+    _put(scr, h - 1, 0, (label + " (ESC cancels) ").ljust(w), curses.color_pair(1))
+    x0 = len(label) + 16
+    buf: list[str] = []
+    scr.move(h - 1, x0)
+    curses.curs_set(1)
     try:
-        s = scr.getstr(h - 1, len(label) + 1, 60).decode("utf-8", "replace")
+        while True:
+            k = scr.getch()
+            if k == 27:                      # ESC
+                return ""
+            if k in (10, 13, curses.KEY_ENTER):
+                break
+            if k in (curses.KEY_BACKSPACE, 127, 8):
+                if buf:
+                    buf.pop()
+            elif 32 <= k < 127 and len(buf) < 200:
+                buf.append(chr(k))
+            else:
+                continue
+            _put(scr, h - 1, x0, "".join(buf).ljust(w - x0 - 1), curses.color_pair(1))
+            scr.move(h - 1, min(x0 + len(buf), w - 1))
     except Exception:
-        s = ""
-    curses.noecho()
-    return s.strip()
+        return ""
+    finally:
+        try:
+            curses.curs_set(0)
+        except Exception:
+            pass
+    return "".join(buf).strip()
+
+
+def _navigate(m, k: int) -> None:
+    """`t` swaps the centre pane; j/k then mean scroll or select, by which pane it is."""
+    if k == ord("t"):
+        m.view = "events" if m.view == "stream" else "stream"
+        m.toff = 0
+        m.msg = (" classified events — j/k select, e for the full output "
+                 if m.view == "events" else " live run — j/k scrolls back ")
+        return
+    down = k in (ord("j"), curses.KEY_DOWN)
+    if m.view == "stream":
+        # j walks toward the newest line, k back into history
+        m.toff = max(0, m.toff - 1) if down else min(m.toff + 1, max(0, len(m.stream) - 1))
+    elif down:
+        m.sel = min(m.sel + 1, max(0, len(m.rows) - 1))
+    else:
+        m.sel = max(0, m.sel - 1)
 
 
 def _run(scr, rundir: Path) -> None:
@@ -243,10 +361,10 @@ def _run(scr, rundir: Path) -> None:
         m.msg = ""
         if k in (ord("q"), 27):
             return
-        elif k in (ord("j"), curses.KEY_DOWN):
-            m.sel = min(m.sel + 1, max(0, len(m.rows) - 1))
-        elif k in (ord("k"), curses.KEY_UP):
-            m.sel = max(0, m.sel - 1)
+        elif k in (ord("t"), ord("j"), ord("k"), curses.KEY_DOWN, curses.KEY_UP):
+            _navigate(m, k)
+        elif k == ord("e") and m.view == "stream":
+            m.msg = " `e` reads a classified event — press t first "
         elif k == ord("e") and m.rows:
             seq = m.rows[min(m.sel, len(m.rows) - 1)]["seq"]
             scr.nodelay(False)
@@ -272,12 +390,15 @@ def _run(scr, rundir: Path) -> None:
             last = 0
         elif k == ord("g"):
             scr.nodelay(False)
-            out = subprocess.run(
-                ["python3", "-c",
-                 "import sys;sys.path.insert(0,sys.argv[1]);"
-                 "from redcat.cli import main;main(['gaps',sys.argv[2]])",
-                 str(Path(__file__).resolve().parents[1]), str(rundir)],
-                capture_output=True, text=True).stdout
+            try:
+                cfg2 = config.load_frozen(rundir)
+                conn = index.connect(rundir / cfg2["logging"]["index"])
+                labels = config.load_toml(
+                    Path(cfg2["_resolved"]["root"]) / "config/surfaces.toml")["labels"]
+                out = index.gaps_text(conn, labels)
+                conn.close()
+            except Exception as e:
+                out = f"gaps unavailable: {type(e).__name__}: {e}"
             _pager(scr, out, "gaps")
             scr.nodelay(True)
         elif k == ord("n"):
@@ -292,10 +413,23 @@ def _run(scr, rundir: Path) -> None:
                 m.msg = " note injected into journal.md and the event log "
 
 
-def attach(rundir: str | Path) -> int:
+def attach(rundir: str | Path, mode: str = "auto", cap: int = 0,
+           show_thinking: bool = True) -> int:
+    """mode: auto (the default: the board on a TTY, the stream in a pipe) | board | follow.
+
+    The board is the default view, and its centre pane now carries the same live run
+    the stream prints -- so the default answers both "where does this stand" and
+    "what is it doing right now". A pipe has no TTY to draw on, so it gets the stream.
+    cap: per-field character cap for the stream; 0 (the default) is verbose."""
     rundir = Path(rundir).resolve()
     if not (rundir / "config.json").is_file():
         print(f"not a target dir: {rundir}")
         return 1
-    curses.wrapper(_run, rundir)
-    return 0
+    from .stream import follow
+    if mode in ("auto", "board"):
+        if sys.stdout.isatty():
+            curses.wrapper(_run, rundir)
+            return 0
+        if mode == "board":
+            print("--board needs a terminal; this is a pipe. Dropping to --follow.")
+    return follow(rundir, cap=cap, show_thinking=show_thinking)

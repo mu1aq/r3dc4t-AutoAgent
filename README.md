@@ -33,7 +33,8 @@ redcat eval          # which of this project's own criteria are met
 redcat init                                   # .env + claude setup-token + var/
 redcat doctor                                 # looks up every declared dependency
 redcat --profile htb-box run Blizzard         # a lab box
-redcat attach                                 # one screen: budget, surfaces, events
+redcat attach                                 # the board: budget, surfaces + the live run
+redcat attach --follow                        # the same run as plain lines
 redcat report                                 # the deliverable
 ```
 

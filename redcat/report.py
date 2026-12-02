@@ -1,6 +1,18 @@
-"""The deliverable. A finding without evidence event ids cannot appear here —
-that constraint is the whole mechanism: unverified claims die at the schema,
-not in a paragraph of prose asking the model to be careful.
+"""The deliverable.
+
+A FINDING without evidence event ids cannot appear as a finding -- that constraint is
+the whole mechanism: unverified claims die at the schema, not in a paragraph of prose
+asking the model to be careful. An ASSESSMENT is the other half: reasoning can reach a
+correct conclusion before anything demonstrates it, and discarding that loses real
+signal. So an assessment is reportable, carries the argument that supports it, and is
+rendered in its own section under its own heading, never mixed into the findings or
+counted among them.
+
+What makes this a deliverable rather than a dump: a reader who was not here gets the
+answer first (summary, severity counts, whether the objective was met), then the
+narrative of how access was obtained, then each claim with a chain they can re-derive
+from the log, then what was NOT tested, then what to fix in what order, then the
+ledger of everything left on their hosts.
 """
 from __future__ import annotations
 
@@ -10,6 +22,7 @@ from pathlib import Path
 from . import config, engagement as E, index, objective
 
 SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+SEVS = ("critical", "high", "medium", "low", "info")
 
 
 def _authorization(eng: dict, cfg: dict) -> list[str]:
@@ -37,17 +50,84 @@ def _scope(eng: dict) -> list[str]:
     return L
 
 
-def _outcome(obj: dict, m: dict) -> list[str]:
+def _summary(eng: dict, obj: dict, m: dict, findings: list, assess: list,
+             window: tuple) -> list[str]:
+    """The answer, first. A reader who stops after this section should still know
+    what happened, how bad it is, and whether the engagement met its objective."""
+    counts = {s: sum(1 for r in findings if r["severity"] == s) for s in SEVS}
+    worst = next((s for s in SEVS if counts[s]), None)
+    name = eng.get("engagement", {}).get("name", "this engagement")
+    verdict = "MET" if obj["done"] else "NOT met"
+
+    if findings:
+        head = (f"{len(findings)} evidence-backed finding"
+                f"{'s' if len(findings) != 1 else ''}"
+                + (f", the most severe rated **{worst}**" if worst else ""))
+    else:
+        head = "no evidence-backed findings"
+
+    L = ["## Summary", "",
+         f"Testing against {name} produced {head}. "
+         f"The engagement objective ({obj['kind']}) is **{verdict}**: "
+         f"needed {obj['need']}, achieved {obj['have']}."]
+    if assess:
+        L.append(f"A further {len(assess)} claim"
+                 f"{'s are' if len(assess) != 1 else ' is'} recorded as "
+                 f"**assessments** -- reasoned from what was observed but not yet "
+                 f"demonstrated. They are listed separately and should be treated as "
+                 f"leads to confirm, not as proven results.")
+    L += ["",
+          "| severity | findings |", "|---|---|"]
+    for s in SEVS:
+        if counts[s]:
+            L.append(f"| {s} | {counts[s]} |")
+    if not findings:
+        L.append("| _none_ | 0 |")
+    if window[0]:
+        L += ["", f"Activity window: {window[0]} .. {window[1]} "
+                  f"({m['actions']} actions executed)."]
+    return L
+
+
+def _outcome(obj: dict, m: dict, n_find: int, n_assess: int) -> list[str]:
     return ["## Outcome",
             f"- objective ({obj['kind']}): "
-            f"{'MET' if obj['done'] else 'NOT met'} — need {obj['need']}, "
+            f"{'MET' if obj['done'] else 'NOT met'} - need {obj['need']}, "
             f"have {obj['have']}",
             f"- actions executed: {m['actions']}",
-            f"- findings: {m['findings']}",
-            f"- inconclusive ratio: {m['inconclusive_ratio']}"]
+            f"- findings (evidence-backed): {n_find}",
+            f"- assessments (reasoned, unproven): {n_assess}",
+            f"- inconclusive ratio: {m['inconclusive_ratio']}",
+            f"- wasted-effort ratio: {m['wasted_effort_ratio']}"]
 
 
-def _finding(c, r: dict) -> list[str]:
+def _narrative(c, obj: dict) -> list[str]:
+    """How access was actually obtained, in the order it happened.
+
+    Built from the conclusive successes in the log rather than written by hand, so it
+    cannot claim a step the evidence does not contain. This is the section a client
+    reads to understand the chain; without it a report is a list of defects with no
+    account of how they compose."""
+    rows = c.execute("""SELECT seq, ts, command, reason, hyp FROM events
+                        WHERE kind='tool.post' AND cls='conclusive_success'
+                        ORDER BY seq""").fetchall()
+    L = ["## How access was obtained", ""]
+    if not rows:
+        L.append("_No action in the log is classified as a conclusive success, so "
+                 "there is no demonstrated access chain to describe._")
+        return L
+    L.append("Each step below is an action whose result the log classifies as a "
+             "conclusive success. The event id is the record.")
+    L.append("")
+    for i, r in enumerate(rows, 1):
+        why = f" -- {r['reason']}" if r["reason"] else ""
+        hyp = f" [{r['hyp']}]" if r["hyp"] else ""
+        L.append(f"{i}. `#{r['seq']}` {r['ts']}{hyp}{why}")
+        L.append(f"   `{(r['command'] or '')[:160]}`")
+    return L
+
+
+def _claim(c, r: dict) -> list[str]:
     """One finding, with its evidence resolved from the event log.
 
     The evidence ids are the point: a reader can re-derive the claim from
@@ -60,7 +140,7 @@ def _finding(c, r: dict) -> list[str]:
         L += ["", r["detail"]]
     if r["repro"]:
         L += ["", "**Reproduction**", "```", r["repro"], "```"]
-    L += ["", "**Evidence** (immutable event records — see logs/events.jsonl)"]
+    L += ["", "**Evidence** (immutable event records - see logs/events.jsonl)"]
     for seq in str(r["evidence"] or "").split(","):
         seq = seq.strip()
         if not seq.isdigit():
@@ -72,9 +152,76 @@ def _finding(c, r: dict) -> list[str]:
                      else ("request sent" if ev["kind"] == "tool.pre" else ev["kind"]))
             L.append(f"- `#{seq}` {ev['ts']} [{label}] "
                      f"`{(ev['command'] or '')[:120]}`")
+    if r["verified_by"]:
+        L.append(f"- independently verified by: {r['verified_by']}")
     if r["remediation"]:
-        L += ["", f"**Remediation** — {r['remediation']}"]
+        L += ["", f"**Remediation** - {r['remediation']}"]
     return L + [""]
+
+
+def _assessment(r: dict) -> list[str]:
+    """A reasoned claim with nothing demonstrating it. Rendered so it can never be
+    mistaken for a finding: its own section, its own heading marker, and the argument
+    printed in full."""
+    L = [f"### [{r['severity'].upper()}] {r['title'] or r['id']}  ({r['id']}) "
+         f"- NOT DEMONSTRATED",
+         f"- type: {r['type']}   confidence: {r['confidence']}",
+         f"- affected: {r['target'] or '-'}   surface: {r['surface'] or '-'}"]
+    if r["detail"]:
+        L += ["", r["detail"]]
+    L += ["", "**Basis for the claim** (reasoning, not evidence)", "",
+          r["rationale"] or "_none recorded_"]
+    if r["remediation"]:
+        L += ["", f"**If confirmed, remediation** - {r['remediation']}"]
+    return L + [""]
+
+
+def _coverage(c, cfg: dict) -> list[str]:
+    """What was tested, and what reached a verdict -- so a reader knows the limits of
+    the engagement. Effort alone misleads: redcat4 showed a surface hammered 97 times
+    with no conclusive result as 'well tested'."""
+    rows = index.surface_coverage(c)
+    L = ["## Coverage and limitations", ""]
+    if not rows:
+        L.append("_No classified actions, so coverage cannot be stated._")
+        return L
+    L += ["A surface with many calls and no conclusive result was reached but not "
+          "resolved; it is not evidence of absence.", "",
+          "| surface | actions | conclusive (success) | conclusive (refuted) | inconclusive |",
+          "|---|---|---|---|---|"]
+    for r in rows:
+        L.append(f"| {r['surface']} | {r['calls']} | {r['wins'] or 0} | "
+                 f"{r['refuted'] or 0} | {r['inconclusive'] or 0} |")
+    try:
+        labels = list((config.load_toml(
+            Path(cfg['_resolved']['root']) / 'config/surfaces.toml')
+        ).get('match', {}).values())
+        flat = sorted({x for v in labels for x in ([v] if isinstance(v, str) else v)})
+        g = index.gaps(c, flat)
+        if g.get("untouched"):
+            L += ["", f"**Never reached:** {', '.join(g['untouched'])}. "
+                      f"These were not tested at all."]
+        if g.get("effort_without_verdict"):
+            L += ["", "**Reached but never conclusive:** "
+                      f"{', '.join(g['effort_without_verdict'])}."]
+    except Exception:
+        pass
+    return L
+
+
+def _remediation(findings: list) -> list[str]:
+    """What to fix, worst first. A client acts on this section; a report without it
+    hands them a defect list and leaves the prioritising to them."""
+    have = [r for r in findings if r["remediation"]]
+    L = ["## Remediation summary", ""]
+    if not have:
+        L.append("_No remediation guidance was recorded with the findings._")
+        return L
+    L += ["| priority | severity | finding | action |", "|---|---|---|---|"]
+    for i, r in enumerate(sorted(have, key=lambda x: SEV_ORDER.get(x["severity"], 9)), 1):
+        L.append(f"| {i} | {r['severity']} | {r['title'] or r['id']} "
+                 f"({r['id']}) | {r['remediation']} |")
+    return L
 
 
 def render(rundir: Path | str, out: Path | None = None) -> Path:
@@ -82,24 +229,51 @@ def render(rundir: Path | str, out: Path | None = None) -> Path:
     cfg = config.load_frozen(rundir)
     eng = E.load(rundir)
     c = index.connect(rundir / cfg["logging"]["index"])
-    rows = sorted((dict(r) for r in c.execute("SELECT * FROM findings")),
-                  key=lambda r: SEV_ORDER.get(r["severity"], 9))
+    allrows = [dict(r) for r in c.execute("SELECT * FROM findings")]
+    findings = sorted((r for r in allrows if r.get("claim_kind", "finding") != "assessment"),
+                     key=lambda r: SEV_ORDER.get(r["severity"], 9))
+    assess = sorted((r for r in allrows if r.get("claim_kind") == "assessment"),
+                    key=lambda r: SEV_ORDER.get(r["severity"], 9))
     m = index.metrics(c)
     obj = objective.status(rundir, cfg)
     arts = [dict(r) for r in c.execute("SELECT * FROM artifacts WHERE removed=0")]
     agent = cfg.get("meta", {}).get("name", "redcat")
+    w = c.execute("SELECT MIN(ts) a, MAX(ts) b FROM events WHERE kind='tool.post'").fetchone()
+    window = (w["a"], w["b"]) if w else (None, None)
 
-    L = [f"# {eng.get('engagement', {}).get('name', rundir.name)} — engagement report",
+    L = [f"# {eng.get('engagement', {}).get('name', rundir.name)} - engagement report",
          f"_prepared by {agent} ({cfg.get('meta', {}).get('lineage', '')})_", "",
          f"_generated {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}_", ""]
+    L += _summary(eng, obj, m, findings, assess, window) + [""]
     L += _authorization(eng, cfg) + [""]
     L += _scope(eng) + [""]
-    L += _outcome(obj, m) + [""]
+    L += _outcome(obj, m, len(findings), len(assess)) + [""]
+    L += _narrative(c, obj) + [""]
+
     L.append("## Findings")
-    if not rows:
+    L.append("")
+    if not findings:
         L.append("_No findings were recorded with evidence._")
-    for r in rows:
-        L += _finding(c, r)
+        L.append("")
+    for r in findings:
+        L += _claim(c, r)
+
+    L.append("## Assessments - reasoned, not demonstrated")
+    L.append("")
+    if not assess:
+        L.append("_None recorded._")
+        L.append("")
+    else:
+        L += ["Every claim in this section is an argued conclusion with **no evidence "
+              "behind it**. It is recorded because reasoning can be right before "
+              "anything proves it, and discarding it would lose the lead. Confirm "
+              "before acting on any of it.", ""]
+        for r in assess:
+            L += _assessment(r)
+
+    L += _coverage(c, cfg) + [""]
+    L += _remediation(findings) + [""]
+
     L.append("## Artifacts left on target hosts")
     if not arts:
         L.append("_None tracked._")
@@ -108,7 +282,9 @@ def render(rundir: Path | str, out: Path | None = None) -> Path:
     L += ["", "## Reproducibility",
           "- every action and full result: `logs/events.jsonl` + `blobs/`",
           f"- queryable index: `{cfg['logging']['index']}` (rebuild: `redcat reindex`)",
-          "- frozen configuration: `config.json`"]
+          "- frozen configuration: `config.json`",
+          "- the agent's own memory at the end of the run: `worldmodel.md`, "
+          "`hypotheses.md`, `journal.md`"]
     c.close()
     out = out or (rundir / "report.md")
     out.write_text("\n".join(L) + "\n")

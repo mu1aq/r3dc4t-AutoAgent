@@ -121,19 +121,42 @@ critic.apply_levers(d5, cfg5, log5, "GUARD: block\n", focus="H1")
 critic.apply_levers(d5, cfg5, log5, "GUARD: block\n", focus="H9")
 chk("a different focus restarts the count", state.read(d5)["guard_live"], "off")
 
-# ── wasted_effort_ratio is now measurable ────────────────────────────────────
+# ── wasted_effort_ratio: effort spent AFTER being told to stop ──────────────
+# Not "every action a blocked hypothesis ever had". That definition let one block
+# condemn a whole history: a live engagement with a single block on its only
+# hypothesis reported 0.894, which reads as 89% waste on a run that had wasted
+# nothing. Exploring a hypothesis until the guard stops you is the work; continuing
+# past that is the waste.
 d6, cfg6 = rundir()
 log6 = events.Log(d6, cfg6)
-for i in range(4):
+for i in range(4):                      # legitimate exploration of H1
     log6.append("tool.post", tool="Bash", command=f"nxc smb 10.0.0.{i}",
                 cls="inconclusive", reason="transport", hyp="H1", surfaces=["smb"])
 log6.append("guard.block", tool="Bash", hyp="H1", reason="frozen")
+for i in range(2):                      # grinding THROUGH the freeze: the waste
+    log6.append("tool.post", tool="Bash", command=f"nxc smb 10.0.0.{i} --again",
+                cls="inconclusive", reason="transport", hyp="H1", surfaces=["smb"])
 log6.append("tool.post", tool="Bash", command="ssh u@10.0.0.9 id",
             cls="conclusive_success", hyp="H2", surfaces=["ssh"])
 c6 = index.connect(d6 / cfg6["logging"]["index"])
 m = index.metrics(c6)
 c6.close()
 chk("wasted effort is no longer structurally zero", m["wasted_effort_ratio"] > 0, True)
+chk("only the actions AFTER the block count", m["wasted_effort_ratio"], round(2 / 7, 3))
+
+# switching the moment the guard fires wastes nothing
+d7, cfg7 = rundir()
+log7 = events.Log(d7, cfg7)
+for i in range(4):
+    log7.append("tool.post", tool="Bash", command=f"nxc smb 10.0.0.{i}",
+                cls="inconclusive", reason="transport", hyp="H1", surfaces=["smb"])
+log7.append("guard.block", tool="Bash", hyp="H1", reason="frozen")
+log7.append("tool.post", tool="Bash", command="ssh u@10.0.0.9 id",
+            cls="conclusive_success", hyp="H2", surfaces=["ssh"])
+c7 = index.connect(d7 / cfg7["logging"]["index"])
+m7 = index.metrics(c7)
+c7.close()
+chk("obeying the guard immediately is NOT waste", m7["wasted_effort_ratio"], 0.0)
 chk("and attributes it to the frozen hypothesis", m["frozen_hypotheses"], ["H1"])
 
 print()

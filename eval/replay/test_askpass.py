@@ -1,60 +1,70 @@
 #!/usr/bin/env python3
-"""rc_askpass_setup's source order, with no sudo call and no password.
+"""askpass_setup's source order: no sudo call, no password, no subprocess.
 
-Why this exists: the function had one source (SUDO_PASS) and no test. An operator
-who had already exported SUDO_ASKPASS got `sudo -n`, so core/net.sh's own VPN
-bring-up failed while the agent's `sudo -A` worked -- a split that is invisible
-until a tunnel does not come up. Four cases, asserting only SUDO_A.
+Two sources, and the precedence matters. SUDO_PASS in .env means we write the
+askpass ourselves. An askpass the operator already exported is honoured instead,
+because it may be theirs and a second copy of a password is worse than none -- the
+shell version checked only SUDO_PASS, so an operator who had wired their own got
+`sudo -n` and core/net.sh's VPN bring-up failed while the agent's own `sudo -A`
+worked, a split invisible until a tunnel did not come up.
+
+This lives in Python now for a reason the shell could not satisfy: the setup must
+EXPORT into the environment the solver inherits, and a shell function called from the
+launcher would lose its exports with the subshell.
 """
 import os
 import pathlib
-import subprocess
 import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SNIP = '. core/net.sh; rc_askpass_setup "$1" >/dev/null 2>&1; printf %s "$SUDO_A"'
+sys.path.insert(0, str(ROOT))
+from redcat.session import askpass_setup  # noqa: E402
+
+PASS = FAIL = 0
+
+
+def chk(label, got, want):
+    global PASS, FAIL
+    if got == want:
+        PASS += 1
+    else:
+        FAIL += 1
+        print(f"  FAIL {label}: want {want!r}, got {got!r}")
+
+
+d = pathlib.Path(tempfile.mkdtemp())
+ap = d / "ap"
+ap.write_text("#!/bin/sh\nexit 0\n")
+ap.chmod(0o700)
+noexec = d / "noexec"
+noexec.write_text("#!/bin/sh\nexit 0\n")
+noexec.chmod(0o600)
 
 
 def sudo_a(**env):
-    """SUDO_A after one call, in an environment holding only what we pass."""
-    e = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'HOME': os.environ.get('HOME', '/tmp')}
-    e.update(env)
-    tmp = tempfile.mkdtemp()
-    r = subprocess.run(['bash', '-c', SNIP, '_', tmp],
-                       cwd=ROOT, env=e, capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr
-    return r.stdout.strip()
+    tmp = pathlib.Path(tempfile.mkdtemp()) / "t"
+    return askpass_setup(tmp, dict(env))
 
 
-def main():
-    d = pathlib.Path(tempfile.mkdtemp())
-    ap = d / 'ap'
-    ap.write_text('#!/bin/sh\nexit 0\n')
-    ap.chmod(0o700)
-    noexec = d / 'noexec'
-    noexec.write_text('#!/bin/sh\nexit 0\n')
-    noexec.chmod(0o600)
+chk("SUDO_PASS set wins", sudo_a(SUDO_PASS="x"), "sudo -A")
+chk("SUDO_PASS beats a pre-set askpass",
+    sudo_a(SUDO_PASS="x", SUDO_ASKPASS=str(ap)), "sudo -A")
+chk("operator's own askpass is honoured", sudo_a(SUDO_ASKPASS=str(ap)), "sudo -A")
+chk("neither source", sudo_a(), "sudo -n")
+chk("askpass path does not exist", sudo_a(SUDO_ASKPASS=str(d / "gone")), "sudo -n")
+chk("askpass is not executable", sudo_a(SUDO_ASKPASS=str(noexec)), "sudo -n")
+chk("empty SUDO_PASS is not a source", sudo_a(SUDO_PASS=""), "sudo -n")
 
-    cases = [
-        # (label, env, expected SUDO_A)
-        ('SUDO_PASS set wins', {'SUDO_PASS': 'x'}, 'sudo -A'),
-        ('SUDO_PASS beats a pre-set askpass', {'SUDO_PASS': 'x', 'SUDO_ASKPASS': str(ap)}, 'sudo -A'),
-        ("operator's own askpass is honoured", {'SUDO_ASKPASS': str(ap)}, 'sudo -A'),
-        ('neither source', {}, 'sudo -n'),
-        ('askpass path does not exist', {'SUDO_ASKPASS': str(d / 'gone')}, 'sudo -n'),
-        ('askpass is not executable', {'SUDO_ASKPASS': str(noexec)}, 'sudo -n'),
-        ('empty SUDO_PASS is not a source', {'SUDO_PASS': ''}, 'sudo -n'),
-    ]
-    bad = 0
-    for label, env, want in cases:
-        got = sudo_a(**env)
-        if got != want:
-            print(f'  FAIL {label}: want {want!r}, got {got!r}')
-            bad += 1
-    print(f'askpass: {len(cases) - bad}/{len(cases)} cases')
-    return 1 if bad else 0
+# the password must reach sudo through the askpass, never through argv
+tmp = pathlib.Path(tempfile.mkdtemp()) / "t"
+env = {"SUDO_PASS": "s3cret"}
+askpass_setup(tmp, env)
+written = (tmp / ".askpass")
+chk("an askpass script is written", written.is_file(), True)
+chk("the environment points sudo at it", env.get("SUDO_ASKPASS"), str(written))
+chk("the script is owner-only", oct(written.stat().st_mode & 0o777), "0o700")
+chk("the password is NOT baked into the script", "s3cret" in written.read_text(), False)
 
-
-if __name__ == '__main__':
-    sys.exit(main())
+print(f"askpass: {PASS} passed, {FAIL} failed")
+sys.exit(1 if FAIL else 0)

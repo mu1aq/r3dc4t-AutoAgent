@@ -24,7 +24,10 @@ Default profile is `htb-box`.
 ### `redcat init`
 Creates `.env` from `.env.example` at mode 0600, offers to run
 `claude setup-token`, stores the token you paste, and creates `var/state`,
-`var/har`, `var/engagements`. `--yes` skips the confirmation prompt. Never
+`var/har`, `var/vpn`, `var/engagements`. A `.ovpn` profile goes in `var/vpn/` and is
+named from `engagement.toml` `[network].vpn` (or `HTB_OVPN` in `.env` as a fallback);
+`var/` is gitignored wholesale and `*.ovpn` again on its own, so a profile left there
+cannot be committed. `--yes` skips the confirmation prompt. Never
 overwrites an existing `.env`.
 
 ### `redcat doctor [--fix] [--quiet]`
@@ -174,7 +177,19 @@ relied-on endpoints appear in it, and which are still unverified. See
 [roadmap.md](roadmap.md) for what the last audit found.
 
 ### `redcat attach [target]`
-The live board. See [quick_usage.md](quick_usage.md#4-watch-it) for keys.
+The live board: budget, surfaces, findings, critic, and a centre pane streaming the
+run itself — the model's prose, every tool call with its arguments, every result,
+and every guard verdict, oldest at the top and newest at the bottom. `t` swaps that
+pane for the classified event rows, where `j/k` select and `e` opens an event's full
+output. In the stream, `j/k` scroll back through history. Other keys are unchanged.
+
+Without a terminal — or with `--follow` — the same stream prints as plain lines, so
+`redcat attach | grep` works. `--brief` caps each field at 160 characters and says
+how much it dropped; `--no-thinking` leaves the model's thinking out.
+
+The transcript comes from `logs/session_*.log` (the launcher's stream-json) and the
+verdicts from `logs/events.jsonl`; a relaunch is followed into the next attempt's
+log. See [quick_usage.md](quick_usage.md#4-watch-it) for the full key list.
 
 ### `redcat status [target]`
 One-shot: target, profile, objective progress, budget, evidence quality, debate
@@ -298,7 +313,7 @@ var/engagements/<engagement>/
 | a handler is up but nothing connects | check which interface it bound. `ss -lntp` shows the address, not just the port; `0.0.0.0:4444` with two tunnels up can take the callback on the wrong link |
 | `termios.error: Inappropriate ioctl for device` | no controlling terminal. The tool is fine — launch it in tmux. Classified `inconclusive / no-pty`, never a refuted vector |
 | privileged commands hang | put `SUDO_PASS` in `.env`, or export your own `SUDO_ASKPASS` before launching — either way an askpass is used, so the password never reaches argv or a log — or give the account NOPASSWD sudo |
-| target unreachable | set `[network].vpn` in `engagement.toml` (or `HTB_OVPN` in `.env`). The launcher connects it and probes the target; `net.vpn_autofix = true` also reconnects when a different profile is up or the gateway says host-unreachable, which is the wrong-region case |
+| target unreachable | pass `--lab machine` or `--lab prolab` so the launcher picks the matching profile from `htb.vpn_dir`, or name one explicitly in `[network].vpn` (or `HTB_OVPN` in `.env`). It brings that profile up **alongside** whatever is already connected and never disconnects a tunnel, because another engagement may own it. If the target still routes through a tunnel whose gateway says host-unreachable, you are on the wrong lab or region and the launcher says so rather than burning the run |
 | Pro Lab support | not implemented; the open questions are in [roadmap.md](roadmap.md) |
 | solver ignores the critic | it cannot: a debate blocks target actions. Check `redcat status` for debate state |
 | run dir very large | `redcat prune --yes` |

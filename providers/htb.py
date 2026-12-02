@@ -16,6 +16,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -109,14 +110,9 @@ def token(cfg: dict) -> str:
 
 
 # ── api ──────────────────────────────────────────────────────────────────────
-def _req(cfg: dict, method: str, ep: str, body: dict | None = None,
-         v5: bool = False, tok: str | None = None) -> dict:
-    base = cfg["htb"]["api_v5"] if v5 else cfg["htb"]["api_v4"]
-    tok = tok if tok is not None else token(cfg)
-    if not tok:
-        return {"error": "no HTB token (drop a fresh HAR in htb.har_src)"}
+def _build(url: str, method: str, body: dict | None, tok: str):
     data = json.dumps(body).encode() if body else None
-    req = urllib.request.Request(f"{base}/{ep}", data=data, method=method, headers={
+    return urllib.request.Request(url, data=data, method=method, headers={
         "Authorization": f"Bearer {tok}",
         "Accept": "application/json, text/plain, */*",
         "User-Agent": UA,
@@ -124,6 +120,29 @@ def _req(cfg: dict, method: str, ep: str, body: dict | None = None,
         "Origin": "https://app.hackthebox.com",
         **({"Content-Type": "application/json"} if data else {}),
     })
+
+
+def _raw(cfg: dict, ep: str, v5: bool = False) -> bytes:
+    """A GET whose body is a FILE, not JSON. b"" on any failure."""
+    base = cfg["htb"]["api_v5"] if v5 else cfg["htb"]["api_v4"]
+    tok = token(cfg)
+    if not tok:
+        return b""
+    try:
+        with urllib.request.urlopen(_build(f"{base}/{ep}", "GET", None, tok),
+                                    timeout=180) as r:
+            return r.read()
+    except Exception:
+        return b""
+
+
+def _req(cfg: dict, method: str, ep: str, body: dict | None = None,
+         v5: bool = False, tok: str | None = None) -> dict:
+    base = cfg["htb"]["api_v5"] if v5 else cfg["htb"]["api_v4"]
+    tok = tok if tok is not None else token(cfg)
+    if not tok:
+        return {"error": "no HTB token (drop a fresh HAR in htb.har_src)"}
+    req = _build(f"{base}/{ep}", method, body, tok)
     try:
         with urllib.request.urlopen(req, timeout=180) as r:
             return json.loads(r.read().decode() or "{}")
@@ -226,11 +245,24 @@ def token_from_har(har: Path) -> str:
     return ""
 
 
+def _say(m: str) -> None:
+    """Progress goes to STDERR, never stdout.
+
+    The launcher captures this module's stdout as JSON: core/run_loop.sh runs the prep
+    block with PREP="$(python3 - ...)" and parses it. A `[htb] token OK ...` line on
+    stdout made that JSON unparseable, so rundir came back empty and the run died
+    downstream with `cd: null directory` and a missing /config.json — a failure that
+    named neither the token nor the provider. The operator still sees these lines;
+    command substitution simply does not.
+    """
+    print(f"[htb] {m}", file=sys.stderr)
+
+
 def ensure_token(cfg: dict, verbose: bool = True) -> tuple[bool, str]:
     """Live token or bust. Order: existing -> newest HAR -> fail with a clear reason."""
     def say(m):
         if verbose:
-            print(f"[htb] {m}")
+            _say(m)
 
     cur = token(cfg)
     if cur and token_live(cfg, cur):
@@ -256,6 +288,111 @@ def ensure_token(cfg: dict, verbose: bool = True) -> tuple[bool, str]:
     src = cfg["htb"].get("har_src", "var/har")
     return False, (f"no live token. Save a HAR from a logged-in app.hackthebox.com "
                    f"(DevTools > Network > Save all as HAR) into {src}/")
+
+
+# `v5/connections` connection type per lab kind. The endpoint returns one row per
+# product; only the row for the product you are on carries an assigned_server.
+LAB_CONN_TYPE = {"machine": "labs", "prolab": "prolab",
+                 "startingpoint": "starting_point"}
+
+
+def assigned_server(cfg: dict, lab_kind: str = "") -> dict:
+    """Which VPN server HTB has put this account's connection on. {} if unknown.
+
+    The authoritative answer. core/net.sh used to infer a wrong server from a ping,
+    which cannot work against a host that drops ICMP -- and on the first live
+    engagement that is exactly what happened: the EU profile was up, every one of
+    65535 ports read `filtered`, and the launcher reported "not answering yet (may be
+    booting, or ICMP-filtered)". The machine had been behind "US Machines VIP+ 4" the
+    whole time. Two hours and fifteen minutes went into probing a segment this
+    account's tunnel had no path to.
+
+    The provenance note on this endpoint in `redcat target endpoints` had already
+    named the problem -- "the wrong-VPN-region problem that core/net.sh currently
+    infers from a ping" -- so the data was there and nothing asked for it.
+    """
+    kind = (lab_kind or cfg.get("htb", {}).get("lab_kind") or "machine").strip().lower()
+    want = LAB_CONN_TYPE.get(kind)
+    if not want:
+        return {}
+    for c in (_req(cfg, "GET", "connections", v5=True).get("data") or []):
+        if c.get("type") != want:
+            continue
+        a = c.get("assigned_server") or {}
+        if a.get("id"):
+            return {"id": a["id"], "name": a.get("friendly_name") or "",
+                    "location": a.get("location") or "",
+                    "friendly": c.get("location_type_friendly") or ""}
+    return {}
+
+
+def ovpn_for_server(cfg: dict, sid: int, vpn_dir: Path) -> Path | None:
+    """The .ovpn for one server id, cached under vpn_dir. None if it cannot be had.
+
+    Downloading beats matching a filename. A profile's server is not recoverable from
+    its name -- "US Machines VIP+ 4" against `machines_eu-dedivip-4.ovpn` is a string
+    problem with a wrong answer -- so the file is fetched BY ID and the question
+    disappears. Key material, so 0600 and never logged.
+    """
+    dst = vpn_dir / f"htb-{sid}.ovpn"
+    if dst.is_file() and dst.stat().st_size > 512:
+        return dst
+    body = _raw(cfg, f"access/ovpnfile/{sid}/0")
+    if not (b"BEGIN CERTIFICATE" in body or b"\nremote " in body):
+        return None
+    vpn_dir.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(body)
+    dst.chmod(0o600)
+    return dst
+
+
+def vpn_profile(cfg: dict, lab_kind: str = "") -> str:
+    """The .ovpn this lab needs, relative to the root. "" when nothing can be had.
+
+    Selected by the server HTB ASSIGNED, not by a filename pattern. The glob is kept
+    only as an offline fallback, and it says so, because a glob cannot know which
+    server a file belongs to: on the first live engagement it matched an EU profile
+    while the account was on "US Machines VIP+ 4", and the whole run reached nothing.
+
+    An explicit [network].vpn in engagement.toml always wins over this; the caller
+    checks that first.
+    """
+    root = Path(cfg["_resolved"]["root"])
+    h = cfg.get("htb", {})
+    d = Path(os.path.expanduser(h.get("vpn_dir", "var/vpn")))
+    if not d.is_absolute():
+        d = root / d
+
+    def rel(p: Path) -> str:
+        try:
+            return str(p.relative_to(root))
+        except ValueError:
+            return str(p)
+
+    srv = assigned_server(cfg, lab_kind)
+    if srv.get("id"):
+        got = ovpn_for_server(cfg, srv["id"], d)
+        if got:
+            _say(f"VPN: {srv['name']} (server {srv['id']}) -> {rel(got)}")
+            return rel(got)
+        _say(f"VPN: assigned to {srv['name']} (server {srv['id']}) but its profile "
+             f"could not be downloaded; falling back to a filename match")
+
+    kind = (lab_kind or h.get("lab_kind") or "machine").strip().lower()
+    # named explicitly rather than built as f"vpn_glob_{kind}": a knob assembled from
+    # a variable is invisible to eval/replay/check_knobs_read.py and to anyone
+    # grepping for it, and an unknown kind should pick nothing rather than silently
+    # miss a knob that does exist.
+    glob = {"machine": h.get("vpn_glob_machine"),
+            "prolab": h.get("vpn_glob_prolab")}.get(kind)
+    if not glob:
+        return ""
+    hits = sorted(d.glob(glob)) if d.is_dir() else []
+    if not hits:
+        return ""
+    _say(f"VPN: picked {hits[0].name} by filename — the assigned server could NOT be "
+         f"verified, so this may be the wrong region")
+    return rel(hits[0])
 
 
 # ── provider contract ────────────────────────────────────────────────────────
@@ -285,7 +422,7 @@ def start(res: dict, cfg: dict) -> dict:
     if a.get("id") == res["id"] and a.get("ip"):
         res["ip"] = a["ip"]
         return res
-    print(f"[htb] spawning {res['name']} (id {res['id']}) ...")
+    _say(f"spawning {res['name']} (id {res['id']}) ...")
     spawn(cfg, res["id"])
     tries = int(cfg["htb"]["ip_wait_tries"])
     iv = int(cfg["htb"]["ip_wait_interval_s"])
@@ -294,7 +431,7 @@ def start(res: dict, cfg: dict) -> dict:
         if a.get("ip"):
             res["ip"] = a["ip"]
             return res
-        print(f"[htb] waiting for IP ({i}/{tries}, next in {iv}s)")
+        _say(f"waiting for IP ({i}/{tries}, next in {iv}s)")
         time.sleep(iv)
     raise SystemExit("[htb] no IP after the spawn window — set it in target.env and re-run")
 

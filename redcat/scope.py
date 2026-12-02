@@ -67,10 +67,23 @@ HOST_FLAGS = {
     "-x", "--proxy", "-j", "--jump", "--connect-to", "--resolve",
 }
 # flags where a value follows that is NOT a host (avoid misreading it as one)
+# `dig [@server] NAME [type]`, `nslookup NAME [server]`, `host NAME [server]`: the
+# first positional is what you are ASKING ABOUT, not what you are talking to. The
+# destination is `@server` for dig and the second positional for the others, both of
+# which the normal rules still see. Without this, `dig @<in-scope> version.bind TXT`
+# was blocked for naming a DNS record. This is command grammar, the same kind of fact
+# as "nmap's positional IS a host" -- it tells the solver nothing about the target.
+DNS_TOOLS = {"dig", "nslookup", "host", "drill", "kdig", "delv"}
+
+# openssl writes tuning parameters as `VALUE@PARAM`, which reads as user@host. Only
+# these two are in common use, and neither is a resolvable name.
+_AT_PARAMS = {"seclevel", "strength", "security_level"}
+
 _SKIP_VALUE_FLAGS = {
     "-o", "-oa", "-on", "-og", "-ox", "-w", "--wordlist", "-p", "--port",
     "--ports", "-e", "-i", "--key", "--password", "-pw", "--user", "-user",
     "--username", "-d", "--data", "--output", "--out", "-f", "--format",
+    "-cipher", "--cipher", "-ciphersuites", "--ciphers", "-curves", "-sigalgs",
 }
 
 # indirection that hides the destination entirely
@@ -151,10 +164,34 @@ def _is_hostlike(tok: str, scope_pats: list[str], strict: bool = False) -> str |
     if t.startswith("[") and t.endswith("]"):
         t = t[1:-1]
     if _IPV4.match(t) or _CIDR.match(t):
+        # 0.0.0.0/8 is "this network" (RFC 6890): valid as a source in a bootstrap
+        # exchange, never as a destination. Addresses in it appear in command text as
+        # fragments of something else -- `0.0.3.17` came out of a version banner -- and
+        # treating them as targets blocks the command they were quoted in.
+        try:
+            if ipaddress.ip_address(t.split("/")[0]) in ipaddress.ip_network("0.0.0.0/8"):
+                return None
+        except ValueError:
+            pass
         return t
     num = _norm_numeric_host(t)
     if num:
         return num
+    # All digits, and _norm_numeric_host already had its chance at the 8-10 digit
+    # decimal-IP encodings, so what is left is a port or a plain number. A URL
+    # authority position accepts a single label (`http://internal-prod/` is real), and
+    # that is how `echo "=== curl -k https://8443 headers ==="` blocked a whole
+    # command whose actual target, 10.129.90.195:8443, was in scope.
+    if t.isdigit():
+        return None
+    # Every label numeric, and _IPV4 above already accepted the real addresses, so
+    # this is a dotted NUMBER: a version string. `SMB 3.1.1` and a bare `192.168`
+    # were read as hostnames and blocked a command whose true target was in scope.
+    # A DNS label may contain digits, but a name whose every label is numeric and
+    # which is not a valid address resolves to nothing.
+    bits = t.split(".")
+    if len(bits) > 1 and all(b.isdigit() for b in bits if b):
+        return None
     if ":" in t and _IPV6.match(t):
         return t
     # host:port
@@ -177,6 +214,96 @@ def _is_hostlike(tok: str, scope_pats: list[str], strict: bool = False) -> str |
     return t
 
 
+# Commands that write or print their input and cannot execute it. The command WORD
+# is what makes a heredoc body data rather than code: `bash <<EOF` runs its body,
+# `cat > file <<EOF` does not.
+_WRITERS = {"cat", "tee", "printf", "echo"}
+_HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1\s*\n(.*?)^\s*\2\s*$",
+                      re.S | re.M)
+
+
+def _strip_data_heredocs(command: str) -> str:
+    """Drop heredoc BODIES when the command cannot execute them and touches no network.
+
+    Found on the first live engagement. The agent's memory discipline is a local file
+    write -- `cat > worldmodel.md <<EOF` -- and extract()'s safety net reads an IPv4
+    literal ANYWHERE in the text as a destination. So a world model recording
+    "current: external attacker on tun0 (10.10.15.35/23), gateway 10.10.14.1" was
+    blocked OUT OF SCOPE, as was a journal entry that quoted a shell pipeline. The
+    agent could not record what it had learned, and the memory signal then warned it
+    thirty times for not journaling. Disk-as-memory is how a run survives a context
+    window, so this was not a nuisance: it disabled the mechanism.
+
+    Three conditions, all required, and the first is the one that keeps this safe:
+      * the command word is a pure writer -- `bash`/`sh`/`python <<EOF` execute their
+        body and are therefore never stripped;
+      * no token anywhere is a network tool;
+      * the text actually contains a heredoc.
+    Everything else is scanned exactly as before.
+    """
+    if "<<" not in command or not _HEREDOC.search(command):
+        return command
+    stripped = _HEREDOC.sub(lambda m: f"<<{m.group(2)}\n{m.group(2)}", command)
+    # Judge the COMMAND, never its data. Tokenising the whole text would read a
+    # journal entry that quotes `nmap -p- 10.9.9.9` as an invocation of nmap, which is
+    # how a record of a past scan got blocked as a new one.
+    try:
+        toks = shlex.split(stripped, posix=True)
+    except ValueError:
+        toks = stripped.split()
+    if not toks:
+        return command
+    if Path(toks[0]).name.lower() not in _WRITERS:
+        return command
+    if any(Path(t).name.lower() in NET_TOOLS for t in toks):
+        return command
+    return stripped
+
+
+# `redcat findings`/`notes` write to the local index and open no socket, so the PROSE
+# they carry is a description, never a destination. Flags that name a host are NOT in
+# this list: --target-host still goes through the net.
+_PROSE_FLAGS = ("--title", "--detail", "--rationale", "--repro", "--remediation",
+                "--verified-by", "--text", "--note")
+_RECORD_CMDS = ("findings", "note", "notes", "learn")
+
+
+def _strip_record_prose(command: str) -> str:
+    """Drop the VALUES of describe-only flags on a local bookkeeping command.
+
+    Same failure as _strip_data_heredocs, different syntax, seen on the same
+    engagement: a finding whose --detail read "the DC leaked 10.8.1.1, 10.8.0.1,
+    192.168.37.1" was blocked OUT OF SCOPE. Recording that a host was MENTIONED by the
+    target is not touching that host, and the agent said so itself -- "the hook can't
+    distinguish describing an address from targeting one". Blocking it means the
+    evidence of a leak cannot be written down.
+
+    Safe because of the gate, not the parsing: this only applies when the command word
+    is redcat and the subcommand opens no socket. Anything else is returned untouched.
+    """
+    try:
+        toks = shlex.split(command, posix=True)
+    except ValueError:
+        return command
+    if len(toks) < 2 or Path(toks[0]).name.lower() != "redcat":
+        return command
+    if toks[1] not in _RECORD_CMDS:
+        return command
+    if any(c in command for c in ";&|<>`$("):     # a second command could be anything
+        return command
+    out, skip = [], False
+    for tok in toks:
+        if skip:
+            skip = False
+            continue
+        if tok in _PROSE_FLAGS:
+            skip = True                            # drop the flag's value, keep the flag
+        elif tok.split("=", 1)[0] in _PROSE_FLAGS:
+            tok = tok.split("=", 1)[0]
+        out.append(tok)
+    return " ".join(shlex.quote(t) for t in out)
+
+
 def extract(command: str, scope_pats: list[str] | None = None) -> tuple[list[str], list[str]]:
     """-> (hosts, unverifiable_reasons).
 
@@ -186,6 +313,8 @@ def extract(command: str, scope_pats: list[str] | None = None) -> tuple[list[str
     """
     if not command:
         return [], []
+    command = _strip_data_heredocs(command)
+    command = _strip_record_prose(command)
     pats = [p.strip().lower().lstrip("*.") for p in (scope_pats or [])]
     hosts: list[str] = []
     why: list[str] = []
@@ -217,6 +346,13 @@ def extract(command: str, scope_pats: list[str] | None = None) -> tuple[list[str
         add(m.group(1))
     # 2. user@host
     for m in _USERAT.finditer(command):
+        # `openssl -cipher DEFAULT@SECLEVEL=0` is a crypto parameter, not a
+        # destination, and it blocked a TLS probe whose real target was in scope. The
+        # giveaway is what follows: a host is not the left side of an assignment.
+        if m.end() < len(command) and command[m.end()] == "=":
+            continue
+        if m.group(1).lower() in _AT_PARAMS:
+            continue
         add(m.group(1))
 
     # 3/4. tokenised walk: positional args of net tools, and host-flag values
@@ -225,6 +361,16 @@ def extract(command: str, scope_pats: list[str] | None = None) -> tuple[list[str
     except ValueError:
         toks = command.split()
     net_seen = False
+    # A DNS tool's positionals are the question, not the destination.
+    if toks and Path(toks[0]).name.lower() in DNS_TOOLS:
+        base0 = Path(toks[0]).name.lower()
+        plain = [j for j in range(1, len(toks))
+                 if not toks[j].startswith(("-", "@"))]
+        # dig and friends take the server ONLY as @server, so every positional goes.
+        # nslookup/host/drill take `NAME [server]`, so the LAST positional stays.
+        drop = plain if base0 in {"dig", "kdig", "delv"} else plain[:-1]
+        for j in reversed(drop):
+            del toks[j]
     i = 0
     while i < len(toks):
         t = toks[i]

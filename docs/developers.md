@@ -295,14 +295,58 @@ document can therefore go stale silently, and only a reader will notice.
 | `redcat/cleanup.py` | what was left on target hosts, as a query over the log |
 | `redcat/learn.py` | proposals; never applied |
 | `redcat/prune.py` | blob retention; evidence is never removed |
+| `redcat/launch.py` | the resilient launch loop: relaunch, usage backoff, dead-attempt stop, watchdog |
+| `redcat/kickoff.py` | what the solver is told at launch, and how much journal history it re-reads |
+| `redcat/review.py` | what a critic verdict DOES: park an untestable vector, refute a recorded claim, compare two runs' world models, declare the board stale |
+| `redcat/session.py` | the OS verbs: tmux sessions, `sudo -A` without a TTY, the VPN and the route |
 | `redcat/doctor.py` | the handoff gate: look up every declared dependency |
 | `redcat/goal.py` | score the project against `config/goal.toml` |
-| `redcat/tui.py` | the live board (curses, stdlib only) |
+| `redcat/tui.py` | the live board (curses, stdlib only): totals, and a centre pane carrying the live run |
+| `redcat/transcript.py` | renders `logs/session_*.log` (stream-json): the model's prose, each call, each result |
+| `redcat/stream.py` | `redcat attach` as a pipe-safe line feed: the transcript plus the harness's own verdicts |
 | `redcat/cli.py` | one entrypoint; a dispatch table, not logic |
 | `core/hook.py` | force-logging and the only enforcement call site |
-| `core/run_loop.sh` | the resilient launch loop |
-| `core/critic.sh`, `core/session.sh`, `core/net.sh` | sidecar launch, tmux, sudo and VPN pre-flight |
+| `core/run_loop.sh` | a 5-line shim: it execs `redcat/launch.py` and nothing else |
+| `core/critic.sh`, `core/net.sh` | the critic sidecar's entry point, and the VPN pre-flight |
 | `providers/htb.py`, `generic.py` | platform mechanics, and HAR-driven endpoint discovery |
+
+## The two views, and why there are two
+
+`logs/events.jsonl` is the classified truth: every tool call, its outcome and the
+reason for that outcome. It cannot answer *why* the agent did a thing — the hook
+fires on tool calls, so the model's own prose never reaches it. The launcher has
+always written the full stream-json conversation to `logs/session_*.log`, and until
+now nothing read it.
+
+`redcat attach` reads both, and prints them interleaved in the order they happened:
+
+| source | module | carries |
+|---|---|---|
+| `logs/session_*.log` | `redcat/transcript.py` | the model's prose and thinking, every tool call with its arguments, every result |
+| `logs/events.jsonl` | `redcat/stream.py` | guard verdicts, flags, findings, critic verdicts, operator notes |
+
+Four things the view layer decides, each of them a defect that was observed first:
+
+* **Attribution.** A sub-agent's records carry the `parent_tool_use_id` of the
+  `Task` call that started it, and that call declared its `subagent_type`. The
+  mapping is built as the file is read, so on the first screen every record is
+  *parsed* and only the last `backlog` are *printed* — the `Task` calls that name
+  the agents are usually far above the window, and skipping them labelled all their
+  work `[sub]`.
+* **What a call is.** `CATEGORY` in `transcript.py` groups tools into `exec`,
+  `read`, `write`, `web`, `agent`, `plan`. An unlisted tool falls to `other` and is
+  still shown: a new tool must never become invisible.
+* **Colour, and only for a terminal.** `sys.stdout.isatty()` gates it. Escape codes
+  in a pipe outlive the session that produced them, so a log or a `grep` gets clean
+  text. curses cannot render SGR either, so the board asks for a colourless feed and
+  picks a colour pair per line from the mark it starts with (`stream_attr`).
+* **One stdout, two producers.** The transcript and the event feed run on separate
+  threads. `print()` is not atomic across a multi-line string, so without the lock
+  in `stream.follow` a tool result lands inside a guard verdict.
+
+Everything is verbose by default — the whole result, blobs resolved. `--brief` caps
+each field at 160 characters *and says how much it dropped*; a truncation that hides
+its own size is how a classification becomes something you have to trust.
 
 ## Extension points
 
@@ -318,6 +362,7 @@ document can therefore go stale silently, and only a reader will notice.
 | what "done" means | `redcat/objective.py` |
 | a dependency | `config/toolchain.toml`, with `loses:` if optional |
 | the live board | `redcat/tui.py` (curses, stdlib only) |
+| what `redcat attach` prints | `redcat/transcript.py` (the transcript) + `redcat/stream.py` (the verdicts, and what is worth printing) |
 | which interface reaches a target | `redcat/route.py` |
 | what a tool's absence costs, or a PTY-requiring probe | `config/toolchain.toml` (`loses:`, `pty = true`) |
 

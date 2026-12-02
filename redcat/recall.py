@@ -47,6 +47,84 @@ def search_corpus(query: str, limit: int = 8, r: Path | None = None) -> list[dic
     return out[:limit]
 
 
+def _identity(td: Path) -> tuple[str, str]:
+    """(provider id, name) for a target dir. The id survives a respawn; the IP does
+    not, which is the whole reason this is not keyed on the address."""
+    from . import engagement as E
+    t = E.target_env(td)
+    return (t.get("target_id", ""), (t.get("target_name") or td.name).lower())
+
+
+def prior_on_target(rundir: Path, cfg: dict, limit: int = 6,
+                    r: Path | None = None) -> list[dict]:
+    """Conclusive results OTHER engagements recorded against this SAME target.
+
+    Two engagements against one machine produced mutually incompatible models of the
+    same service -- both written into worldmodel.md under "VERIFIED facts only" --
+    and nothing in the harness could notice, because recall is PULLED by a query the
+    solver has to think to make. A second run starts from zero on the protocol the
+    first one mapped.
+
+    Matched on the provider's id first: a lab machine is reassigned a new address
+    every time it is respawned, so the address is the one field that does NOT
+    identify it.
+    """
+    rundir = Path(rundir)
+    mine_id, mine_name = _identity(rundir)
+    if not (mine_id or mine_name):
+        return []
+    out: list[dict] = []
+    for db in corpus_dbs(r):
+        td = db.parent.parent
+        if td.resolve() == rundir.resolve():
+            continue
+        tid, name = _identity(td)
+        same = (tid and tid == mine_id) or (not tid and not mine_id and name == mine_name)
+        if not same:
+            continue
+        eng = td.parent.parent.name
+        try:
+            c = index.connect(db)
+            rows = c.execute(
+                """SELECT e.seq, e.ts, e.cls, e.reason, e.command, s.surface
+                   FROM events e JOIN event_surfaces s USING(seq)
+                   WHERE e.kind='tool.post' AND e.cls='conclusive_success'
+                   ORDER BY e.seq DESC LIMIT ?""", (limit * 4,)).fetchall()
+            c.close()
+        except Exception:
+            continue
+        for row in rows:
+            out.append({"engagement": eng, "target": td.name, "surface": row["surface"],
+                        "seq": row["seq"], "ts": row["ts"],
+                        "reason": row["reason"] or "", "command": row["command"] or ""})
+    return out[: limit * 4]
+
+
+def prior_worldmodel(rundir: Path, limit: int = 2500,
+                     r: Path | None = None) -> list[dict]:
+    """What other engagements against this target CONCLUDED, as they wrote it.
+
+    The event log says what was run; worldmodel.md says what was believed. A
+    contradiction lives in the second, so the second is what has to travel.
+    """
+    rundir = Path(rundir)
+    mine_id, mine_name = _identity(rundir)
+    out = []
+    for db in corpus_dbs(r):
+        td = db.parent.parent
+        if td.resolve() == rundir.resolve():
+            continue
+        tid, name = _identity(td)
+        if not ((tid and tid == mine_id) or
+                (not tid and not mine_id and name == mine_name)):
+            continue
+        wm = td / "worldmodel.md"
+        if wm.is_file() and wm.stat().st_size > 0:
+            out.append({"engagement": td.parent.parent.name, "target": td.name,
+                        "text": wm.read_text(errors="replace")[:limit]})
+    return out
+
+
 def terms_for(rundir: Path, cfg: dict, limit: int = 8) -> list[str]:
     """What to look up: the surfaces this run has actually touched, plus any
     service/version facts the solver has written down. Derived rather than guessed,
@@ -129,7 +207,6 @@ def write_recall(rundir: Path, terms: list[str], r: Path | None = None) -> Path:
     from the index, and the file always exists from scaffold time so the
     instruction is never a dead pointer."""
     rundir = Path(rundir)
-    me = rundir.resolve()
     lines = ["# recall — what PRIOR engagements proved about this technology.",
              "# Precedent, not procedure. Verify before you rely on it.",
              f"# refreshed {__import__('time').strftime('%Y-%m-%dT%H:%M:%SZ', __import__('time').gmtime())}",

@@ -7,6 +7,7 @@ the per-target dir keeps redcat4's proven layout.
 from __future__ import annotations
 
 import json
+import os
 import re
 import tomllib
 from pathlib import Path
@@ -116,6 +117,85 @@ def authorized(eng: dict) -> tuple[bool, str]:
     return True, "ok"
 
 
+def target_env(rundir: Path | str) -> dict:
+    """Read target.env. The one reader, beside scaffold_target which writes it.
+
+    There were seven copies of this loop and they had drifted into three different
+    behaviours: one stripped whitespace from the key, four did not, and one stripped
+    neither the key nor the value, so `tun_dev = "tun2"` parsed differently depending
+    on which part of the harness asked. A file this small with this many readers
+    belongs to the module that writes it.
+    """
+    out: dict[str, str] = {}
+    p = Path(rundir) / "target.env"
+    if not p.is_file():
+        return out
+    for line in p.read_text(errors="replace").splitlines():
+        if "=" not in line or line.lstrip().startswith("#"):
+            continue
+        k, v = line.split("=", 1)
+        out[k.strip()] = v.strip().strip('"')
+    return out
+
+
+def write_hook_settings(td: Path, r: Path) -> Path:
+    """Register core/hook.py for this run, with a RELATIVE command.
+
+    One writer. `redcat doctor --fix` rebuilt this block itself and the copy had
+    already drifted: it derived the phase argument as `phase[:3].lower()`, which
+    gives "pre" for PreToolUse and "pos" for PostToolUse. That worked only because
+    core/hook.py treats anything that is not "pre" as post.
+
+    The path is relative so the run survives a move of the checkout; an absolute one
+    is how the predecessor's hook died silently, taking logging and the guard with
+    it.
+    """
+    rel = os.path.relpath(r / "core/hook.py", td)
+    (td / ".claude").mkdir(parents=True, exist_ok=True)
+    p = td / ".claude/settings.json"
+    p.write_text(json.dumps({"hooks": {
+        phase: [{"matcher": "", "hooks": [{"type": "command",
+                 "command": f'python3 "$CLAUDE_PROJECT_DIR/{rel}" {arg}'}]}]
+        for phase, arg in (("PreToolUse", "pre"), ("PostToolUse", "post"))
+    }}, indent=2) + "\n")
+    return p
+
+
+def seed_scope(engdir: Path, seeded_as: str, ip: str) -> str:
+    """Complete an AUTO-SEEDED scope with the target's resolved address.
+
+    create() writes the raw `run` argument into [scope].allow, because the address is
+    not known until the provider resolves the target. Given a machine NAME that left
+    allow = ["Handler"], so every command against the resolved IP was out of scope and
+    the hook blocked the entire run -- which is why an operator had to run
+    `redcat new --scope <ip>` by hand before `run` would do anything.
+
+    This completes the same intent and never widens a scope a human wrote: it acts
+    only when allow is empty, or is exactly the one entry create() seeded. Text
+    surgery rather than a toml round-trip, because the file's comments are the
+    operator's documentation and tomllib cannot write.
+
+    -> a one-line description of what changed, or "" if nothing did.
+    """
+    f = Path(engdir) / "engagement.toml"
+    if not ip or not f.is_file():
+        return ""
+    eng = load(f.parent)
+    allow = list((eng.get("scope") or {}).get("allow") or [])
+    if allow and allow != [seeded_as]:
+        return ""                      # operator-authored: leave it alone
+    if allow == [ip]:
+        return ""
+    body = f.read_text()
+    new_line = f'allow = ["{ip}"]'
+    out, n = re.subn(r"^allow\s*=\s*\[[^\]]*\]", new_line, body, count=1, flags=re.M)
+    if not n:
+        return ""
+    f.write_text(out)
+    was = allow[0] if allow else "(empty)"
+    return f"scope seeded from the resolved target: {was} -> {ip}"
+
+
 def target_dir(engdir: Path, target_name: str) -> Path:
     """Per-target dir = redcat4's run dir layout, one level down."""
     d = Path(engdir) / "targets" / slug(target_name)
@@ -148,15 +228,7 @@ def scaffold_target(engdir: Path, res: dict, cfg: dict, r: Path | None = None) -
         if not p.exists() or not p.read_text().strip():
             p.write_text(body)
     # relative hook command: survives a move/rename of the checkout
-    rel = Path(__import__("os").path.relpath(r / "core/hook.py", d))
-    (d / ".claude").mkdir(exist_ok=True)
-    (d / ".claude/settings.json").write_text(json.dumps({
-        "hooks": {
-            "PreToolUse": [{"matcher": "", "hooks": [
-                {"type": "command", "command": f'python3 "$CLAUDE_PROJECT_DIR/{rel}" pre'}]}],
-            "PostToolUse": [{"matcher": "", "hooks": [
-                {"type": "command", "command": f'python3 "$CLAUDE_PROJECT_DIR/{rel}" post'}]}],
-        }}, indent=2) + "\n")
+    write_hook_settings(d, r)
     for link, src in (("skills", r / ".claude/skills"), ("agents", r / ".claude/agents")):
         dst = d / ".claude" / link
         if not dst.exists():
