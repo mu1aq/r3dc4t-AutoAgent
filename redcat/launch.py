@@ -39,6 +39,7 @@ from pathlib import Path
 from . import config, engagement as E, index, learn, objective, report, state
 from .kickoff import (build_kickoff, claude_args, pin_model,
                       roll_journal, target_env)
+from .revive import revive_critic as _revive_critic, revive_watchers as _revive_watchers, watch_cmd as _watch_cmd
 from .session import (askpass_setup, record_route, sidecar, tmux_alive, tmux_down,
                       tmux_kill_prefix, tmux_up, vpn_ensure)
 from .paths import root as _root
@@ -89,6 +90,11 @@ def prepare(r: Path, target: str, profile: str, engname: str, fresh: bool,
     td = E.scaffold_target(engdir, res, cfg)
     if res.get("id"):
         (td / "logs/.has_provider").write_text("1")
+    # Which interfaces existed BEFORE this run, so a derived scope can tell the
+    # operator's own tunnels and bridges from one the run opened itself. Written
+    # before the VPN comes up, which is the only moment the answer is true.
+    from . import pivot as _pivot
+    _pivot.record_baseline(td)
     if fresh:
         # Read mid-run by the watchers and the critic, which never saw argv. It
         # keeps recall off this machine's own history: suppressing the kickoff's
@@ -236,49 +242,6 @@ def _usage_backoff(rundir: Path, secs: int) -> None:
             pass
         time.sleep(min(30, secs - slept))
         slept += 30
-
-
-def _watch_cmd(r: Path, rundir: Path) -> str:
-    return (f"python3 -c \"import sys;sys.path.insert(0,'{r}');"
-            f"from redcat.watch import run;run('{rundir}')\"")
-
-
-def _revive_watchers(r: Path, rundir: Path, base: str, deaths: int) -> int:
-    """Put the watchers back. Same argument as the critic, one layer down.
-
-    The flag watcher submits proof, the health watcher notices the box went away,
-    and the status watcher writes status.md -- the file an operator reads and the
-    board's own freshness check. One run lost all three and nothing said so: the
-    only symptom was a status.md that stopped at minute two while the run went on
-    for an hour, and the launcher revived the critic and not these.
-    """
-    if tmux_alive(f"{base}_watch"):
-        return deaths
-    deaths += 1
-    _say(f"[redcat] the watchers are NOT running (death {deaths}) — restarting. "
-         f"While they are down no flag is submitted and status.md is stale.")
-    sidecar(f"{base}_watch", _watch_cmd(r, rundir), rundir)
-    return deaths
-
-
-def _revive_critic(r: Path, rundir: Path, cfg: dict, base: str, deaths: int) -> int:
-    """Put the critic back, and keep saying so if it will not stay.
-
-    It stops itself after critic.MAX_CONSECUTIVE_FAILURES failed model calls, which is
-    right -- a critic that cannot reach a model is not a critic -- but it then wrote
-    ONE note event and the launcher never looked. One engagement lost its reviewer
-    four minutes in and ran for hours with no debate and no surrender audit, while a
-    wrong "RULED OUT" stood unchallenged in its world model the whole time. An
-    unattended run cannot afford a silent reviewer, so this reports on every attempt
-    rather than once.
-    """
-    if not cfg["critic"]["enabled"] or tmux_alive(f"{base}_critic"):
-        return deaths
-    deaths += 1
-    _say(f"[redcat] the critic is NOT running (death {deaths}) — restarting it. "
-         f"While it is down there is no debate and no surrender audit.")
-    sidecar(f"{base}_critic", f"bash '{r}/core/critic.sh' '{rundir}'", rundir)
-    return deaths
 
 
 def attempt_loop(rundir: Path, cfg: dict, args: list[str], env: dict,

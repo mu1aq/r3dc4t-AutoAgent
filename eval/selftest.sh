@@ -30,6 +30,7 @@ bad = [str(x['dir']) for x in goal._runs(root())
 assert not bad, 'counted as real with zero executed actions: ' + repr(bad)\"" "every dev artifact counted as a real engagement before"
 t "the measuring instrument works" "python3 eval/replay/test_measurement.py" "a broken scoring path makes UNMEASURED permanent and invisible"
 t "goal is evaluated, not just declared" "python3 eval/replay/check_goal.py"
+t "a pivot is derived from the route table, inside four boundaries" "python3 eval/replay/test_pivot.py" "a range the target pushes cannot be pinned beforehand, and a pentest profile must never follow one"
 t "scope-evasion ratchet holds"  "python3 eval/replay/test_scope_evasion.py"
 t "docs/goal.md states the bar"  "grep -q 'HTB Insane' docs/goal.md"
 

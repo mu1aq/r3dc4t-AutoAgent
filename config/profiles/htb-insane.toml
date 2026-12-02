@@ -21,3 +21,8 @@ interval_s = 300
 stall_experiments = 30
 surface_calls = 45
 drought_floor = 35
+
+[scope]
+# A lab machine's own tunnel leads further into the same machine, so a
+# range it pushes is the engagement. See redcat/pivot.py.
+follow_pivot = true

@@ -178,6 +178,18 @@ allow_untargeted = true
 # fingerprinted. Add a hostname here rather than widening [scope].allow, which is
 # for the TARGET.
 research_hosts = []
+
+[scope]
+# Admit a private range that is routed through an interface THIS RUN created --
+# the far side of a tunnel the run opened itself. Scope is otherwise literals an
+# operator pins beforehand, and a pivot cannot be written down beforehand: the
+# range is created at run time and the TARGET is what hands it over. One run
+# reached a machine's own OpenVPN server, came up inside the estate, and could
+# not touch it.
+# MUST stay false for a client engagement: the far side of a pivot routinely
+# holds hosts the client never authorised, and reachability is not authorisation.
+# `deny` still wins, and every derived range is logged as a `scope.pivot` event.
+follow_pivot = false
 # refuse to run at all unless engagement.toml carries an authorization record
 # (client, window, authorized_by). Lab profiles may set this false.
 require_authorization = true

@@ -38,9 +38,28 @@ _rc_routed_via_tunnel() {
   ip route get "$1" 2>/dev/null | grep -qE 'dev (tun|tap|ovpn)'
 }
 
+# The device this launcher's own tunnel comes up on. Fixed, not whatever the
+# kernel hands out next: tun0/tun2 depended on what was already up, so the device
+# in target.env was only true for that one launch, and `--fresh` plus a stale
+# tunnel could put the lab VPN and a pivot on swapped names. A fixed name also
+# lets pivot derivation exclude the lab link by name rather than by guesswork.
+# If it is already taken, openvpn is let pick: a named collision would otherwise
+# refuse to connect at all, and a tunnel on the wrong name still carries traffic.
+RC_VPN_DEV="${RC_VPN_DEV:-tun1}"
+
+_rc_dev_free() {
+  ! ip link show "$1" >/dev/null 2>&1
+}
+
 _rc_vpn_connect() {       # <ovpn> <logfile> <ip> <wait>
-  local ovpn="$1" logf="$2" ip="$3" wait="${4:-20}" i
-  ${SUDO_A:-sudo -n} openvpn --daemon --config "$ovpn" --log "$logf" 2>/dev/null || true
+  local ovpn="$1" logf="$2" ip="$3" wait="${4:-20}" i dev=()
+  if _rc_dev_free "$RC_VPN_DEV"; then
+    dev=(--dev "$RC_VPN_DEV")
+  else
+    echo "[vpn] $RC_VPN_DEV is taken; letting openvpn choose a device"
+  fi
+  ${SUDO_A:-sudo -n} openvpn --daemon --config "$ovpn" "${dev[@]}" \
+      --log "$logf" 2>/dev/null || true
   for i in $(seq 1 "$wait"); do
     sleep 1
     _rc_routed_via_tunnel "$ip" && return 0

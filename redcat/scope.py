@@ -395,13 +395,22 @@ def _match(pattern: str, host: str) -> bool:
 class Scope:
     allow: list[str] = field(default_factory=list)
     deny: list[str] = field(default_factory=list)
+    # Ranges DERIVED from the route table: private networks routed through an
+    # interface this run created. ip_network objects, not patterns -- a range is a
+    # range, and the check is containment rather than text. See redcat/pivot.py for
+    # the four conditions and why a pentest profile must never set this.
+    pivot: list = field(default_factory=list)
 
     def verdict(self, host: str) -> str:
         for p in self.deny:
             if _match(p, host):
-                return "deny"
+                return "deny"            # deny wins over a derived range too
         for p in self.allow:
             if _match(p, host):
+                return "allow"
+        if self.pivot:
+            from . import pivot as _pv
+            if _pv.contains(self.pivot, host):
                 return "allow"
         return "unknown"
 

@@ -14,3 +14,8 @@ warn_at = 200
 interval_s = 900
 [health]
 enabled = false
+
+[scope]
+# A lab machine's own tunnel leads further into the same machine, so a
+# range it pushes is the engagement. See redcat/pivot.py.
+follow_pivot = true

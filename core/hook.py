@@ -77,6 +77,40 @@ def _focus(rundir: Path) -> str:
 
 
 
+def _scope_with_pivot(rundir: Path, cfg: dict, eng: dict, log) -> Scope:
+    """The operator's scope, plus any range the run's own tunnel routes.
+
+    Off unless the profile says otherwise, because on a client engagement the far
+    side of a pivot routinely holds hosts the client never authorised. Each newly
+    derived range is logged once, so a report can say which ranges were entered by
+    derivation rather than by declaration.
+    """
+    scope = Scope.from_engagement(eng)
+    if not cfg.get("scope", {}).get("follow_pivot", False):
+        return scope
+    try:
+        from redcat import pivot
+        tenv = _target_env(rundir)
+        nets = pivot.networks(rundir, exclude_devs=(tenv.get("tun_dev", ""),))
+        if nets:
+            scope = Scope(allow=list(scope.allow), deny=list(scope.deny), pivot=nets)
+            known = set()
+            with state.locked(rundir) as st:
+                known = set(st.get("pivot_nets") or [])
+                fresh = [str(n) for n in nets if str(n) not in known]
+                if fresh:
+                    st["pivot_nets"] = sorted(known | set(fresh))
+            for n in fresh:
+                log.append("scope.pivot", text=f"derived from the route table: {n}",
+                           reason="routed through an interface this run created")
+    except Exception as e:
+        # fail CLOSED: a derivation bug must not widen anything
+        log.append("note", actor="hook",
+                   text=f"pivot scope derivation skipped: {type(e).__name__}")
+        return Scope.from_engagement(eng)
+    return scope
+
+
 def _engagement(rundir: Path) -> dict:
     from redcat import engagement as E
     return E.load(rundir)
@@ -292,7 +326,7 @@ def main() -> int:
     tin = data.get("tool_input") or {}
     cmd = tin.get("command") or ""
     eng = _engagement(rundir)
-    scope = Scope.from_engagement(eng)
+    scope = _scope_with_pivot(rundir, cfg, eng, log)
     surfaces = classify.surfaces(cmd, cfg["_resolved"]["root"], tool)
     target = classify.target_key(cmd, cfg["_resolved"]["root"])
     focus = _focus(rundir)

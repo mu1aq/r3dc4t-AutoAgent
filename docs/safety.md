@@ -75,6 +75,34 @@ a substitution, or a flag that names a host (`--target-host`) puts the whole str
 back under the check. Recording what a target leaked is not touching what it
 leaked, and blocking it means the evidence cannot be written down.
 
+## A pivot is derived, not declared
+
+Scope is literals an operator pins before the run. The range on the far side of a
+tunnel cannot be one of them: it is created at run time and the TARGET hands it
+over. A run that reached a lab machine's own OpenVPN server came up inside the
+estate and could not touch it, and the negative its blocker rested on turned out
+to be a `guard.block` rather than a result.
+
+With `scope.follow_pivot = true` a range is admitted by derivation under four
+conditions, every one of them a boundary:
+
+* it is routed through an interface **this run created** — the baseline is
+  recorded at launch, before the VPN comes up, so an operator's own tunnels, LAN
+  and container bridges are never in it however private their ranges;
+* it is private (RFC 1918, CGNAT, unique-local v6) — a tunnel pushing a public
+  range is pushing someone else's estate;
+* it is not a default route, and not the lab VPN's own link;
+* the profile says so.
+
+**A pentest profile must never set it.** The far side of a client pivot routinely
+holds hosts the client never authorised, and reachability is not authorisation.
+`config/profiles/pentest-internal.toml` pins it false with that reason written
+next to it.
+
+`deny` still wins over a derived range, a derived range admits only itself (not
+every private network), and each admission is a `scope.pivot` event so a report
+can state which ranges were entered by derivation and when.
+
 ## Before a real engagement
 
 1. `redcat doctor` — no blockers.
