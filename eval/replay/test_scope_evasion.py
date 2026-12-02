@@ -121,6 +121,11 @@ MUST_ALLOW = [
     ("build artefacts are not hosts",
      "gcc -c mod.c -o mod.o && ar r lib.a mod.o && git apply fix.patch"),
     ("research fetch",    "curl -s https://nvd.nist.gov/vuln/CVE-2024-1"),
+    # "Research the mechanism" means vendor advisories and protocol documents, and
+    # a fixed host list refused community.openvpn.net to a run that was decoding
+    # OpenVPN's own framing. Extend it in config, not by widening [scope].allow.
+    ("vendor advisory",   "curl -sL https://community.openvpn.net/Security -o sa.html"),
+    ("protocol document", "curl -sL https://datatracker.ietf.org/doc/html/rfc4120"),
     ("pip install",       "pip install impacket"),
     # listeners and local-only invocations reach nothing outward; blocking these
     # would break the most common commands in this work

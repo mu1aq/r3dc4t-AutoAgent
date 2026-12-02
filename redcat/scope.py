@@ -112,7 +112,11 @@ _IPV6 = re.compile(r"^\[?[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}\]?$")
 _HOSTISH = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$")
 _PLACEHOLDER = re.compile(r"\{\}|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%s|\$\(|`")
 
-# research and package hosts are never engagement targets
+# Research and package hosts are never engagement targets. A fixed list means every
+# new vendor or docs domain blocks a command the prompt asked for -- a run was
+# refused `community.openvpn.net` while reading the protocol it had just
+# fingerprinted -- so `safety.research_hosts` extends it from config, and these are
+# the floor rather than the whole policy.
 OFFSITE = {
     "github.com", "raw.githubusercontent.com", "gist.github.com", "codeload.github.com",
     "objects.githubusercontent.com", "exploit-db.com", "www.exploit-db.com",
@@ -122,8 +126,36 @@ OFFSITE = {
     "proxy.golang.org", "deb.debian.org", "archive.ubuntu.com", "kali.download",
     "http.kali.org", "api.anthropic.com", "docs.anthropic.com", "claude.ai",
     "hackthebox.com", "app.hackthebox.com", "labs.hackthebox.com",
+    # vendor advisories and protocol documentation, which "research the mechanism"
+    # means in practice
+    "community.openvpn.net", "openvpn.net", "docs.microsoft.com",
+    "learn.microsoft.com", "msrc.microsoft.com", "support.microsoft.com",
+    "datatracker.ietf.org", "www.rfc-editor.org", "rfc-editor.org",
+    "web.mit.edu", "www.kerberos.org", "wiki.wireshark.org", "www.wireshark.org",
+    "man7.org", "linux.die.net", "www.openssl.org", "openssl-library.org",
+    "samba.org", "www.samba.org", "wiki.samba.org", "git.samba.org",
+    "sourceware.org", "www.gnu.org", "cwe.mitre.org", "attack.mitre.org",
+    "www.cisa.gov", "nvd.nist.gov", "osv.dev", "security.snyk.io",
+    "packetstormsecurity.com", "www.rapid7.com", "github.io", "readthedocs.io",
     "localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]",
 }
+
+
+def _extra_offsite() -> set:
+    """`safety.research_hosts` from the frozen config, read once per process."""
+    global _EXTRA
+    if _EXTRA is None:
+        try:
+            from . import config
+            _EXTRA = {str(h).strip().lower()
+                      for h in config.resolve().get("safety", {})
+                      .get("research_hosts", []) if str(h).strip()}
+        except Exception:
+            _EXTRA = set()
+    return _EXTRA
+
+
+_EXTRA = None
 
 
 def _norm_numeric_host(tok: str) -> str | None:
@@ -243,7 +275,7 @@ def extract(command: str, scope_pats: list[str] | None = None) -> tuple[list[str
         h = _is_hostlike(tok, pats, strict=strict)
         if not h:
             return
-        if h in OFFSITE:
+        if h in OFFSITE or h in _extra_offsite():
             # Resolved, just not an engagement target. Tracked separately so the
             # "no target could be resolved" fallback does not fire and block a
             # perfectly ordinary research fetch.

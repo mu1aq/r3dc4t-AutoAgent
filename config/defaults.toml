@@ -171,6 +171,13 @@ untestable_inconclusive = 8
 enforce_scope = true
 # allow actions with no resolvable target (local tooling, file edits, research)
 allow_untargeted = true
+# Extra hosts that are RESEARCH, never engagement targets. redcat/scope.py ships a
+# floor (code hosting, CVE databases, package mirrors, vendor advisories); a fixed
+# list means a new docs domain blocks a command the prompt asked for, and one run
+# was refused community.openvpn.net while reading the protocol it had just
+# fingerprinted. Add a hostname here rather than widening [scope].allow, which is
+# for the TARGET.
+research_hosts = []
 # refuse to run at all unless engagement.toml carries an authorization record
 # (client, window, authorized_by). Lab profiles may set this false.
 require_authorization = true

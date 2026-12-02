@@ -136,6 +136,7 @@ SAFETY. Permissions are bypassed, so these are the real controls.
 |---|---|---|
 | `enforce_scope` | `true` | scope: a command whose target is not in engagement scope is BLOCKED, not warned. |
 | `allow_untargeted` | `true` | allow actions with no resolvable target (local tooling, file edits, research) |
+| `research_hosts` | `[]` | Extra hosts that are RESEARCH, never engagement targets. redcat/scope.py ships a floor (code hosting, CVE databases, package mirrors, vendor advisories); a fixed list means a new docs domain blocks a command the prompt asked for, and one run was refused community.openvpn.net while reading the protocol it had just fingerprinted. Add a hostname here rather than widening [scope].allow, which is for the TARGET. |
 | `require_authorization` | `true` | refuse to run at all unless engagement.toml carries an authorization record (client, window, authorized_by). Lab profiles may set this false. |
 | `block_host_destructive` | `true` | block destructive commands on the ATTACK HOST (rm -rf /, mkfs, dd of=/dev/*, shred, iptables -F, shutdown, userdel, >/dev/sd*). Never disable on a shared box. |
 | `block_target_destructive` | `true` | block destructive commands against the TARGET unless the objective allows them |
