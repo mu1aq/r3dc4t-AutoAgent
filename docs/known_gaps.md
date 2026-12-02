@@ -195,6 +195,28 @@ The defaults are the real-engagement posture now and `--profile` defaults to
 `pentest-internal`. A lab profile turns off what a lab does not need. See
 CLAUDE.md, "Config is the schema".
 
+### A target named by IP leaves tmux sessions nobody can kill
+`redcat/engagement.py:57` `slug()` keeps dots, so a target given as an address
+produces `rc_10.9.9.9_main`. tmux's `-t` reads a dot as the `session.window`
+separator, so `tmux kill-session -t rc_10.9.9.9_main` answers
+`can't find window: rc_10` and exits 1. `redcat/session.py` `tmux_down()` and
+`tmux_kill_prefix()` both pass the name that way, which means `finish()` cannot
+remove the sessions it created and `run --fresh` cannot clear the ones it is
+supposed to replace.
+
+Found by hand: two sessions from 2026-12-01 were still up two days later and
+neither `kill-session -t <name>` nor `-t '=<name>'` would touch them. They die
+when addressed by session ID (`tmux ls -F '#{session_id}'`, then
+`kill-session -t '$0'`), which is the likely fix — an ID has no syntax to
+misparse. Adding `=` is NOT the fix: the exact-match prefix still leaves the dot
+to be read as a separator.
+
+Consequences while it stands: a run against a bare IP accumulates sessions across
+relaunches, `--fresh` inherits the previous run's scrollback and jobs, and a
+session whose working directory was deleted serves commands that then fail with
+`getcwd() failed` — which is how a fresh run came up in a directory that no
+longer existed.
+
 ### There is no egress control, so OPSEC is whatever the model remembers
 The harness models WHAT may be touched and never HOW the packet leaves. On a real
 engagement that is the other half of the brief: outbound work goes through a
