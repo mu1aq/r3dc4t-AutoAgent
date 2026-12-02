@@ -283,7 +283,9 @@ document can therefore go stale silently, and only a reader will notice.
 | `redcat/index.py` | the derived sqlite view: coverage, metrics, complexity, FTS, verify/sync |
 | `redcat/classify.py` | surface labels and the outcome class, decided once at write time |
 | `redcat/scope.py` | what a command is touching, and whether it is allowed |
-| `redcat/decide.py` | the ONE enforcement point |
+| `redcat/verdicts.py` | the three verdicts, the tools no brake may block, the banner — a leaf so the two brakes share a vocabulary without importing each other |
+| `redcat/pacing.py` | the brake that fails OPEN: ceiling, per-hypothesis budget and its hard stop, repeats, rate, serial-work nudge, journal stall |
+| `redcat/decide.py` | the brake that fails CLOSED: halt, authorization, self-protection, destructive, scope, debate |
 | `redcat/state.py` | the single coordination object, with the transient reset |
 | `redcat/route.py` | which interface reaches the target, and our address on it |
 | `redcat/engagement.py` | engagement and target scaffolding, authorization |
@@ -354,7 +356,8 @@ its own size is how a classification becomes something you have to trust.
 |---|---|
 | how the agent reasons | `prompt/system.md` |
 | what the critic asks | `prompt/roles/critic.md` |
-| what gets blocked | `redcat/decide.py` + a case in `eval/replay/test_decide.py` |
+| what gets blocked for SAFETY | `redcat/decide.py` + a case in `eval/replay/test_decide.py` |
+| what gets braked for PACE | `redcat/pacing.py` + a case in `eval/replay/test_pacing.py` |
 | what counts as conclusive | `config/surfaces.toml` `[[classify]]` |
 | surface labels | `config/surfaces.toml` `[match]` (closed whitelist) |
 | a knob | `config/defaults.toml` only, then `redcat config docs` |

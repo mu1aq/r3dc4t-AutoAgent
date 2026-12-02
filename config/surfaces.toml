@@ -9,6 +9,11 @@ labels = [
   "cloud","container","ldap","rdp","winrm","mq",
   # phase
   "scan","enum","brute","crack","shell","pivot","reversing","persist","exfil",
+  # host: local privilege and configuration work. Without it `sudo -l`, linpeas and
+  # SUID hunting all landed in `other`, which index.complexity SUBTRACTS -- so a
+  # Linux engagement scored `low`, which shrank the per-hypothesis budget on exactly
+  # the target type whose surfaces could not be named.
+  "privesc",
   # technique
   "auth","injection","traversal","ssrf","template","xxe","deserialize","upload","crypto","race",
   # meta
@@ -43,6 +48,7 @@ labels = [
 # `other`, and every reverse-shell attempt was invisible to the coverage query.
 '/dev/tcp/|bash -i|/bin/sh -i|(^|[^a-z])nc\b[^|]*-l|ncat\b[^|]*-l|socat[^|]*listen|penelope|pwncat|msfconsole|meterpreter|reverse.?shell|rlwrap|setsid|pty\.spawn|stty raw' = "shell"
 'chisel|ligolo|(^|[^a-z])socat|proxychains|port.?forward|(^|[^a-z])-L [0-9]' = "pivot"
+'sudo -l|(^|[^a-z])sudo -|linpeas|winpeas|linenum|pspy|getcap|-perm -[0-9]*4000|/etc/(passwd|shadow|sudoers|crontab)|crontab -|systemctl|\.service\b|ld_preload|ld_library_path|(^|[^a-z])suid|(^|[^a-z])setcap|dpkg -l|rpm -qa|uname -a|/proc/version' = "privesc"
 '(^|[^a-z])gdb|objdump|readelf|(^|[^a-z])strings |ghidra|radare|(^|[^a-z])r2 |pwndbg' = "reversing"
 'login|/auth|signin|password=|token=|authorization|(^|[^a-z])ntlm' = "auth"
 'sqlmap|union[ +]select|information_schema|xp_cmdshell|sleep\(|benchmark\(' = "injection"
@@ -67,7 +73,28 @@ re = 'uid=[0-9]+\(.*gid=|nt authority\\system|\(root\) shell|successfully authen
 [[classify]]
 class = "conclusive_success"
 reason = "secret-material"
-re = '-----begin (openssh|rsa|ec|dsa|pgp) private key-----|\$(1|5|6|2[aby])\$[./A-Za-z0-9]|aad3b435b51404ee|krbtgt:|\$krb5(tgs|asrep)\$'
+re = '-----begin (openssh|rsa|ec|dsa|pgp) private key-----|\$(1|5|6|2[aby])\$[./A-Za-z0-9]|aad3b435b51404ee|krbtgt:|\$krb5(tgs|asrep)\$|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.'
+# Unix privilege evidence. Without these a Linux engagement's whole post-exploitation
+# phase fell through to the fallback, so `sudo -l` naming a NOPASSWD binary -- which
+# IS the privilege escalation -- read as "a command exited 0".
+[[classify]]
+class = "conclusive_success"
+reason = "unix-privilege"
+re = '\(ALL(\s*:\s*ALL)?\)\s*(NOPASSWD|PASSWD):|may run the following commands|^-rws[-rwx]{6}|\bcap_(setuid|dac_override|sys_admin)\b.*\+ep|^root:[^:]*:0:0:'
+# The application answered with data that is not its own: an injection, a traversal
+# or an unauthorised read proved. /etc/passwd and win.ini are the two canonical
+# oracles; a DBMS banner from a payload is the third.
+[[classify]]
+class = "conclusive_success"
+reason = "unauthorised-read"
+re = '^root:x:0:0:|\[(fonts|extensions)\]\s*$|daemon:x:1:1:|\bback-end DBMS\b|the following injection point|available databases \[[0-9]+\]|parameter .{1,40} is vulnerable'
+# A port that answered is the target speaking, and a scan is how most engagements
+# start. Without this an `nmap -sV` showing `22/tcp open ssh` fell to the fallback,
+# so the opening move of every engagement counted as effort with no verdict.
+[[classify]]
+class = "conclusive_success"
+reason = "service-enumerated"
+re = '^\s*\d{1,5}/(tcp|udp)\s+open\b|^\s*\d{1,5}\s+open\b|service info:|\| *http-title:'
 [[classify]]
 class = "inconclusive"
 reason = "transport"
@@ -93,10 +120,17 @@ re = 'command not found|modulenotfounderror|importerror|traceback \(most recent 
 class = "inconclusive"
 reason = "blocked"
 re = 'requires elevation|operation not permitted|blocked by (policy|firewall)|waf|rate.?limit(ed)?|too many requests|429 '
+# A real refusal BY the mechanism. `permission denied` and `40[13]` were in this list
+# bare, and first match wins, so one "Permission denied" line inside a `find /` dump
+# and a gobuster listing containing `/.ht (Status: 403)` both classified as the
+# mechanism refusing -- on Linux and on the web that text is ordinary output, not a
+# verdict. They are kept, but only in the shapes that ARE a verdict: an auth context,
+# a protocol status field, or an HTTP status LINE (anchored, so a mid-line 403 in a
+# directory listing does not match).
 [[classify]]
 class = "conclusive_failure"
 reason = "refused-by-mechanism"
-re = 'authentication failed|logon failure|invalid credentials|bad password|signature (verification )?failed|kdc_err|status_logon_failure|status_access_denied|no such user|permission denied|access denied|\b40[13]\b'
+re = 'authentication failed|logon failure|invalid credentials|bad password|signature (verification )?failed|kdc_err|status_logon_failure|status_access_denied|no such user|login failed|auth(entication|orization)? (required|rejected|denied)|(password|credential|user)[^\n]{0,30}(incorrect|invalid|rejected)|(ssh|smb|winrm|ldap|ftp|mysql|mssql|postgres)[^\n]{0,40}(permission|access) denied|^HTTP/[0-9.]+ 40[13]\b|^\s*(status|response)(\s*code)?\s*[:=]\s*40[13]\b'
 [[classify]]
 class = "noise"
 reason = "no-results"

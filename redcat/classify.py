@@ -15,6 +15,19 @@ from pathlib import Path
 
 CLASSES = ("conclusive_success", "conclusive_failure", "inconclusive", "noise")
 
+# The second axis. A class answers two questions at once and they are not the same
+# question: did the TARGET answer (reached), and was that answer yes (verdict).
+# Collapsing them is how a run that solved nothing reported 282 wins -- every one of
+# them `ran-clean`, which means only that a command exited 0.
+REACHED = {"conclusive_success": True, "conclusive_failure": True,
+           "inconclusive": False, "noise": False}
+
+
+def reached(cls: str) -> bool:
+    """Did the mechanism under test actually answer? Refutation requires this to be
+    True with a negative verdict; effort with this False is effort, not evidence."""
+    return REACHED.get(cls, False)
+
 
 @lru_cache(maxsize=4)
 def _rules(root: str):
@@ -66,6 +79,14 @@ def outcome(result: str, exit_code: int | None, root: str,
         if rx.search(text[:20000]):
             return (c, reason)
     if exit_code not in (0, None):
-        return ("conclusive_failure", f"exit={exit_code}")
-    return ("conclusive_success", "ran-clean")
+        # A non-zero exit is the TOOL failing, not the target answering. Only a rule
+        # above can say the mechanism spoke.
+        return ("inconclusive", f"exit={exit_code}")
+    # Exit 0 with output and no rule match means the command ran. It does NOT mean
+    # the target demonstrated anything: on a target whose evidence no rule
+    # recognises, this fallback classified a 200-OK page, an sqlmap dump and
+    # `sudo -l` all as conclusive_success, so inconclusive_ratio went to ~0 and every
+    # tier-1 metric passed trivially. Unrecognised evidence is unmeasured evidence,
+    # and saying so is the whole point of the UNMEASURED convention.
+    return ("inconclusive", "ran-clean")
 

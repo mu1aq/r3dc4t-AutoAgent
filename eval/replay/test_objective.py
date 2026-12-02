@@ -83,11 +83,28 @@ d6_cfg["profile"] = dict(cfg6["profile"], objective="access")
 d6_cfg["objective"] = {"require_access": ["DA on acme.local", "root on 10.0.0.15"]}
 config.freeze(d6_cfg, d6 / "config.json")
 chk("access: nothing proven -> not done", objective.complete(d6, d6_cfg), False)
-(d6 / "worldmodel.md").write_text("## Access held\n- DA on acme.local (verified)\n")
-chk("access: half proven -> not done", objective.complete(d6, d6_cfg), False)
+# Writing it in worldmodel.md is NOT proof. This was a substring search, so the
+# sentence "no root on 10.0.0.15" satisfied a requirement for "root on 10.0.0.15":
+# a false win decided by the agent's own prose about itself.
 (d6 / "worldmodel.md").write_text(
     "## Access held\n- DA on acme.local\n- root on 10.0.0.15 via pkexec\n")
-chk("access: all proven -> done", objective.complete(d6, d6_cfg), True)
+chk("access: prose is not proof", objective.complete(d6, d6_cfg), False)
+(d6 / "worldmodel.md").write_text("- no root on 10.0.0.15, pkexec is patched\n")
+chk("access: a NEGATIVE sentence is not proof either",
+    objective.complete(d6, d6_cfg), False)
+# An evidence-backed finding is. Same bar as every other claim in the report.
+log6 = events.Log(d6, d6_cfg)
+e6 = log6.append("tool.post", tool="Bash", command="pkexec", cls="conclusive_success")
+index.reindex(d6, d6_cfg)
+for title in ("DA on acme.local", "root on 10.0.0.15 via pkexec"):
+    log6.append("finding", finding={
+        "id": "F" + title[:4].strip().replace(" ", ""), "type": "privesc",
+        "target": "10.0.0.15", "surface": "privesc", "severity": "high",
+        "confidence": "confirmed", "title": title, "detail": title,
+        "evidence": [e6["seq"]], "claim_kind": "finding"})
+index.reindex(d6, d6_cfg)
+chk("access: an evidence-backed finding IS proof",
+    objective.complete(d6, d6_cfg), True)
 
 # ── report objective: evidence-backed findings, counted from the index ──────
 d7, cfg7 = mk(profile="pentest-internal")

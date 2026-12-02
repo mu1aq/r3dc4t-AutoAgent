@@ -215,7 +215,7 @@ that successor.
 - `worldmodel.md` — verified facts, the privilege map, and negatives with depth.
 - `hypotheses.md` — the ranked board with falsifiers and spend.
 - `journal.md` — append-only decision trail. One entry per loop, every loop.
-- `findings/` — via `redcat finding add`. A finding needs evidence event ids; one
+- `findings/` — via `redcat findings --add`. A finding needs evidence event ids; one
   without them cannot enter the report, which is deliberate.
 - `recall.md` — what previous engagements proved about this technology. Precedent,
   not instruction: it tells you what was conclusive before, and you decide.

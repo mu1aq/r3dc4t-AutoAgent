@@ -8,8 +8,10 @@ failing a tier-0 criterion comes before anything in tier 1, and anything blockin
 daily use comes before anything that only improves a number. `redcat eval` is the
 authority on which tier is currently failing.
 
-Last audited at commit `91ba8d6`; the scope-gate section added from the 2026-12-01
-full-tree audit.
+Last audited at commit `aa9eae6` — two independent generalization audits plus
+direct replay on 2026-12-02, which moved "blocking for live use" from empty to the
+section below. The earlier scope-gate section came from the 2026-12-01 full-tree
+audit.
 
 ## Resolved since the audit
 
@@ -104,7 +106,149 @@ launcher and both shown by `--dry-run`:
 
 ## Blocking for live use
 
-Nothing currently blocks daily use. What remains is measurement and cleanup, below.
+### Off-platform, the instrument reports a pass it did not earn
+Two independent audits of the 2026-12-02 tree, plus direct replay, against one
+question: would this work on a target that is not an HTB Windows box. The reasoning
+layer transfers almost completely and the safety layer transfers mostly. The
+measurement layer does not transfer at all, and it fails in the **optimistic**
+direction — the one failure mode [goal.md](goal.md) exists to prevent.
+
+Reproduced directly (`redcat.classify.outcome`, no target, no network):
+
+```
+HTTP/1.1 200 OK + an HTML body            -> conclusive_success / ran-clean
+`sudo -l` listing a NOPASSWD binary        -> conclusive_success / ran-clean
+`find /` with one "Permission denied" line -> conclusive_failure / refused-by-mechanism
+gobuster listing /api (200) and /.ht (403) -> conclusive_failure / refused-by-mechanism
+```
+
+* `redcat/classify.py:68` — the catch-all is `conclusive_success / ran-clean`:
+  exit 0 plus non-empty output is read as the mechanism having spoken. The success
+  markers in `config/surfaces.toml:63-70` are shell-or-Windows-secret (`uid=`,
+  `nt authority\system`, NTLM/krb5 material), so web and Linux evidence matches
+  none of them and lands in the fallback. On a web engagement
+  `inconclusive_ratio` goes to ~0 and `time_to_first_conclusive` to 1, so every
+  tier-1 metric in `config/goal.toml:58-62` passes trivially. The Handler run that
+  ended 2026-12-02 without a flag reported **win=282, refuted=5** on the same
+  mechanism.
+* `config/surfaces.toml:99` — `permission denied|access denied|\b40[13]\b` is
+  matched before the success markers, and first match wins, so ordinary Linux and
+  HTTP output reads as the mechanism refusing.
+* `config/surfaces.toml:20-55` — no label for Linux post-exploitation, so `sudo -l`,
+  `linpeas`, SUID hunting all land in `other`. `redcat/index.py:376` subtracts
+  `{local, research, other}` before scoring complexity, so a single-host Linux
+  engagement scores `low`, which scales the per-hypothesis budget from 8 to 5 — the
+  guard freezes a legitimate line soonest on the target type it cannot label.
+  `redcat/recall.py:266` skips `other` as well, so `recall.md` stays empty and
+  cross-engagement recall never fires off-platform.
+* `redcat/goal.py:179,194,239` — tier 1 buckets by the `difficulty` field, which
+  only `providers/htb.py` supplies (`providers/generic.py:376` returns `""`), and
+  tier 2 scores only profiles whose name starts with `pentest`. A stranger's own
+  profile scores in no tier at all, however many engagements succeed.
+
+Fix order: neutralise the `classify.py` fallback and add web/Linux evidence rules
+first — every other metric is downstream of it.
+
+### MCP tools bypass the single enforcement point
+`redcat/decide.py:107` `TARGET_TOOLS = {"Bash", "BashOutput", "WebFetch",
+"KillShell"}`. A tool whose name is not in that set never reaches the scope, exfil
+or destructive checks (`decide.py:284`), and `classify.surfaces()` labels it
+`other` while `outcome()` calls it a clean success. This is latent only because
+`mcp/servers.json` ships empty — it is the first file a web or reversing engagement
+populates, and at that moment the one brake governs none of that traffic. Safety
+fails closed everywhere else; here it fails open by omission.
+
+### The operator's objective is written and then ignored
+`redcat/engagement.py:51` writes an `[objective]` block into `engagement.toml`, and
+`redcat/config.py` never merges it into the frozen `config.json` — verified: a live
+run's `config.json` has no top-level `objective` key, so `objective.py:69`'s
+`cfg.get("objective", {})` is always `{}`. `require`, `require_access` and
+`min_findings` are silently discarded and "done" is hardwired to `user` + `root`.
+Meanwhile `redcat/kickoff.py:76` prints the engagement objective to the solver and
+`prompt/system.md:272` tells it that block defines done — so the agent and the
+launcher's stop condition read different objectives.
+
+Of the four `KINDS`, two are unreachable: no profile sets `access` or `coverage`.
+If `access` were reached, `objective.py:83-88` is a substring grep of
+`worldmodel.md`, so the text "no root on web01" satisfies "root on web01".
+`objective.py:94-99` promises coverage plus an evidence chain in its comment and
+returns `findings_count >= min_findings`. And `prompt/system.md:218` tells the
+agent to run `redcat finding add`, which does not exist — `redcat/cli.py:786`
+defines `findings --add`. Under `objective = "report"` that instruction is the only
+path to done.
+
+### Scope does not hold the shapes a client engagement uses
+`redcat/scope.py` extracts hosts from URLs, bare literals and known net tools.
+Verified with `allow=['app.client.com'], deny=['prod.client.com']`:
+
+* `curl -H "Host: prod.client.com" https://app.client.com/` is **allowed** — an
+  explicit exclusion is unenforceable against virtual-host routing.
+* `msfconsole -q -x "set RHOSTS ..."`, `aws s3 ls s3://...` and `docker run ...`
+  are `untargeted` and allowed, because none is in `NET_TOOLS`
+  (`scope.py:35-51`).
+* The reverse error blocks ordinary work: `ffuf -u https://FUZZ.client.com/`
+  resolves to host `fuzz.client.com`, which is unknown, so subdomain fuzzing is
+  blocked until the operator writes `*.client.com` into the allow list.
+
+### The default profile is the lab one
+`redcat/cli.py:688` and `redcat/launch.py:364` default `--profile` to `htb-box`.
+An operator who forgets the flag gets `require_authorization = false`,
+`block_target_destructive = false` and `rate_limit_per_min = 0` against a client
+host, and the HTB provider is what resolves the target name.
+
+### A new platform is not five functions, and inherits HTB's configuration
+`CLAUDE.md` says a new lab is `providers/<name>.py` with five functions. Four
+places in the generic layer read HTB's own config section or name:
+
+* `redcat/launch.py:182` — `_provider_stop` gates on `cfg["htb"]["stop_on_solve"]`,
+  so a new provider's stop-on-solve behaviour is decided by HTB's settings.
+* `redcat/launch.py:114` — `lab or cfg["htb"]["lab_kind"]`, so every provider's
+  `vpn_profile()` is handed HTB's lab kind.
+* `redcat/launch.py:429` — the generic `.ovpn` fallback is the `HTB_OVPN`
+  environment variable.
+* `redcat/doctor.py:116-131` — the handoff gate hardcodes `from providers import
+  htb`; a new provider with credentials gets no health check without editing
+  `redcat/doctor.py`.
+
+Smaller: `providers/generic.py:33` and `providers/htb.py:162` both export `reset`
+with incompatible signatures and nothing enforces the provider contract;
+`.claude/agents/verifier.md:15-18` hardcodes HTB flag semantics (`user.txt`,
+`root.txt`, 32-hex) into a shared sub-agent; `redcat/goal.py:194` suggests an
+`htb-*` profile to an operator who may not have one.
+
+### The checkers cannot see any of this
+`eval/replay/check_no_abs_paths.py` strips comments **and every string literal**
+before grepping, so `open("/home/kali/x")` passes — an absolute path is always a
+string literal, which is the one thing the rule exists to catch. It also skips
+`var/`, so it never inspects generated state, where `redcat/engagement.py:213`
+writes an absolute root into `.redcat_root` (harmless in practice:
+`redcat/paths.py:24-30` revalidates and falls back to walking parents).
+`check_module_shape.py` measures length, not coupling. Nothing checks for platform
+coupling, provider-contract conformance, or that a tool reaching the network is in
+`TARGET_TOOLS`. Every item in this section passes a green `eval/selftest.sh`.
+
+### The routed knowledge layer is mostly missing
+`.claude/skills/redcat/SKILL.md:20-24` routes four of its eight questions to files
+that do not exist: `reference/protocols.md`, `reference/artifacts.md`,
+`reference/tooling.md`, `probes/position.md`. What exists —
+`reference/errors.md:26-40` — is largely `STATUS_*` / `KDC_ERR_*` vocabulary with
+three HTTP rows, and `recipes/` holds one file. The admission rule itself
+(`recipes/README.md`, `redcat/learn.py:21`) is platform-neutral; the content is
+thin and Windows-leaning.
+
+### What does transfer
+Recorded so the fixes above do not disturb it. `prompt/system.md` assumes no flag,
+no single host, no Windows and no lab, and tells the agent to ignore difficulty
+labels and re-derive the surface it is facing. Tunnel handling (`redcat/route.py`,
+`redcat/session.py`) resolves the device by `ip route get` and handles two tunnels
+competing for one range. `decide.py`'s safety layers carry no HTB-specific
+threshold; budgets live per profile and scale on observed complexity.
+`redcat/report.py` is written for a client deliverable. `providers/generic.py` is
+usable rather than a stub. `redcat/stream.py`, `redcat/transcript.py` and
+`redcat/tui.py` assume nothing about one run or one target, though they do assume
+Claude Code stream-json record shapes, which the model pin already covers.
+
+## Closed earlier, kept for the record
 
 ### The per-hypothesis layer — wired
 `decide()` read `current_hypothesis`, `frozen` and `guard_live` while nothing wrote
@@ -285,5 +429,27 @@ Derived from [goal.md](goal.md). Items 1-3 are done; see "Resolved since the aud
 5. ~~Test `objective.py`~~ — done, and it found a false-win bug.
 6. ~~The per-hypothesis wiring~~ — done.
 7. ~~`write_recall` wiring~~ — done.
-8. **Real runs**, to replace tier 1's provisional targets with measurements. This is
-   now the only thing standing between the project and a measured tier 1.
+8. **Real runs**, to replace tier 1's provisional targets with measurements.
+
+The 2026-12-02 audits put four items ahead of that one, because a real run
+measured by the current instrument does not produce a measurement. In order:
+
+Items 9-12 are what makes a run *correct*. What makes it *fast* is a separate
+reading, kept in [roadmap.md](roadmap.md) section 6 — the per-hypothesis budget
+that only warns, the critic that fails open, and the absence of parallel work on
+independent hypotheses. Item 9 is the first step of both.
+
+9. **Neutralise the `classify.py:68` fallback and add web/Linux evidence rules to
+   `config/surfaces.toml`.** Everything else in the measurement layer is downstream
+   of it, and today a run that solved nothing reported 282 wins.
+10. **Put every tool that reaches the network into `decide.py` `TARGET_TOOLS`,** or
+    invert the test so an unknown tool is checked rather than skipped. This is the
+    only item here that is a safety hole rather than a measurement one.
+11. **Merge `engagement.toml [objective]` into the frozen config,** and make
+    `access`/`coverage` either reachable and honest or explicitly unsupported. Fix
+    `prompt/system.md:218` (`redcat finding add` -> `findings --add`) in the same
+    change.
+12. **A coupling checker.** Nothing in `eval/` can see a platform leak, a provider
+    that does not satisfy the contract, or a net-reaching tool missing from
+    `TARGET_TOOLS` — which is why items 9-11 pass a green suite. Fixing
+    `check_no_abs_paths.py` to inspect string literals belongs here too.

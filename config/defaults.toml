@@ -94,6 +94,11 @@ journal_keep_lines = 200   # roll older journal entries to archive before launch
 ceiling = 800              # hard stop (experiments)
 warn_at = 450
 per_hypothesis = 8
+# ...and past this MULTIPLE of it, BLOCK. A warning that repeats and never escalates
+# is a warning nobody has to read: one hypothesis took 146 calls against a cap of 36
+# while the budget warned on every one of them. Cleared by moving FOCUS, exactly as
+# the journal-stall block is cleared by writing the journal.
+per_hypothesis_hard = 1.5
 # complexity multipliers applied to enum budget / hypothesis count / research mandate.
 # Complexity is computed from the index each ORIENT: hosts, segments, auth realms,
 # surfaces, cred-chain depth, privilege hops.
@@ -107,6 +112,11 @@ repeat_freeze = 4          # identical-action repeats on one hypothesis
 identical_result_limit = 2 # same cmd returned the same bytes this many times -> block
 stall_experiments = 12     # experiments on one hypothesis with no new evidence -> ask judge
 journal_stall = 15         # experiments with no journal write -> nudge
+# ...and every N actions spent on ONE hypothesis while OTHERS are live, say so.
+# Serial work on independent questions is the cheapest wall-clock to recover; a
+# measured run spent 86% of its tunnel time idle with three hypotheses open.
+# 0 disables. WARN only: nothing can safely decide two hypotheses are independent.
+serial_nudge_every = 25
 # ...and past this, BLOCK. A warning that repeats and never escalates is a
 # warning nobody has to read: one engagement took 96 experiments with a
 # header-only journal while this nudge fired thirty times. Disk IS the memory

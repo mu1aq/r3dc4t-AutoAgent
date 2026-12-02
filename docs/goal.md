@@ -62,6 +62,16 @@ decoration. The mechanisms that are supposed to earn their place:
 Each is a hypothesis about what makes the difference. Tier 1's metrics are how they
 get tested; until there are real runs, they remain hypotheses.
 
+The first run read against this table — `Handler`, 2026-12-02, 443 experiments, no
+flag — splits them. The reasoning the prompt and the sub-agents produce is real
+(the solver derived a wire-format defect from a reference implementation, and
+accepted a verifier's proof that one of its own negative results had no power).
+Three of the six mechanisms did not hold up: outcome classification recorded 282
+wins on a run that solved nothing, all of them the `ran-clean` fallback; recall
+never fired; and the critic died on a 401 and the run continued unreviewed. The
+full reading, with the numbers, is [roadmap.md](roadmap.md) section 6; what it
+means for off-platform use is in [known_gaps.md](known_gaps.md).
+
 ## Success criteria
 
 Four tiers. `redcat eval` reports each as **MET**, **NOT MET**, or **UNMEASURED** —

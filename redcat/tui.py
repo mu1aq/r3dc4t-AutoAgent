@@ -251,6 +251,16 @@ def _draw(scr, m: Model) -> None:
     _draw_centre(scr, m, x0, cw, body_h, h)
     # ── footer ──
     crit = m.rundir / "critic.md"
+    cst = (m.st.get("critic") or {})
+    if cst.get("unreviewed_since"):
+        _put(scr, h - 2, 0,
+             f" critic STOPPED {cst['unreviewed_since']} — run is UNREVIEWED: "
+             f"{str(cst.get('unreviewed_reason', ''))[:w - 60]}".ljust(w),
+             curses.color_pair(3))
+        _put(scr, h - 1, 0, (m.msg or " q quit  t view  j/k scroll  e output  "
+                             "f filter surface  F clear  p halt/resume  r reindex  "
+                             "g gaps  n note ").ljust(w), curses.color_pair(1))
+        return
     note = ""
     if crit.is_file():
         first = [l for l in crit.read_text().splitlines()[1:] if l.strip()]

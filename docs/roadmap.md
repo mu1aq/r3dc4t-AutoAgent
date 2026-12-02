@@ -122,3 +122,112 @@ by shell string. Declarative, diffable, and it keeps arbitrary shell out of a
 config file.
 
 Not decided. Discuss before building.
+
+## 6. The search does not steer, and nothing measures whether it does
+
+Not an open question about what to build — a reading of what the harness actually
+did, kept here because items 1-5 are cheaper than this one and should not be
+mistaken for it. The thesis in [goal.md](goal.md) is that the harness, not the
+prompt, is what lifts capability. On the evidence below the *reasoning* half of
+that thesis holds and the *search-control* half does not.
+
+### The evidence
+
+One Insane machine (`Handler`), resumed run, ended 2026-12-02T12:40Z with no flag
+after 443 experiments — 18% of a 2400 ceiling, one attempt of a possible 60. The
+solver stopped itself with a blocker and the critic's surrender audit upheld it.
+
+What the agent wrote in `hypotheses.md`: 14 hypotheses — 5 REFUTED, 1 CONFIRMED,
+1 UNTESTABLE with the missing capability named, 2 parked on a credential, 3 live,
+2 subsumed or superseded.
+
+What the instrument wrote in `logs/events.jsonl` over the same run:
+
+```
+conclusive_success  282   (ran-clean 282 — every one of them the fallback)
+conclusive_failure    5   (refused-by-mechanism)
+inconclusive         36   (tooling 12, transport 11, blocked 8, timeout 5)
+noise                80   (local-io 79)
+calls per hypothesis  H14 146, H1 76, H13 59, H10 37, H12 25, H16 20, H9 1
+```
+
+### What this says
+
+**The reasoning transfers and is real.** The agent pulled MIT krb5's own writer
+(`negoex_util.c`) to establish that its NEGO_MESSAGE header had to be 96 bytes and
+not the 92 it was emitting — four bytes of explicit padding — which is a mechanism
+-level explanation for a `0xC000000D` it had been guessing at. When the verifier
+returned REJECT it accepted the substance: its all-ports UDP sweep carried an
+OpenVPN hard-reset validated against a *plain* local server, and a *keyed* server
+drops that packet silently, so the sweep had by construction **zero power** to
+detect the second OpenVPN instance it had independent evidence for. It invalidated
+its own negative result. That is research, not a checklist, and it is the half of
+the thesis that is working.
+
+**The search control does not.** Four numbers, each a mechanism that is present in
+the design and absent in effect:
+
+* **`conclusive_failure` is 5 of 443 (1.1%).** Refutation is the engine of a
+  search: it is what shrinks the enumeration. The agent refuted five hypotheses
+  *in its own file* and the log recorded almost none of it, because
+  `config/surfaces.toml` has no rule that recognises "the mechanism was reached
+  and answered no" for most of what this work produces. A harness that cannot see
+  a refutation cannot reward one.
+* **Every single "win" is `ran-clean`.** 282 of 282. Not one result matched a real
+  success marker. The win count is a count of commands that exited 0.
+* **One hypothesis took 33% of the run.** H14 at 146 calls against a budget of 36.
+  The guard warned on every call past the budget and warned again at 137; nothing
+  blocked. A budget that only warns is a log line, not a brake.
+* **Two counters disagree.** `hypotheses.md` records `H13 spend: 2/14` while the
+  guard counted 137/36 for the same hypothesis. The agent's self-report and the
+  harness's measurement are not the same quantity and neither reconciles the other.
+
+Add the critic dying on a 401 and the run continuing unreviewed for ~45 minutes
+(`verdict.critic` carried `API Error: 401 Invalid bearer token`, then a note that
+it had stopped after three consecutive failures), and the 282 unreviewed wins
+reached the report with nothing having argued against them.
+
+### What a target with no known answer needs, and does not have
+
+A lab box has a guaranteed path; a client network may have none. The deliverable
+there is not "we did not get in" but "this surface was covered by this method and
+the vulnerability is not there". `redcat/objective.py` has a `coverage` kind for
+exactly that, and **no profile sets it**, so it is unreachable. `access` is
+reachable only in principle and is a substring grep of `worldmodel.md`, so the
+text "no root on web01" satisfies a requirement for "root on web01".
+`report` returns `findings_count >= min_findings` while its own comment promises
+coverage plus an evidence chain. And the operator's `[objective]` block is never
+merged into the frozen config at all (see [known_gaps.md](known_gaps.md)). A
+defensible negative result is not something this can currently produce.
+
+### The order to build in
+
+1-3 are interlocked; measuring any one of them alone will show nothing.
+
+1. **Make refutation a first-class outcome.** Neutralise the `classify.py:68`
+   fallback, add web and Linux evidence rules, and separate "reached the mechanism
+   and it said no" from "the command exited 0". Until the 1.1% becomes a real
+   number, nothing downstream can be tuned.
+2. **Turn the per-hypothesis budget into a wall.** `decide.py` should BLOCK past
+   the budget, cleared the way `MEMORY STALL` is cleared — by doing the thing it
+   asks for: state what new information the next attempt produces, or move FOCUS.
+   That mechanism already works; it is what finally made the solver write its
+   journal mid-run. On this run it would have reclaimed roughly 100 of H14's 146
+   calls.
+3. **Make the critic fail closed.** Three consecutive failed model calls should
+   halt the solver or at minimum set `unreviewed` in state and print it at the top
+   of the report. Silently continuing is how 282 unexamined wins became a
+   deliverable.
+4. **Run independent hypotheses in parallel.** H9, H12 and H16 were live at the
+   same time and the solver worked them in series. `prompt/system.md` already asks
+   for parallel independent work; nothing in the harness arranges or rewards it.
+   This is the only item on the list that buys wall-clock directly.
+5. **Make coverage a deliverable.** Reach the `coverage` objective, and put
+   "surface × effort × whether a verdict was reached" in the report as a
+   first-class section rather than leaving it to `redcat gaps`.
+
+Known obstacle: item 1's thresholds cannot be calibrated in `eval/replay/` the way
+`decide()`'s can, because the replay corpus holds no web or Linux tool output. A
+sample set has to be captured before the rules can be written against anything but
+guesswork — and guessing at classification rules is how the predecessor reported
+`confirmed_hypotheses: 0` on a solved run.

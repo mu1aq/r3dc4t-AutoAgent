@@ -88,8 +88,11 @@ chk("extreme complexity raises the cap above base spend",
 c = ctx(st_over={"current_hypothesis": "H1",
                  "per_hypothesis": {"H1": {"spent": base}},
                  "complexity": {"band": "low"}})
+# Low band: cap = round(base * 0.6) and the hard stop is above that, so spending
+# the FULL base on one hypothesis in a single-host environment is now past the
+# wall, not merely noticed. That escalation is the point of the hard stop.
 chk("low complexity enforces at or below base",
-    decide("Bash", IP, {}, c)[0], "warn")
+    decide("Bash", IP, {}, c)[0], "block")
 
 # the HALT file, for an operator with only a shell
 d = Path(tempfile.mkdtemp())

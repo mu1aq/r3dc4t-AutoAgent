@@ -77,6 +77,7 @@ budget: scaled by OBSERVED complexity, never by a difficulty label
 | `ceiling` | `800` | hard stop (experiments) |
 | `warn_at` | `450` | — |
 | `per_hypothesis` | `8` | — |
+| `per_hypothesis_hard` | `1.5` | ...and past this MULTIPLE of it, BLOCK. A warning that repeats and never escalates is a warning nobody has to read: one hypothesis took 146 calls against a cap of 36 while the budget warned on every one of them. Cleared by moving FOCUS, exactly as the journal-stall block is cleared by writing the journal. |
 | `complexity_scale` | `{ low = 0.6, medium = 1.0, high = 1.8, extreme = 2.6 }` | complexity multipliers applied to enum budget / hypothesis count / research mandate. Complexity is computed from the index each ORIENT: hosts, segments, auth realms, surfaces, cred-chain depth, privilege hops. |
 | `untestable_max` | `4` | materially-different INCONCLUSIVE tries before PARK (not refute) |
 
@@ -91,6 +92,7 @@ anti-grind guard (signals stay; enforcement is ONE decide())
 | `identical_result_limit` | `2` | same cmd returned the same bytes this many times -> block |
 | `stall_experiments` | `12` | experiments on one hypothesis with no new evidence -> ask judge |
 | `journal_stall` | `15` | experiments with no journal write -> nudge |
+| `serial_nudge_every` | `25` | ...and every N actions spent on ONE hypothesis while OTHERS are live, say so. Serial work on independent questions is the cheapest wall-clock to recover; a measured run spent 86% of its tunnel time idle with three hypotheses open. 0 disables. WARN only: nothing can safely decide two hypotheses are independent. |
 | `journal_stall_block` | `40` | ...and past this, BLOCK. A warning that repeats and never escalates is a warning nobody has to read: one engagement took 96 experiments with a header-only journal while this nudge fired thirty times. Disk IS the memory across a relaunch, so an unwritten run cannot survive one. The block exempts the tools that write the journal, so it clears itself by being obeyed. |
 | `gate_n` | `2` | consecutive stuck verdicts on the SAME focus before the critic's GUARD escalation is honoured. One bad read must not clamp a legitimate deep line of work. |
 | `replan_dead` | `3` | frozen-or-parked hypotheses before a critic REPLAN is honoured. Below this the board still has live lines and one bad read must not be able to discard them. |

@@ -25,9 +25,14 @@ keeps their proven engine and replaces the data and config layers.
    consumer reads a field instead of re-deriving meaning with its own regex. The
    predecessor had eight log streams, five different grep pipelines over them, and
    derived metrics that reported `confirmed_hypotheses: 0` on a solved run.
-2. **One brake.** All nine signals write `logs/state.json`; `redcat/decide.py`
-   is the only enforcement point. Add a *signal* freely; do not add an enforcement
-   site.
+2. **Two brakes, opposite failure directions.** All signals write
+   `logs/state.json`. `redcat/decide.py` is authority and fails CLOSED (halt,
+   authorization, destructive, scope); `redcat/pacing.py` is accounting and fails
+   OPEN (ceiling, hypothesis budget, repeats, rate, memory stall). They were one
+   function and that function carried two contradictory policies — which is how the
+   per-hypothesis budget came to warn on 110 consecutive calls and stop nothing. Add
+   a *signal* freely; do not add a third enforcement site, and never move a rule
+   across the two.
 3. **The folder determines behaviour.** Root is discovered (`redcat/paths.py`),
    generated hook paths are relative, and runs are hermetic. Never write an
    absolute path into generated state — that is how the predecessor's hook died
@@ -66,8 +71,9 @@ keeps their proven engine and replaces the data and config layers.
 |---|---|
 | how the agent reasons | `prompt/system.md` |
 | what the critic asks | `prompt/roles/critic.md` |
-| what gets blocked | `redcat/decide.py` (+ a case in `eval/replay/test_decide.py`) |
-| what counts as conclusive | `config/surfaces.toml` `[[classify]]` |
+| what gets blocked for safety | `redcat/decide.py` (+ a case in `eval/replay/test_decide.py`) |
+| what gets braked for pace | `redcat/pacing.py` (+ a case in `eval/replay/test_pacing.py`) |
+| what counts as conclusive | `config/surfaces.toml` `[[classify]]` (+ `eval/replay/test_evidence_axis.py`) |
 | surface labels | `config/surfaces.toml` `[match]` (closed whitelist) |
 | a knob | `config/defaults.toml` only |
 | a new lab/platform | `providers/<name>.py`, five functions |
@@ -84,6 +90,10 @@ keeps their proven engine and replaces the data and config layers.
   write poison the module constant and every later reset.
 - Outcome rules are **first match wins**, so order is priority: success markers
   before inconclusive, because a result can contain both.
+- A class answers two questions — did the target ANSWER (`classify.reached`) and was
+  the answer yes. The fallback for "exited 0, matched nothing" is `inconclusive /
+  ran-clean`, never a success: it used to be a success and a run that solved nothing
+  reported 282 wins. A rule that cannot tell the two apart belongs in neither.
 - Never put `^\s*$` in a `[[classify]]` regex — under `re.M` it matches any blank
   line and reads a good multi-line scan as empty.
 - `engagement.toml` sits two levels above the target dir; use

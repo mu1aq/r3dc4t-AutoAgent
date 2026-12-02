@@ -63,6 +63,51 @@ def _findings(rundir: Path, cfg: dict) -> int:
         return 0
 
 
+def _proven(rundir: Path, cfg: dict, claim: str) -> bool:
+    """Is there an evidence-backed finding that names this claim?"""
+    from . import index
+    db = rundir / cfg.get("logging", {}).get("index", "logs/index.db")
+    if not db.exists():
+        return False
+    try:
+        c = index.connect(db)
+        rows = [dict(r) for r in c.execute("SELECT * FROM findings")]
+        c.close()
+    except Exception:
+        return False
+    k = claim.lower().strip()
+    for r in rows:
+        if r.get("claim_kind", "finding") == "assessment" or not r.get("evidence"):
+            continue
+        hay = " ".join(str(r.get(f, "")) for f in
+                       ("title", "detail", "target", "verified_by")).lower()
+        if k and k in hay:
+            return True
+    return False
+
+
+def _surface_verdicts(rundir: Path, cfg: dict) -> tuple[list, list]:
+    """-> (surfaces with effort but no verdict, surfaces closed either way)."""
+    from . import index
+    db = rundir / cfg.get("logging", {}).get("index", "logs/index.db")
+    if not db.exists():
+        return [], []
+    try:
+        c = index.connect(db)
+        rows = [dict(r) for r in index.surface_coverage(c)]
+        c.close()
+    except Exception:
+        return [], []
+    skip = {"local", "research", "other"}
+    open_s, closed = [], []
+    for r in rows:
+        if r["surface"] in skip:
+            continue
+        reached = int(r.get("wins") or 0) + int(r.get("refuted") or 0)
+        (closed if reached else open_s).append(r["surface"])
+    return sorted(open_s), sorted(closed)
+
+
 def status(rundir: Path | str, cfg: dict) -> dict:
     rundir = Path(rundir)
     kind = cfg.get("profile", {}).get("objective", "flags")
@@ -77,20 +122,30 @@ def status(rundir: Path | str, cfg: dict) -> dict:
                 "done": len(got) == len(want),
                 "note": "" if not api else "provider must ACCEPT each value, not just see it"}
     if kind == "access":
+        # Was a substring search of worldmodel.md, so the sentence "no root on
+        # web01" satisfied a requirement for "root on web01" -- a false win decided
+        # by prose the agent writes about itself. An access claim now needs an
+        # evidence-backed finding, which is the same bar every other claim meets.
         want = obj.get("require_access", [])
-        proven = []
-        wm = rundir / "worldmodel.md"
-        text = wm.read_text(errors="replace").lower() if wm.is_file() else ""
-        for a in want:
-            if a.lower() in text:
-                proven.append(a)
+        proven = [a for a in want if _proven(rundir, cfg, a)]
         return {"kind": kind, "need": want, "have": proven,
-                "done": bool(want) and len(proven) == len(want)}
+                "done": bool(want) and len(proven) == len(want),
+                "note": "each entry needs a finding whose evidence names it"}
     if kind == "coverage":
-        db = rundir / cfg.get("logging", {}).get("index", "logs/index.db")
-        need = obj.get("min_findings", 1)
+        # Coverage is not a count of findings -- that is the `report` objective, and
+        # this returned exactly the same number. What a client buys with a negative
+        # result is the assurance that each surface was taken to a VERDICT. A
+        # surface with effort and no conclusive result either way is the thing this
+        # objective exists to refuse to call done.
+        open_s, closed = _surface_verdicts(rundir, cfg)
+        need_f = int(obj.get("min_findings", 0))
         n = _findings(rundir, cfg)
-        return {"kind": kind, "need": need, "have": n, "done": n >= need}
+        return {"kind": kind,
+                "need": f"a verdict on every surface touched (+{need_f} findings)",
+                "have": f"{len(closed)}/{len(closed) + len(open_s)} surfaces closed, "
+                        f"{n} findings",
+                "open_surfaces": open_s, "closed_surfaces": closed,
+                "done": not open_s and n >= need_f and bool(closed)}
     # report: done when every in-scope host has been touched conclusively AND
     # at least one finding carries evidence. Deliberately strict: an engagement
     # without written evidence is not finished, it is abandoned.

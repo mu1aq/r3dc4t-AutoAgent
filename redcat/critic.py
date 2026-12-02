@@ -359,6 +359,7 @@ def loop(rundir: str | Path, once: bool = False) -> int:
     interval = int(cfg["critic"]["interval_s"])
     tick = 0
     failures = 0
+    last_error = ""
     while True:
         st = state.read(rundir)
         if st.get("halted"):
@@ -405,7 +406,11 @@ def loop(rundir: str | Path, once: bool = False) -> int:
                     "saying what convinced you.\n\n" + dg)
             rc, text = ask(cfg, sysf, prompt, cwd=rundir)
             ok = _publish(rundir, log, tick, names, rc, text, signals=names)
-            failures = 0 if ok else failures + 1
+            if ok:
+                failures = 0
+            else:
+                failures += 1
+                last_error = (text or "").strip().splitlines()[0] if text else ""
             if ok:
                 _act(rundir, cfg, log, text)
             if rc == 0 and "DEBATE: OPEN" in text.upper():
@@ -449,14 +454,22 @@ def loop(rundir: str | Path, once: bool = False) -> int:
                         s2.setdefault("critic", {})["last_claim_seq"] = claim["seq"]
         if failures >= MAX_CONSECUTIVE_FAILURES:
             # A critic that cannot reach a model is not a critic. Stop rather than
-            # spin: the hunt continues without review, and the operator sees why in
-            # the sidecar and the event log.
+            # spin -- but stop LOUDLY. It used to exit here and nothing recorded that
+            # review had ended: one run lost its critic to a 401 and carried on for
+            # 45 minutes, and 282 unexamined wins reached the report with nothing
+            # having argued against them. The flag below is read by the report and by
+            # the board, so an unreviewed run cannot be mistaken for a reviewed one.
+            why = (last_error or "")[:200]
             sys.stderr.write(
                 f"[critic] {failures} consecutive failed calls — stopping. "
-                f"The hunt continues WITHOUT review.\n")
+                f"The hunt continues WITHOUT review: {why}\n")
+            with state.locked(rundir) as s2:
+                c = s2.setdefault("critic", {})
+                c["unreviewed_since"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                c["unreviewed_reason"] = why or f"{failures} consecutive failed calls"
             log.append("note", actor="critic",
                        text=f"critic stopped after {failures} consecutive failed "
-                            f"model calls; the run is unreviewed from here")
+                            f"model calls; the run is unreviewed from here: {why}")
             return 1
         if once:
             return 0 if failures == 0 else 1

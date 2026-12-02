@@ -211,6 +211,17 @@ def scaffold_target(engdir: Path, res: dict, cfg: dict, r: Path | None = None) -
     r = r or root()
     d = target_dir(engdir, res.get("name") or res["ip"])
     (d / ".redcat_root").write_text(str(r) + "\n")
+    # The operator's own objective. create() writes an [objective] block into
+    # engagement.toml and nothing ever read it: objective.status() asks the frozen
+    # config for `objective` and got {} on every run, so `require`, `require_access`
+    # and `min_findings` were silently discarded and "done" was hardwired to
+    # user + root. Meanwhile kickoff prints that same block to the solver, so the
+    # agent and the stop condition were reading different objectives.
+    cfg = dict(cfg)
+    try:
+        cfg["objective"] = dict(load(engdir).get("objective", {}) or {})
+    except Exception:
+        cfg.setdefault("objective", {})
     config.freeze(cfg, d / "config.json")
     (d / "target.env").write_text(
         "".join(f'{k}="{v}"\n' for k, v in {

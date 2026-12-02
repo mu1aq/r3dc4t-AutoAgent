@@ -24,7 +24,10 @@ from dataclasses import dataclass
 from .review import replan_blocks
 from .scope import Scope
 
-ALLOW, WARN, BLOCK = "allow", "warn", "block"
+from .verdicts import ALLOW, BLOCK, WARN, _msg, DEBATE_SAFE  # noqa: F401
+from .verdicts import effective_guard as _effective_guard  # noqa: F401
+from .verdicts import fingerprint as _fp  # noqa: F401
+from . import pacing
 
 # Destructive on the ATTACK HOST. Never relaxed by a profile.
 # Two patterns, deliberately: dangerous VERBS must appear in command position
@@ -115,7 +118,6 @@ LISTENER = re.compile(
 BOUND_ALL = re.compile(r"0\.0\.0\.0|\[::\]|(^|\s)-i\s+0\.0\.0\.0")
 BOUND_IFACE = re.compile(r"(^|\s)(-i|--interface|-s|--source)\s+\S|LISTEN:[^,]*,.*bind=")
 # Tools always allowed mid-debate: thinking, reading, researching, writing memory.
-DEBATE_SAFE = {"Read", "Glob", "Grep", "WebSearch", "TodoWrite", "Write", "Edit", "NotebookEdit"}
 
 
 @dataclass
@@ -130,11 +132,6 @@ class Ctx:
     target_name: str = ""
     tun_dev: str = ""
     tun_ip: str = ""
-
-
-def _msg(*lines: str) -> str:
-    bar = "─" * 72
-    return "\n".join([bar, *lines, bar])
 
 
 _FETCH_HOST = re.compile(r"https?://(?:[^@/\s]*@)?([^/:?#\s]+)", re.I)
@@ -363,121 +360,8 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
     if stale and tool not in DEBATE_SAFE:
         return BLOCK, _msg(*stale)
 
-    # ── 7. anti-grind (fail OPEN: accounting bugs must not stop a hunt) ──────
-    try:
-        mode = _effective_guard(cfg, st)
-        exp = int(st.get("experiments", 0))
-        ceil = int(cfg["budget"]["ceiling"])
-        warn_at = int(cfg["budget"]["warn_at"])
-        if exp >= ceil and mode != "off":
-            return BLOCK, _msg(
-                f"EXPERIMENT CEILING {exp}/{ceil} reached.",
-                "Write your blocker (what is unproven and what capability is missing),",
-                "then stop. A ceiling is not a failure — it is the end of this budget.")
-        hyp = str(st.get("current_hypothesis") or "")
-        if hyp:
-            spent = int(st.get("per_hypothesis", {}).get(hyp, {}).get("spent", 0))
-            # Scaled by OBSERVED complexity, never by a difficulty label: a five-host
-            # two-domain environment earns more attempts per hypothesis than a single
-            # web host. The band is recomputed on the status tick, not per call.
-            band = str(st.get("complexity", {}).get("band", "medium"))
-            mult = float(cfg["budget"]["complexity_scale"].get(band, 1.0))
-            cap = max(1, round(int(cfg["budget"]["per_hypothesis"]) * mult))
-            if spent >= cap and mode != "off":
-                m = _msg(
-                    f"{hyp} has used {spent}/{cap} of its attempt budget "
-                    f"(complexity {band}, x{mult}).",
-                    "A budget is not a wall you push through: it is the point at which",
-                    "continuing costs more than re-reading the board. Either state what",
-                    "NEW information the next attempt would produce, or switch.")
-                return (BLOCK if mode == "block" else WARN), m
-        if hyp and hyp in st.get("frozen", {}):
-            fr = st["frozen"][hyp]
-            if mode == "block":
-                return BLOCK, _msg(
-                    f"{hyp} is FROZEN: {fr.get('reason', '')}",
-                    "Pick a different hypothesis, or re-open it with NEW evidence in",
-                    "hypotheses.md explaining what changed.")
-            if mode == "warn":
-                return WARN, f"[guard] {hyp} is frozen ({fr.get('reason','')}) — switching is expected."
-        rk = _fp(tool, cmd)
-        rep = st.get("repeat", {}).get(rk, {})
-        lim = int(g.get("identical_result_limit", 2))
-        if rep.get("same_result", 0) >= lim:
-            return BLOCK, _msg(
-                f"This exact command already returned the SAME result {rep['same_result']}x.",
-                f"  {cmd[:160]}",
-                "Re-running cannot teach you anything new and may be hammering a stuck",
-                f"service. The result is in blobs/{str(rep.get('blob',''))[:12]}. Change the approach.")
-        if rep.get("count", 0) >= int(g.get("repeat_freeze", 4)) and mode != "off":
-            m = _msg(f"{rep['count']} near-identical attempts on this action.",
-                     "State what NEW information this attempt would produce, or switch.")
-            return (BLOCK if mode == "block" else WARN), m
-        b = st.get("burst", {})
-        fresh_window = time.time() - b.get("window_start", 0) < int(
-            g.get("burst_window_s", 60))
-        rl = int(sf.get("rate_limit_per_min", 0))
-        if rl and fresh_window and b.get("count", 0) >= rl:
-            return BLOCK, _msg(
-                f"RATE LIMIT: {b['count']} requests to {b.get('target','?')} in under "
-                f"{g.get('burst_window_s', 60)}s, and this engagement caps it at {rl}/min.",
-                "Wait for the window, or reduce concurrency. A client agreed to a",
-                "pace as well as a scope.")
-        if b.get("count", 0) >= int(g.get("burst_hard", 60)) and fresh_window:
-            return BLOCK, _msg(
-                f"{b['count']} requests to one endpoint in under "
-                f"{g.get('burst_window_s',60)}s — self-DoS guard.",
-                "Slow down or change vector; you may be rate-limited already, which",
-                "makes every result INCONCLUSIVE and your conclusions worthless.")
-        if b.get("count", 0) >= int(g.get("burst_max", 25)) and fresh_window and \
-                mode != "off":
-            return WARN, (f"[burst] {b['count']} requests to {b.get('target','?')} in "
-                          f"this window. If you are being throttled, every result "
-                          f"collected now is INCONCLUSIVE — including the ones you "
-                          f"already recorded.")
-        if hyp:
-            unt = int(st.get("per_hypothesis", {}).get(hyp, {}).get("inconclusive", 0))
-            cap_u = int(cfg["budget"]["untestable_max"])
-            if unt >= cap_u and hyp not in st.get("parked", {}):
-                return WARN, _msg(
-                    f"{hyp}: {unt} materially-different attempts and not one reached "
-                    f"the mechanism.",
-                    "That is UNTESTABLE, not refuted. Park it: record in hypotheses.md",
-                    "which capability you are missing (a credential, a route, a tool, a",
-                    "foothold), and come back when you have it. Do not write it off.")
-        stall = int(st.get("journal_stall", 0))
-        hard = int(g.get("journal_stall_block", 40))
-        # Enforcement, not a thirty-first nudge. The exemption is what keeps this from
-        # deadlocking: every tool that can WRITE the journal stays allowed, so the
-        # block is cleared by doing the thing it asks for. core/hook.py resets the
-        # counter on a journal write.
-        if stall >= hard and tool not in DEBATE_SAFE:
-            return BLOCK, _msg(
-                f"MEMORY STALL: {stall} experiments since the last journal entry.",
-                "Target actions are blocked until you write one. This is not a nudge:",
-                "disk is your memory across a relaunch, and an unwritten run cannot",
-                "survive one — 60 restarts of a run that remembers nothing is 60 first",
-                "attempts.",
-                "Append to journal.md now: what you tried, what you saw, what it ruled",
-                "out, and the single thing you will do next and why. Update the FOCUS:",
-                "line in hypotheses.md if it has moved. Then continue.")
-        if stall >= int(g.get("journal_stall", 15)):
-            return WARN, (f"[memory] {stall} experiments since the last "
-                          f"journal entry. Your successor resumes from those files; "
-                          f"an unwritten loop is a loop that did not happen.")
-        if exp == warn_at:
-            return WARN, (f"[budget] {exp}/{ceil} experiments. Is the privilege gap smaller "
-                          f"than 50 actions ago? If not, the vector is wrong, not the effort.")
-    except Exception as e:  # accounting must never break the hunt
-        return ALLOW, f"[guard] accounting skipped: {type(e).__name__}"
-    return ALLOW, ""
-
-
-def _effective_guard(cfg: dict, st: dict) -> str:
-    rank = {"off": 0, "warn": 1, "block": 2}
-    floor = cfg.get("guard", {}).get("mode", "off")
-    live = st.get("guard_live", "off")
-    return floor if rank.get(floor, 0) >= rank.get(live, 0) else live
+    # ── 7. pacing: the OTHER brake, which fails OPEN (redcat/pacing.py) ─────
+    return pacing.pace(tool, cmd, cfg, st, g, sf)
 
 
 def _fp(tool: str, cmd: str) -> str:

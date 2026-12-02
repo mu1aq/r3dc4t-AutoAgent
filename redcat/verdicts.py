@@ -1,0 +1,37 @@
+"""The three verdicts, the tools a brake may never block, and the banner.
+
+A leaf module so the two brakes -- authority (decide.py, fails CLOSED) and pacing
+(pacing.py, fails OPEN) -- can share a vocabulary without importing each other.
+"""
+from __future__ import annotations
+
+ALLOW, WARN, BLOCK = "allow", "warn", "block"
+
+# Tools that can only read, think or write MEMORY. No brake may block these: every
+# block in this system is cleared by doing the thing it asks for, and every one of
+# those things is a read or a file write. Blocking them turns a nudge into a trap.
+DEBATE_SAFE = {"Read", "Glob", "Grep", "WebSearch", "TodoWrite", "Write", "Edit",
+               "NotebookEdit"}
+
+
+def _msg(*lines: str) -> str:
+    bar = "\u2500" * 72
+    return "\n".join([bar, *lines, bar])
+
+
+def effective_guard(cfg: dict, st: dict) -> str:
+    """The operator's floor, or the critic's live level, whichever is stricter."""
+    rank = {"off": 0, "warn": 1, "block": 2}
+    floor = cfg.get("guard", {}).get("mode", "off")
+    live = str(st.get("guard_live") or "off")
+    return floor if rank.get(floor, 0) >= rank.get(live, 0) else live
+
+
+def fingerprint(tool: str, cmd: str) -> str:
+    """Literal-repeat shape. Semantic sameness is the critic's job, not a regex's."""
+    import hashlib
+    import re
+    body = re.sub(r"\s+", " ", cmd or "").strip()
+    body = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "IP", body)
+    body = re.sub(r"[0-9a-f]{8,}", "HEX", body, flags=re.I)[:200]
+    return hashlib.sha256(f"{tool}|{body}".encode()).hexdigest()[:16]

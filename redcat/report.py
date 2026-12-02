@@ -19,7 +19,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from . import config, engagement as E, index, objective
+from . import config, engagement as E, index, objective, state
 
 SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 SEVS = ("critical", "high", "medium", "low", "info")
@@ -89,6 +89,24 @@ def _summary(eng: dict, obj: dict, m: dict, findings: list, assess: list,
     return L
 
 
+def _review(st: dict) -> list[str]:
+    """Whether anything argued against this run's own conclusions.
+
+    The critic used to die on a failed model call and the run carried on in
+    silence; nothing downstream could tell a reviewed run from an unreviewed one,
+    and a report is a claim about rigour as much as about findings. If review
+    stopped, that goes at the top, not in a log nobody opens.
+    """
+    c = st.get("critic", {}) or {}
+    if not c.get("unreviewed_since"):
+        return []
+    return ["> **This run was not fully reviewed.** The critic stopped at "
+            f"{c['unreviewed_since']} ({c.get('unreviewed_reason', 'unknown reason')}). "
+            "Every conclusion recorded after that time is the solver's own, with "
+            "nothing having argued against it. Treat the findings below as "
+            "unreviewed until a critic pass is re-run.", ""]
+
+
 def _outcome(obj: dict, m: dict, n_find: int, n_assess: int) -> list[str]:
     return ["## Outcome",
             f"- objective ({obj['kind']}): "
@@ -98,6 +116,10 @@ def _outcome(obj: dict, m: dict, n_find: int, n_assess: int) -> list[str]:
             f"- findings (evidence-backed): {n_find}",
             f"- assessments (reasoned, unproven): {n_assess}",
             f"- inconclusive ratio: {m['inconclusive_ratio']}",
+            f"- reached ratio (the mechanism answered): {m.get('reached_ratio')}",
+            f"- refutation ratio (it answered no): {m.get('refutation_ratio')}",
+            f"- parallelism (mean calls in flight; 1.0 is serial): "
+            f"{m.get('parallelism')}",
             f"- wasted-effort ratio: {m['wasted_effort_ratio']}"]
 
 
@@ -185,6 +207,31 @@ def _coverage(c, cfg: dict) -> list[str]:
     if not rows:
         L.append("_No classified actions, so coverage cannot be stated._")
         return L
+    # The negative result, stated as a claim rather than left for the reader to
+    # infer from a table. On a target with no known answer this IS the deliverable,
+    # and it is the one thing a count of findings cannot express.
+    closed = [r["surface"] for r in rows
+              if (r["wins"] or 0) + (r["refuted"] or 0)
+              and r["surface"] not in ("local", "research", "other")]
+    open_s = [r["surface"] for r in rows
+              if not ((r["wins"] or 0) + (r["refuted"] or 0))
+              and r["surface"] not in ("local", "research", "other")]
+    L += ["### What this engagement can and cannot assert", ""]
+    if closed:
+        L.append(f"**Taken to a verdict** ({len(closed)}): " + ", ".join(sorted(closed))
+                 + ". These surfaces answered — an absence of findings here is a "
+                   "measured result, not an untested one.")
+    else:
+        L.append("**No surface reached a verdict.** Nothing below supports a claim "
+                 "of absence.")
+    L.append("")
+    if open_s:
+        L.append(f"**Touched but unresolved** ({len(open_s)}): "
+                 + ", ".join(sorted(open_s))
+                 + ". Effort was spent and the mechanism never answered. These are "
+                   "NOT evidence of absence and should be retested or scoped out "
+                   "explicitly.")
+        L.append("")
     L += ["A surface with many calls and no conclusive result was reached but not "
           "resolved; it is not evidence of absence.", "",
           "| surface | actions | conclusive (success) | conclusive (refuted) | inconclusive |",
@@ -244,6 +291,7 @@ def render(rundir: Path | str, out: Path | None = None) -> Path:
     L = [f"# {eng.get('engagement', {}).get('name', rundir.name)} - engagement report",
          f"_prepared by {agent} ({cfg.get('meta', {}).get('lineage', '')})_", "",
          f"_generated {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())}_", ""]
+    L += _review(state.read(rundir))
     L += _summary(eng, obj, m, findings, assess, window) + [""]
     L += _authorization(eng, cfg) + [""]
     L += _scope(eng) + [""]

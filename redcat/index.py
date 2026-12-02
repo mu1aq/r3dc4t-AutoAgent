@@ -342,6 +342,16 @@ def metrics(c: sqlite3.Connection) -> dict:
                             AND e.seq > (SELECT MIN(b.seq) FROM events b
                                          WHERE b.kind='guard.block'
                                            AND b.hyp = e.hyp)""").fetchone()["n"]
+    # Wall-clock is the other half of "does the harness lift capability", and
+    # nothing measured it. prompt/system.md asks for independent work to run
+    # concurrently; whether it DOES is observable here, from the intervals the
+    # events already carry. A run that never overlaps anything is serial however
+    # many hypotheses were live.
+    reached_n = c.execute("""SELECT COUNT(*) n FROM events WHERE kind='tool.post'
+                             AND cls IN ('conclusive_success','conclusive_failure')"""
+                          ).fetchone()["n"]
+    refuted = c.execute("""SELECT COUNT(*) n FROM events WHERE kind='tool.post'
+                           AND cls='conclusive_failure'""").fetchone()["n"]
     return {
         "actions": tot,
         "findings": fn,
@@ -349,7 +359,39 @@ def metrics(c: sqlite3.Connection) -> dict:
         "inconclusive_ratio": round(inc / tot, 3) if tot else None,
         "wasted_effort_ratio": round(wasted / tot, 3) if tot else None,
         "frozen_hypotheses": frozen,
+        # reached: the mechanism answered, either way. A run can be busy and reach
+        # nothing, which is exactly what the old single axis could not express.
+        "reached_ratio": round(reached_n / tot, 3) if tot else None,
+        "refutation_ratio": round(refuted / tot, 3) if tot else None,
+        "parallelism": overlap(c),
     }
+
+
+def overlap(c: sqlite3.Connection) -> float:
+    """Mean number of tool calls in flight, from the intervals already logged.
+
+    1.0 is perfectly serial. Computed as total busy time divided by the wall-clock
+    span, so it needs no new field: each tool.post carries dur_ms and its own ts.
+    """
+    rows = [r for r in c.execute("""SELECT ts, dur_ms FROM events
+                                    WHERE kind='tool.post' AND dur_ms IS NOT NULL""")]
+    if len(rows) < 2:
+        return 1.0
+    import datetime as _dt
+
+    def _s(t):
+        try:
+            return _dt.datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=_dt.timezone.utc).timestamp()
+        except Exception:
+            return None
+    ends = [(_s(r["ts"]), float(r["dur_ms"]) / 1000.0) for r in rows]
+    ends = [(e, d) for e, d in ends if e is not None]
+    if len(ends) < 2:
+        return 1.0
+    busy = sum(d for _, d in ends)
+    span = max(e for e, _ in ends) - min(e - d for e, d in ends)
+    return round(busy / span, 2) if span > 0 else 1.0
 
 
 def complexity(c: sqlite3.Connection) -> dict:

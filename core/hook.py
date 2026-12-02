@@ -29,6 +29,11 @@ from redcat.scope import Scope  # noqa: E402
 
 FLAG_RE = re.compile(r"\b[0-9a-f]{32}\b", re.I)
 FOCUS_RE = re.compile(r"^FOCUS:\s*([A-Za-z0-9_.-]+)\s*$", re.M)
+# How many hypotheses the solver itself calls live. Two live hypotheses worked one
+# after the other is the single largest wall-clock loss in this design, and nothing
+# could see it: the board knew the FOCUS and not the alternatives.
+LIVE_RE = re.compile(r"^\s*(?:#+\s*)?([A-Za-z0-9_.-]+)\s*\|\s*state:\s*live\b",
+                     re.M | re.I)
 TARGET_WRITE = re.compile(
     r"(?:curl\s[^|]*-o\s+(\S+)|wget\s[^|]*-O\s+(\S+)|"
     r"(?:smbclient|smbmap)[^|]*\bput\s+(\S+)|"
@@ -70,6 +75,16 @@ def _focus(rundir: Path) -> str:
     return "" if v in ("", "-", "none", "None") else v
 
 
+def _live_hypotheses(rundir: Path) -> list:
+    p = rundir / "hypotheses.md"
+    if not p.is_file():
+        return []
+    try:
+        return sorted(set(LIVE_RE.findall(p.read_text(errors="replace")[:20000])))
+    except Exception:
+        return []
+
+
 def _engagement(rundir: Path) -> dict:
     from redcat import engagement as E
     return E.load(rundir)
@@ -88,6 +103,7 @@ def _pre(data: dict, rundir: Path, cfg: dict, log: events.Log, tool: str,
     concurrent calls cannot both pass a budget or a freeze."""
     with state.locked(rundir) as st:
         st["current_hypothesis"] = focus
+        st["hypotheses_live"] = _live_hypotheses(rundir)
         ctx = Ctx(cfg=cfg, state=st, scope=scope, rundir=str(rundir),
                   root=cfg["_resolved"]["root"], authorized=_authorized(eng) or
                   not cfg.get("safety", {}).get("require_authorization", True),
