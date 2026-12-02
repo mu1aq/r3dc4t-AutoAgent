@@ -91,6 +91,33 @@ keeps their proven engine and replaces the data and config layers.
 | what "done" means | `redcat/objective.py` |
 | a dependency | `config/toolchain.toml`, with a `loses:` note if optional |
 
+## Standing decisions
+
+The operator set these; they are not open questions and they outrank a tidier
+design.
+
+- **The bar is a product, not a lab trick.** It must do real red-team work on a
+  system it has never seen — find and use what is there — and do it WELL and
+  FAST, not merely without crashing. `docs/roadmap.md` §6 holds the measured
+  reading of how far that is true, with the numbers.
+- **Measure before tuning.** A run measured by a dishonest instrument is not a
+  measurement. The evidence axis (`classify.reached`), the board counts and
+  `parallelism` exist so a change can be judged; add the metric before the
+  mechanism it would justify.
+- **Pivoting is ordinary work, on a client too.** `scope.follow_pivot` is on
+  everywhere. An engagement pivots more than once and the far side of each hop is
+  created at run time, so deriving scope from the kernel beats an operator
+  editing the allow list at every hop. The control is DISCLOSURE — the report
+  names the ranges entered by derivation — not refusal.
+- **OPSEC is a real requirement and is currently absent.** Destructive actions
+  are blocked by default; how a packet LEAVES is not modelled at all, and on a
+  real engagement that work goes through a redirector. Do not paper over it with
+  prompt text: see the egress entry in `docs/known_gaps.md`, and say plainly that
+  the harness enforces where you may go and not where you appear to come from.
+- **Documentation is part of done.** A new session must be able to pick this up
+  from the repo alone. `prompt.txt` is the current handoff; the durable record is
+  these docs.
+
 ## Gotchas
 
 - `hypotheses.md` is a PROJECTION. The board lives in `state["hypotheses"]` and

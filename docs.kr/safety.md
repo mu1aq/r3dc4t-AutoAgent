@@ -53,6 +53,51 @@ objective에 대해 `require_authorization = false`를 설정할 수 없고, sel
 9와 11은 **fail open**입니다 — 바인딩 없는 리스너는 경고만 하고, 회계 버그가 정당한
 engagement를 멈춰서는 절대 안 됩니다.
 
+## 기본값은 실제 교전이다
+
+`config/defaults.toml`이 엄격한 자세다 — 승인 필수, 파괴 게이트 양쪽 on, 유출
+차단, 분당 120 레이트 캡, 가드 바닥 `block`, 클라이언트 규모 예산, 증거 보존 30일.
+**랩 프로파일이 필요 없는 것을 끈다**: HTB가 시간당 빌려주는 박스에 서명하는 사람은
+없고, 합의된 속도도 없다. 그리고 랩에만 필요한 통제 하나를 켠다 — `block_spoilers`.
+클라이언트 교전에는 찾아볼 "정답"이 없기 때문이다.
+
+`--profile` 기본값은 `pentest-internal`이다. 예전에는 반대였고, 플래그를 잊은
+운영자가 클라이언트를 상대로 랩 자세를 얻었다.
+
+## 브레이크는 자기가 요구하는 행동을 막지 않는다
+
+이 시스템의 모든 차단은 **시키는 것을 해야** 풀리고, 그 "시키는 것"은 전부 읽기
+아니면 쓰기다. `redcat/verdicts.py`의 `clears_a_brake()`가 그래서 면제되는 것들의
+유일한 목록이다:
+
+* 메모리 안전 툴 — Read, Glob, Grep, WebSearch, TodoWrite, Write, Edit, NotebookEdit
+* `redcat hypothesis` 호출 — 보드가 이제 **명령**이고 하드 스톱이 요구하는 게 그
+  전이이기 때문
+* `journal.md`·`worldmodel.md`·`hypotheses.md`·`recall.md`로의 셸 쓰기(리다이렉트
+  또는 `tee`) — 에이전트의 습관적 관용구가 heredoc이라 툴 이름 면제로는 안 덮인다
+
+셋 다 먼저 실제 교착으로 나타났다: `redcat hypothesis --refute`를 거부한 예산,
+`cat >> journal.md`를 거부한 MEMORY STALL. 그 파일을 **읽는** 것은 쓰는 것이
+아니고 **지우는** 것은 더욱 아니므로 둘 다 면제가 아니다. 운영자 킬 스위치는 이
+목록에 없고 전부 막는다 — 킬 스위치란 그런 것이다.
+
+## 호스트를 서술하는 것은 호스트에 닿는 것이 아니다
+
+`redcat/describing.py`가 스코프 검사 **전에** 명령에서 산문을 떼어낸다. 안전망이
+텍스트 어디에 있든 IPv4 리터럴을 목적지로 읽기 때문이다. 두 자리, 둘 다 텍스트가
+아니라 **명령어**를 기준으로 걸린다:
+
+* 순수 writer에게 먹이는 heredoc 본문 — 그 heredoc을 **소유한 세그먼트** 기준이라
+  `ls … ; cat >> f.py <<PY`는 덮이고 `bash <<EOF`는 여전히 검사된다
+* 로컬 기록 명령의 산문 플래그 — `redcat findings`·`hypothesis`·`note`·`learn`의
+  `--title`·`--detail`·`--rationale`·`--claim`·`--because`·`--missing` 등.
+  `--target-host`는 산문이 아니므로 그대로 검사한다
+
+명령 치환(`$(…)`·`${…}`·백틱)은 어디에 있든 명령 전체를 실격시킨다 — 큰따옴표 안에
+있어도 실행되기 때문이다. 산문 **바깥**의 셸 연산자도 같다. 스포일러 게이트도 이
+정제된 명령을 읽는다. 한 솔버가 독스트링에 *"this is official challenge material,
+not a writeup or a spoiler"*라고 쓴 것 때문에 차단된 적이 있다.
+
 ## 스코프는 기계적이다
 
 ```

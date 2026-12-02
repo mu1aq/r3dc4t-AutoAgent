@@ -133,6 +133,37 @@ learn 제안, 사이드카 teardown, 목표 달성 시 provider 중단.
 하네스가 카운터(`state.json`)를 소유합니다. hook은 agent 자신의 숫자를 절대 신뢰하지
 않습니다. 이 분리는 redcat4에서 온 것이고 보존할 가치가 있습니다.
 
+## 런이 건드려도 되는 것과, 서술만 하는 것
+
+모듈 셋, 각각 질문 하나. 따로 둔 이유는 같은 실패가 다른 모습으로 반복됐기
+때문이다 — **호스트를 서술하는 텍스트가 호스트에 닿는 명령으로 읽히는 것**.
+
+| 모듈 | 질문 |
+|---|---|
+| `redcat/scope.py` | 이 토큰이 **목적지**인가, 그 목적지가 허용되는가 |
+| `redcat/describing.py` | 이 명령에서 어디까지가 행위가 아니라 산문인가 |
+| `redcat/pivot.py` | 이 런 자신의 터널이 어떤 범위를 사정권에 넣었는가 |
+
+`describing.strip()`은 추출 전에도, 스포일러 게이트 전에도 돈다. 면제 둘은
+**명령어**를 기준으로 걸린다: 순수 writer에게 먹이는 heredoc 본문(그 heredoc을
+**소유한 세그먼트** 기준이라 `ls … ; cat >> f.py <<PY`는 덮이고 `bash <<EOF`는
+덮이지 않는다), 그리고 로컬 기록 명령의 산문 플래그. 명령 치환이 어디든 있거나
+산문 **바깥**에 셸 연산자가 있으면 문자열 전체가 다시 검사 대상이다.
+
+`pivot.networks()`는 `ip -j route`를 읽어 `ip_network` 객체를 돌려준다 — 주소에
+대한 스코프 검사가 문자열 매칭이 아니라 **포함 검사**다. 인터페이스 기준선은
+런처가 **VPN을 올리기 전에** 기록한다. "이 인터페이스를 이 런이 만들었는가"에
+참인 답이 존재하는 유일한 시점이기 때문이다.
+
+## 모든 브레이크는 같은 면제 목록을 공유한다
+
+`redcat/verdicts.py`의 `clears_a_brake()`. 여기의 모든 차단은 **시키는 것을 해야**
+풀리므로, 시키는 그 행동이 거부당하는 행동이 되어서는 안 된다 —
+`redcat hypothesis --refute`를 막은 예산과 `cat >> journal.md`를 막은 MEMORY
+STALL은 둘 다 실제 교착이었다. 목록은 셋이다: 메모리 안전 툴 집합, 보드 명령,
+그리고 메모리 파일 네 개로의 셸 쓰기. 브레이크를 추가하면 이 목록을 물려받고,
+브레이크가 요구하는 행동을 추가하면 이 목록에 넣는다.
+
 ## 가설 레이어 — 보드는 하네스의 것
 
 `hypotheses.md`가 진실의 원천이던 때가 있었습니다. solver가 그 파일을 쓰고 hook이
@@ -369,7 +400,10 @@ blocker가 `MAX_RESTARTS`까지 재실행됩니다.
 | `redcat/scope.py` | 명령이 무엇을 건드리는지, 그리고 허용되는지 |
 | `redcat/decide.py` | fail CLOSED 브레이크: halt, 승인, 자기보호, 파괴, 스코프, debate |
 | `redcat/pacing.py` | fail OPEN 브레이크: 실험 상한, 가설 예산과 하드 스톱, 반복, 레이트, 직렬 넛지, journal stall |
-| `redcat/verdicts.py` | 판정 셋, 어떤 브레이크도 막을 수 없는 툴, 배너 — 두 브레이크가 서로를 import하지 않고 어휘를 공유하는 잎 모듈 |
+| `redcat/verdicts.py` | 판정 셋, 어떤 브레이크도 막을 수 없는 행동(`clears_a_brake`), 배너 — 두 브레이크가 서로를 import하지 않고 어휘를 공유하는 잎 모듈 |
+| `redcat/describing.py` | 호스트를 **서술**하는 텍스트는 호스트에 **닿는** 명령이 아니다: heredoc 본문과 기록 명령의 산문 플래그 |
+| `redcat/pivot.py` | 라우트 테이블에서 **파생**한 스코프: 이 런이 만든 인터페이스가 라우팅하는 사설 범위 |
+| `redcat/revive.py` | 죽은 critic·watcher를 되살리고, 매번 그 사실을 말한다 |
 | `redcat/hypothesis.py` | 하네스가 소유하는 보드: 전이, 파생 상태, `hypotheses.md` 투영 |
 | `redcat/board.py` | `redcat hypothesis` — 호출당 전이 하나, 각각이 이벤트 |
 | `redcat/state.py` | 단일 조정 객체와 transient 리셋 |

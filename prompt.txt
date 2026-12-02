@@ -1,0 +1,67 @@
+작업 재개용 프롬프트. 새 세션 첫 메시지로 그대로 붙여넣으면 된다.
+이 파일은 임시 핸드오프다. 영구 기록은 CLAUDE.md와 docs/ 다.
+마지막 갱신: 2026-12-03 / 커밋 752ffee 기준
+
+────────────────────────────────────────────────────────────────────────
+r3dc4t-AutoAgent(redcat5) 작업을 이어간다. 먼저 이 순서로 읽어라.
+
+  CLAUDE.md                  — 규약과 "Standing decisions" 절 (내가 정한 것들)
+  docs/goal.md               — 무엇을 하는 물건이고 어떻게 성공을 판정하는가
+  docs/roadmap.md §6         — 이 하네스가 실제로 얼마나 잘/빠르게 하는지, 숫자로
+  docs/known_gaps.md         — "Blocking for live use" 전부가 아직 열린 문제
+  docs/developers.md         — 구조. 특히 "두 브레이크", "보드", "서술 vs 도달"
+
+읽고 나서 무엇부터 할지 네 판단을 먼저 말해라. 바로 코드부터 고치지 마라.
+
+## 내가 정한 것 (다시 설명하지 않겠다)
+
+1. 목표는 제품이다. HTB를 푸는 재주가 아니라, 처음 보는 시스템에서 실제 레드팀
+   작업을 **잘, 빠르게** 하는 물건. 답이 있는 문제든 없는 문제든.
+2. 기본값은 실무 교전이고, 랩 프로파일이 필요 없는 것을 끈다. 반대가 아니다.
+3. 피벗은 실무에서 여러 번 일어난다. `scope.follow_pivot`은 클라이언트 프로파일
+   포함 전부 켜져 있다. 통제는 거부가 아니라 **리포트에 공개**하는 것.
+4. 파괴적 공격은 안 한다. 그리고 OPSEC이 중요하다 — 실무는 nmap조차 중계 서버를
+   거친다. 지금 하네스에 egress 개념이 없다는 걸 알고 있고,
+   docs/known_gaps.md의 egress 항목이 그 기록이다. 프롬프트 문구로 때우지 마라.
+5. 측정이 먼저다. 정직하지 않은 계측기로 잰 런은 측정이 아니다.
+6. 문서화는 "done"의 일부다. 영문과 docs.kr/ 양쪽.
+7. 커밋 메시지는 무엇을 왜 고쳤는지 쓰고, 증상이 실제로 관측된 것이면 그 숫자를
+   남겨라. 푸시는 내가 말할 때만.
+
+## 지금 상태
+
+- 브랜치 redcat5. selftest 90 passed, 0 failed (`./eval/selftest.sh`).
+- 최근 세션에서 한 것: 증거 2축 분류, 브레이크 둘로 분리(decide=fail closed /
+  pacing=fail open), 가설 예산 하드 스톱, critic fail-closed, 병렬성 계측,
+  보드를 로그의 1급 레코드로(`redcat hypothesis`), `--fresh` 3중 차단,
+  라우트 테이블 기반 파생 스코프(`redcat/pivot.py`), 기본 자세 뒤집기.
+- 마지막 실측 런: `var/engagements/htb-Handler-f3/targets/Handler` (HALT 상태).
+  81분 만에 타깃의 OpenVPN에 접속해 `tunh 10.8.1.2/24`로 내부에 진입했다.
+  플래그는 없다. 막힌 지점은 그 내부망이 scope 밖이었던 것 — 그래서 파생 스코프를
+  만들었다. 비교군은 `var/engagements/htb-Handler` (구버전, 443실험 0플래그).
+- 그 런의 config.json은 동결본이라 새 기능이 없다. 효과를 보려면 새 engagement로
+  `--fresh` 재기동해야 한다. `tunh`가 아직 떠 있으면 먼저 내려라(기준선 오염).
+
+## 알려진, 아직 안 고친 것
+
+- 플래그 감지기(`core/hook.py` FLAG_RE)가 32-hex를 전부 줍는다. 한 런에서 90건
+  넘게 오탐. objective는 flags.txt만 보므로 거짓 승리는 없지만 로그가 묻힌다.
+- finding의 `target`과 `surface`가 빈 문자열로 기록된다.
+- 분류 오탐: 타깃에 닿지 않은 로컬 명령(tmux 캡처, 자기 로그 읽기)이
+  `service-enumerated`로 reached에 잡힌다.
+- `gist.githubusercontent.com` 등 연구 호스트 목록에 없는 도메인은 여전히 막힌다
+  (`safety.research_hosts`로 추가 가능).
+- 초기 복잡도 밴드가 낮게 잡혀 열거가 가장 넓을 때 예산이 가장 좁다.
+- `redcat findings --add ... 2>&1|tail -2` 처럼 산문 뒤에 파이프가 붙으면 스코프
+  면제가 풀린다.
+
+## 하지 말 것
+
+- `eval/selftest.sh` 없이 `config/`·`prompt/`·`core/`·`redcat/` 건드리지 마라.
+- 안전 게이트를 "편해서" 끄지 마라. 오탐이면 **서술과 행위를 가르는 쪽**으로
+  고쳐라 (`redcat/describing.py`가 그 자리다).
+- 살아있는 런의 enforcement를 말없이 바꾸지 마라. `decide.py`와 `core/hook.py`는
+  tool call마다 새로 임포트되므로 즉시 반영된다.
+- 브레이크가 요구하는 행동을 그 브레이크가 막게 만들지 마라
+  (`verdicts.clears_a_brake`). 이 실수를 이미 두 번 했다.
+────────────────────────────────────────────────────────────────────────

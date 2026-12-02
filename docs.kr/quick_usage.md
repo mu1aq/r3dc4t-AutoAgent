@@ -178,6 +178,8 @@ redcat --profile pentest-internal run 10.0.0.15 --engagement acme-internal
 ```bash
 redcat attach          # 보드: 예산, surface, finding + 흘러가는 런
 redcat attach --follow # 같은 런을 평문으로 (파이프가 받는 것)
+redcat hypothesis      # 보드: 상태와 가드가 집행하는 spend
+redcat run T --fresh   # 처음 본 것처럼 (이전 기억 세 경로를 모두 차단)
 ```
 
 가운데 칸은 런이 일어나는 그대로다: 모델의 발화, 인자를 포함한 각 툴 호출, 각 결과,

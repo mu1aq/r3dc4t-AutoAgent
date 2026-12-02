@@ -317,6 +317,40 @@ document can therefore go stale silently, and only a reader will notice.
 | `core/critic.sh`, `core/net.sh` | the critic sidecar's entry point, and the VPN pre-flight |
 | `providers/htb.py`, `generic.py` | platform mechanics, and HAR-driven endpoint discovery |
 
+## What a run may touch, and what it is only describing
+
+Three modules, one question each, and they are separate because each was a
+source of the same failure in a different disguise — text that describes a host
+read as a command that reaches one.
+
+| module | question |
+|---|---|
+| `redcat/scope.py` | is this token a DESTINATION, and is that destination allowed |
+| `redcat/describing.py` | which parts of this command are prose rather than action |
+| `redcat/pivot.py` | which ranges did this run's own tunnel bring into reach |
+
+`describing.strip()` runs before extraction and before the spoiler gate. Its two
+exemptions are gated on the command word: a heredoc body fed to a pure writer
+(attributed to the segment that OWNS the heredoc, so `ls … ; cat >> f.py <<PY`
+is covered and `bash <<EOF` is not), and the prose flags of a local bookkeeping
+command. A substitution anywhere, or a shell operator outside the prose, puts the
+whole string back under the check.
+
+`pivot.networks()` reads `ip -j route` and returns `ip_network` objects, so the
+scope test on an address is containment rather than a text match. The baseline of
+interfaces is written at launch, BEFORE the VPN comes up, which is the only
+moment "did this run create that interface" has a true answer.
+
+## Every brake has an exemption, and it is the same list
+
+`redcat/verdicts.py` `clears_a_brake()`. Every block here is cleared by doing
+what it asks, so the action it asks for can never be the action it refuses — a
+budget that blocked `redcat hypothesis --refute` and a MEMORY STALL that blocked
+`cat >> journal.md` were both live deadlocks. The list is tools (the memory-safe
+set), the board command, and a shell write into one of the four memory files.
+Add a brake and you inherit the list; add an action a brake demands and it goes
+in the list.
+
 ## The board belongs to the harness
 
 `hypotheses.md` used to be the source of truth: the solver wrote it and the hook

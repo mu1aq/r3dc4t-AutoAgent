@@ -75,6 +75,46 @@ a substitution, or a flag that names a host (`--target-host`) puts the whole str
 back under the check. Recording what a target leaked is not touching what it
 leaked, and blocking it means the evidence cannot be written down.
 
+## A brake never blocks the action it asks for
+
+Every block in this system is cleared by doing the thing it demands, and every
+one of those things is a read or a write. `redcat/verdicts.py` `clears_a_brake()`
+is the single list of what is therefore exempt from the pacing brakes:
+
+* the memory-safe tools — Read, Glob, Grep, WebSearch, TodoWrite, Write, Edit,
+  NotebookEdit;
+* a `redcat hypothesis` invocation, because the board is a COMMAND now and the
+  hard stop demands a transition on it;
+* a shell write into `journal.md`, `worldmodel.md`, `hypotheses.md` or
+  `recall.md` — a redirect or a `tee`, since the agent's habitual idiom is a
+  heredoc and the tool-name exemption does not cover it.
+
+Each of those was a live deadlock first: a budget that refused
+`redcat hypothesis --refute`, and a MEMORY STALL that refused
+`cat >> journal.md`. Reading one of those files is not writing it and removing
+one is certainly not, so neither is exempt. The operator kill switch is NOT on
+this list and blocks everything, which is what a kill switch is.
+
+## Describing a host is not reaching one
+
+`redcat/describing.py` removes the parts of a command that are prose before scope
+reads it, because the safety net treats an IPv4 literal anywhere in the text as a
+destination. Two places, both gated on the command WORD and never on the text:
+
+* a heredoc body fed to a pure writer — and the heredoc belongs to the command it
+  is attached to, not the first word of the line, so `ls … ; cat >> f.py <<PY`
+  is covered while `bash <<EOF` is still scanned;
+* the prose flags of a local bookkeeping command — `--title`, `--detail`,
+  `--rationale`, `--claim`, `--because`, `--missing` and the rest — on `redcat
+  findings`, `hypothesis`, `note` and `learn`. `--target-host` is NOT prose and
+  still goes through the check.
+
+A substitution (`$(…)`, `${…}`, a backtick) disqualifies the whole command
+wherever it appears, since those execute inside a double-quoted value, and a
+shell operator OUTSIDE the prose does the same. The spoiler gate reads the
+stripped command too: a solver was once blocked for writing "this is official
+challenge material, not a writeup or a spoiler" into a docstring.
+
 ## A pivot is derived, not declared
 
 Scope is literals an operator pins before the run. The range on the far side of a
@@ -110,6 +150,19 @@ anything reachable through an interface the operator already had, or beat a
 `deny` still wins over a derived range, a derived range admits only itself (not
 every private network), and each admission is a `scope.pivot` event so a report
 can state which ranges were entered by derivation and when.
+
+## The default is a real engagement
+
+`config/defaults.toml` is the strict posture — authorisation required, both
+destructive gates on, exfil blocked, a 120/min rate cap, the guard floor at
+`block`, client-sized budgets and 30 days of evidence retention. A **lab profile
+turns off** what a lab does not need: nobody signs off on a box HTB rents you by
+the hour and no client agreed to a pace. It also turns ON the one control only a
+lab needs, `block_spoilers`, because a client engagement has no published
+solution to refuse.
+
+`--profile` defaults to `pentest-internal`. This used to be inverted, and an
+operator who forgot the flag got the lab posture against a client.
 
 ## Before a real engagement
 

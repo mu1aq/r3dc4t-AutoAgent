@@ -210,6 +210,19 @@ a confirmation needs evidence event ids. A transition on an id that was never
 opened is refused — the budget is keyed to that id, so an id you can invent is
 not a budget. `hypotheses.md` is regenerated from this and is overwritten.
 
+### `redcat run <target> --fresh`
+Attempt a target as if it had never been seen. Three doors have to close for that
+to be true, and `--fresh` closes all of them: the run directory is moved aside,
+the kickoff withholds any prior engagement's world model, recall drops every
+engagement against the SAME machine from its corpus, and a read of another
+engagement's target directory is refused while the run lasts. It also kills the
+`rc_<target>_*` tmux sessions first, because those are named per target and a
+fresh run would otherwise inherit the last one's — scrollback, running jobs and a
+working directory that may no longer exist.
+
+Use it when the question is whether the HARNESS improved. Without it a second
+attempt inherits the first one's conclusions and the comparison measures nothing.
+
 ### `redcat status [target]`
 One-shot: target, profile, objective progress, budget, evidence quality, debate
 state, gating metrics, surface summary.
