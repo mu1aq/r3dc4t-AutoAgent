@@ -428,7 +428,8 @@ def main(argv: list[str]) -> int:
         if cfg["net"]["vpn_enabled"]:
             vpn_ensure(r, p["res"]["ip"], p["vpn"] or env.get("HTB_OVPN", ""),
                        logd / "openvpn.log", int(cfg["net"]["route_wait_s"]), env,
-                       pin=bool(cfg["net"]["pin_target_route"]))
+                       pin=bool(cfg["net"]["pin_target_route"]),
+                       dev=str(cfg["net"].get("vpn_dev", "") or ""))
         record_route(rundir, p["res"]["ip"])
 
     kickoff = build_kickoff(rundir, a["notes"], bool(a.get("fresh")))

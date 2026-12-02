@@ -176,6 +176,7 @@ network pre-flight The .ovpn PATH is per-engagement (engagement.toml [network].v
 |---|---|---|
 | `vpn_enabled` | `true` | — |
 | `route_wait_s` | `20` | seconds to wait for a route to appear after starting openvpn |
+| `vpn_dev` | `""` | Device name for the tunnel THIS launcher brings up. Empty lets openvpn choose, which is right wherever the operator already runs tunnels of their own: a fixed name there would either collide or rename somebody else's link in the operator's head. The HTB profiles pin it, because a lab run wants the lab link to be the same name every time -- the device recorded in target.env was otherwise only true for the launch that wrote it, and pivot derivation excludes the lab link by name. A taken name falls back to letting openvpn choose. |
 | `pin_target_route` | `true` | When the tunnel we bring up is NOT the one holding the route to the target, send that one target down it with a /32. Two tunnels sharing a /23 both want to install the lab's /16 and only the first can, so the second comes up healthy and carries nothing. A /32 disturbs no other route, which matters when the tunnel holding the /16 belongs to another engagement. Set false to leave host routing untouched. |
 | `askpass` | `true` | make `sudo -A` work without a TTY: from SUDO_PASS in .env, or from an askpass the operator already exported |
 

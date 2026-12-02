@@ -45,7 +45,10 @@ _rc_routed_via_tunnel() {
 # lets pivot derivation exclude the lab link by name rather than by guesswork.
 # If it is already taken, openvpn is let pick: a named collision would otherwise
 # refuse to connect at all, and a tunnel on the wrong name still carries traffic.
-RC_VPN_DEV="${RC_VPN_DEV:-tun1}"
+# Set by the launcher from [net].vpn_dev. EMPTY means let openvpn choose, which is
+# what an operator who already runs their own tunnels wants; the HTB profiles pin
+# it so the lab link has the same name every run.
+RC_VPN_DEV="${RC_VPN_DEV:-}"
 
 _rc_dev_free() {
   ! ip link show "$1" >/dev/null 2>&1
@@ -53,10 +56,12 @@ _rc_dev_free() {
 
 _rc_vpn_connect() {       # <ovpn> <logfile> <ip> <wait>
   local ovpn="$1" logf="$2" ip="$3" wait="${4:-20}" i dev=()
-  if _rc_dev_free "$RC_VPN_DEV"; then
-    dev=(--dev "$RC_VPN_DEV")
-  else
-    echo "[vpn] $RC_VPN_DEV is taken; letting openvpn choose a device"
+  if [ -n "$RC_VPN_DEV" ]; then
+    if _rc_dev_free "$RC_VPN_DEV"; then
+      dev=(--dev "$RC_VPN_DEV")
+    else
+      echo "[vpn] $RC_VPN_DEV is taken; letting openvpn choose a device"
+    fi
   fi
   ${SUDO_A:-sudo -n} openvpn --daemon --config "$ovpn" "${dev[@]}" \
       --log "$logf" 2>/dev/null || true

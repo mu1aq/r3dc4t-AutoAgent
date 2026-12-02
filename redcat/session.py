@@ -115,8 +115,11 @@ def _pin_route(ip: str, dev: str, env: dict) -> None:
 # ── the VPN stays in shell: it drives openvpn, ping, ip and sudo, and the only
 #    thing it returns is output for the operator. No structure crosses the seam.
 def vpn_ensure(r: Path, ip: str, ovpn: str, logf: Path, wait: int, env: dict,
-               pin: bool = True) -> None:
+               pin: bool = True, dev: str = "") -> None:
     before = _tun_devs()
+    if dev:
+        env = dict(env)
+        env["RC_VPN_DEV"] = dev
     subprocess.run(
         ["bash", "-c", f'. "$1/core/net.sh"; rc_vpn_ensure "$2" "$3" "$4" "$5"',
          "_", str(r), ip, ovpn, str(logf), str(wait)],

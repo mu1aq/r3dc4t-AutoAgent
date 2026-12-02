@@ -26,3 +26,7 @@ drought_floor = 35
 # A lab machine's own tunnel leads further into the same machine, so a
 # range it pushes is the engagement. See redcat/pivot.py.
 follow_pivot = true
+
+[net]
+# the lab link is the same name every run; see [net].vpn_dev in defaults
+vpn_dev = "tun1"
