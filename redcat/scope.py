@@ -296,9 +296,16 @@ def _strip_record_prose(command: str) -> str:
         return command
     if toks[1] not in _RECORD_CMDS:
         return command
-    if any(c in command for c in ";&|<>`$("):     # a second command could be anything
+    # A second command could be anything -- but the test has to run on what is
+    # LEFT after the prose is dropped, not on the whole string. Prose contains
+    # parentheses: a finding whose --detail read "DC01 denies NTLM outright (SMB2
+    # session setup ...)" failed this check and was blocked OUT OF SCOPE on the
+    # addresses it was describing. Substitutions are different: `$(...)`, `${...}`
+    # and backticks EXECUTE inside a double-quoted value, so they disqualify the
+    # command wherever they appear.
+    if any(x in command for x in ("$(", "${", "`")):
         return command
-    out, skip = [], False
+    rest, out, skip = [], [], False
     for tok in toks:
         if skip:
             skip = False
@@ -307,7 +314,11 @@ def _strip_record_prose(command: str) -> str:
             skip = True                            # drop the flag's value, keep the flag
         elif tok.split("=", 1)[0] in _PROSE_FLAGS:
             tok = tok.split("=", 1)[0]
+        else:
+            rest.append(tok)
         out.append(tok)
+    if any(c in " ".join(rest) for c in ";&|<>"):
+        return command
     return " ".join(shlex.quote(t) for t in out)
 
 
