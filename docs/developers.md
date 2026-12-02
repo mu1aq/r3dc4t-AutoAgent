@@ -283,6 +283,7 @@ document can therefore go stale silently, and only a reader will notice.
 | `redcat/index.py` | the derived sqlite view: coverage, metrics, complexity, FTS, verify/sync |
 | `redcat/classify.py` | surface labels and the outcome class, decided once at write time |
 | `redcat/scope.py` | what a command is touching, and whether it is allowed |
+| `redcat/describing.py` | text that DESCRIBES a host is not a command that reaches one: heredoc bodies and the prose flags of a bookkeeping command |
 | `redcat/hypothesis.py` | the board as records the harness owns: transitions, derived state, and the `hypotheses.md` projection |
 | `redcat/board.py` | `redcat hypothesis` — one transition per call, each one an event |
 | `redcat/verdicts.py` | the three verdicts, the tools no brake may block, the banner — a leaf so the two brakes share a vocabulary without importing each other |
