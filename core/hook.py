@@ -121,13 +121,10 @@ def _pre(data: dict, rundir: Path, cfg: dict, log: events.Log, tool: str,
                   target_name=tenv.get("target_name", ""),
                   tun_dev=tenv.get("tun_dev", ""),
                   tun_ip=tenv.get("tun_ip", ""))
-        verdict, msg = decide(tool, cmd, tin, ctx)
-        st["experiments"] = int(st.get("experiments", 0)) + 1
-        if focus:
-            ph = st.setdefault("per_hypothesis", {}).setdefault(
-                focus, {"spent": 0, "first_experiment": st["experiments"]})
-            ph["spent"] = int(ph.get("spent", 0)) + 1
-            ph["last_experiment"] = st["experiments"]
+        # BEFORE the verdict, not after. The counter used to be updated further
+        # down, so the first call after a journal write was still judged against
+        # the stale count: the solver wrote its entry, was blocked anyway, and
+        # spent four actions reading the guard's own source to find out why.
         # memory discipline: how long since the journal was written
         jp = rundir / "journal.md"
         try:
@@ -140,6 +137,14 @@ def _pre(data: dict, rundir: Path, cfg: dict, log: events.Log, tool: str,
             st["journal_stall"] = 0
         else:
             st["journal_stall"] = int(st.get("journal_stall", 0)) + 1
+
+        verdict, msg = decide(tool, cmd, tin, ctx)
+        st["experiments"] = int(st.get("experiments", 0)) + 1
+        if focus:
+            ph = st.setdefault("per_hypothesis", {}).setdefault(
+                focus, {"spent": 0, "first_experiment": st["experiments"]})
+            ph["spent"] = int(ph.get("spent", 0)) + 1
+            ph["last_experiment"] = st["experiments"]
         fp = _fp(tool, cmd)
         r = st.setdefault("repeat", {}).setdefault(fp, {"count": 0, "same_result": 0})
         r["count"] += 1
