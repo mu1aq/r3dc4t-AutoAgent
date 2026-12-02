@@ -28,12 +28,11 @@ from redcat.decide import ALLOW, BLOCK, Ctx, WARN, _fp, decide  # noqa: E402
 from redcat.scope import Scope  # noqa: E402
 
 FLAG_RE = re.compile(r"\b[0-9a-f]{32}\b", re.I)
+# hypotheses.md used to be the source of truth and these were the two regexes that
+# read it. It is a PROJECTION now -- `redcat hypothesis` owns the board and writes
+# the file -- so the hook reads state, and the FOCUS regex survives only to migrate
+# a run that started before the change.
 FOCUS_RE = re.compile(r"^FOCUS:\s*([A-Za-z0-9_.-]+)\s*$", re.M)
-# How many hypotheses the solver itself calls live. Two live hypotheses worked one
-# after the other is the single largest wall-clock loss in this design, and nothing
-# could see it: the board knew the FOCUS and not the alternatives.
-LIVE_RE = re.compile(r"^\s*(?:#+\s*)?([A-Za-z0-9_.-]+)\s*\|\s*state:\s*live\b",
-                     re.M | re.I)
 TARGET_WRITE = re.compile(
     r"(?:curl\s[^|]*-o\s+(\S+)|wget\s[^|]*-O\s+(\S+)|"
     r"(?:smbclient|smbmap)[^|]*\bput\s+(\S+)|"
@@ -75,14 +74,7 @@ def _focus(rundir: Path) -> str:
     return "" if v in ("", "-", "none", "None") else v
 
 
-def _live_hypotheses(rundir: Path) -> list:
-    p = rundir / "hypotheses.md"
-    if not p.is_file():
-        return []
-    try:
-        return sorted(set(LIVE_RE.findall(p.read_text(errors="replace")[:20000])))
-    except Exception:
-        return []
+
 
 
 def _engagement(rundir: Path) -> dict:
@@ -102,8 +94,24 @@ def _pre(data: dict, rundir: Path, cfg: dict, log: events.Log, tool: str,
     """Decide, then record. The decision happens under the state lock so two
     concurrent calls cannot both pass a budget or a freeze."""
     with state.locked(rundir) as st:
-        st["current_hypothesis"] = focus
-        st["hypotheses_live"] = _live_hypotheses(rundir)
+        # The board is the harness's. A FOCUS: line naming an id nobody opened is
+        # how the budget used to reset itself, so it is adopted ONCE, for a run that
+        # predates `redcat hypothesis`, and never again.
+        board = st.setdefault("hypotheses", {})
+        if focus and focus not in board and not board:
+            board[focus] = {"state": "live", "claim": "(adopted from hypotheses.md)",
+                            "why": "", "since": ""}
+        if not focus:
+            st["current_hypothesis"] = ""      # explicit "-": unattributed effort
+        elif focus in board:
+            st["current_hypothesis"] = focus
+        # else: a FOCUS: naming an id nobody opened changes NOTHING. Adopting it
+        # would restart the budget under a name the model invented, which is the
+        # escape this whole change exists to close; the previous focus keeps
+        # accruing, and pacing._escape names anything left open over budget.
+        st["hypotheses_live"] = sorted(
+            k for k, v in board.items()
+            if v.get("state") not in ("refuted", "confirmed", "parked"))
         ctx = Ctx(cfg=cfg, state=st, scope=scope, rundir=str(rundir),
                   root=cfg["_resolved"]["root"], authorized=_authorized(eng) or
                   not cfg.get("safety", {}).get("require_authorization", True),

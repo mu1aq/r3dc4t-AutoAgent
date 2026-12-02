@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import config, doctor, engagement as E, index, objective, state
+from . import config, doctor, engagement as E, events as EV, index, objective, state
 from .paths import root
 
 C = {"ok": "\033[32m", "warn": "\033[33m", "bad": "\033[31m",
@@ -650,7 +650,7 @@ def cmd_run(a) -> int:
 # needs neither; someone working ON redcat needs both.
 GROUPS = [
     ("setup",    "first run and health",        ["init", "doctor", "fetch"]),
-    ("engage",   "define and launch work",      ["new", "run", "target"]),
+    ("engage",   "define and launch work",      ["new", "run", "target", "hypothesis"]),
     ("watch",    "while it runs",               ["attach", "status", "halt", "resume"]),
     ("results",  "what came out",               ["findings", "report", "cleanup", "recall"]),
     ("maintain", "after a run",                 ["learn", "prune", "reindex"]),
@@ -782,6 +782,24 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("query", nargs="+")
     s.add_argument("--limit", type=int, default=8)
     s.set_defaults(fn=cmd_recall)
+
+    s = sub.add_parser("hypothesis",
+                       description="the board: open, focus, refute, confirm, park or "
+                                   "reopen a hypothesis. With no transition, lists "
+                                   "them with their REAL spend.",
+                       help="open/focus/refute/confirm/park a hypothesis")
+    s.add_argument("target", nargs="?")
+    s.add_argument("--open", metavar="ID", help="create a hypothesis; needs --claim")
+    s.add_argument("--focus", metavar="ID", help="work this one; the budget counts here")
+    s.add_argument("--refute", metavar="ID", help="the mechanism answered no; needs --because")
+    s.add_argument("--confirm", metavar="ID", help="proven; needs --evidence")
+    s.add_argument("--park", metavar="ID", help="untestable for now; needs --missing")
+    s.add_argument("--reopen", metavar="ID", help="new evidence changes it; needs --because")
+    s.add_argument("--claim", help="what you believe, stated falsifiably")
+    s.add_argument("--because", help="what the result showed, or what changed")
+    s.add_argument("--missing", help="the capability you lack (a credential, a route)")
+    s.add_argument("--evidence", help="comma-separated event seq numbers")
+    s.set_defaults(fn=lambda a: __import__('redcat.board', fromlist=['run']).run(a))
 
     s = sub.add_parser("findings",
                        description="list, or record a proven finding (--add) or a "

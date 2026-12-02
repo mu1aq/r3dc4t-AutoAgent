@@ -70,6 +70,7 @@ keeps their proven engine and replaces the data and config layers.
 | Change | Edit |
 |---|---|
 | how the agent reasons | `prompt/system.md` |
+| the hypothesis board | `redcat/hypothesis.py` (records + projection), `redcat/board.py` (the command) |
 | what the critic asks | `prompt/roles/critic.md` |
 | what gets blocked for safety | `redcat/decide.py` (+ a case in `eval/replay/test_decide.py`) |
 | what gets braked for pace | `redcat/pacing.py` (+ a case in `eval/replay/test_pacing.py`) |
@@ -86,6 +87,13 @@ keeps their proven engine and replaces the data and config layers.
 
 ## Gotchas
 
+- `hypotheses.md` is a PROJECTION. The board lives in `state["hypotheses"]` and
+  moves only through `redcat hypothesis`; writing the file directly changes nothing
+  and is overwritten. It was the other way round, and the model's own spend figure
+  drifted 24x from the enforced one while a rename restarted the budget.
+- A new knob is read from a FROZEN config, so a resumed run predates it. Use
+  `cfg[section].get(key, default)` for anything added after a run can exist, or the
+  brake that must fail open dies on a KeyError instead.
 - `redcat/state.py` defaults must be deep-copied; a shallow copy let the first
   write poison the module constant and every later reset.
 - Outcome rules are **first match wins**, so order is priority: success markers

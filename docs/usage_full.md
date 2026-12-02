@@ -191,6 +191,25 @@ The transcript comes from `logs/session_*.log` (the launcher's stream-json) and 
 verdicts from `logs/events.jsonl`; a relaunch is followed into the next attempt's
 log. See [quick_usage.md](quick_usage.md#4-watch-it) for the full key list.
 
+### `redcat hypothesis [target] [--open|--focus|--refute|--confirm|--park|--reopen ID]`
+The board. With no transition it lists every hypothesis with its state and the
+spend the guard enforces. One transition per call:
+
+```bash
+redcat hypothesis --open H9 --claim "8443 is an OpenVPN server in tls-crypt mode"
+redcat hypothesis --focus H9
+redcat hypothesis --refute H9 --because "a keyed server drops a plain hard-reset"
+redcat hypothesis --park H9 --missing "a credential for the 10.8.0.0/24 side"
+redcat hypothesis --confirm H9 --evidence 412,418
+redcat hypothesis --reopen H9 --because "a second instance answers on UDP"
+```
+
+`--claim` is required to open, and each closing transition requires its reason:
+a refutation needs what the result showed, a park needs the capability you lack,
+a confirmation needs evidence event ids. A transition on an id that was never
+opened is refused — the budget is keyed to that id, so an id you can invent is
+not a budget. `hypotheses.md` is regenerated from this and is overwritten.
+
 ### `redcat status [target]`
 One-shot: target, profile, objective progress, budget, evidence quality, debate
 state, gating metrics, surface summary.

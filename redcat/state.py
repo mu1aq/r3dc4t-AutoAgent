@@ -20,6 +20,11 @@ FRESH = {
     "halted": False,
     "guard_live": "off",
     "per_hypothesis": {},
+    # The board. Owned by the harness and written only through
+    # `redcat hypothesis`; hypotheses.md is its projection. It used to be the other
+    # way round, and the model's own spend figure drifted 30x from the enforced one.
+    "hypotheses": {},
+    "hypotheses_live": [],
     "surfaces": {},
     "progress": {"last_fp": "", "last_experiment": 0},
     "repeat": {},

@@ -23,8 +23,8 @@ from .verdicts import (ALLOW, BLOCK, DEBATE_SAFE, WARN, _msg,
                        effective_guard as _effective_guard,
                        fingerprint as _fp)
 
-STAGES = ("ceiling", "hypothesis", "frozen", "repeats", "rate", "serial",
-          "untestable", "memory")
+STAGES = ("ceiling", "hypothesis", "escape", "frozen", "repeats", "rate",
+          "serial", "untestable", "memory")
 
 
 def pace(tool: str, cmd: str, cfg: dict, st: dict, g: dict,
@@ -33,8 +33,8 @@ def pace(tool: str, cmd: str, cfg: dict, st: dict, g: dict,
     sf = cfg.get("safety", {}) if sf is None else sf
     try:
         mode = _effective_guard(cfg, st)
-        for stage in (_ceiling, _hypothesis, _frozen, _repeats, _rate, _serial,
-                      _untestable, _memory):
+        for stage in (_ceiling, _hypothesis, _escape, _frozen, _repeats, _rate,
+                      _serial, _untestable, _memory):
             v, m = stage(tool, cmd, cfg, st, g, sf, mode)
             if v != ALLOW:
                 return v, m
@@ -61,7 +61,10 @@ def budget(cfg: dict, st: dict) -> tuple[int, int, str, float]:
     band = str(st.get("complexity", {}).get("band", "medium"))
     mult = float(cfg["budget"]["complexity_scale"].get(band, 1.0))
     cap = max(1, round(int(cfg["budget"]["per_hypothesis"]) * mult))
-    hard = max(cap + 2, round(cap * float(cfg["budget"]["per_hypothesis_hard"])))
+    # .get, not [], because a run that started before this knob existed carries a
+    # frozen config.json without it — and a resumed engagement must not die on a
+    # KeyError in the brake that is supposed to fail open.
+    hard = max(cap + 2, round(cap * float(cfg["budget"].get("per_hypothesis_hard", 1.5))))
     return cap, hard, band, mult
 
 
@@ -97,6 +100,36 @@ def _hypothesis(tool, cmd, cfg, st, g, sf, mode) -> tuple[str, str]:
         # action that clears it was itself refused. Same exemption as the hard stop.
         return (BLOCK if mode == "block" and tool not in DEBATE_SAFE else WARN), m
     return ALLOW, ""
+
+
+def _escape(tool, cmd, cfg, st, g, sf, mode) -> tuple[str, str]:
+    """A hypothesis left over budget and still live, while the focus moved on.
+
+    `spent` is keyed by hypothesis id, so moving the FOCUS to a fresh id restarts
+    the count — which is the hard stop's one way out. Opening a new hypothesis is a
+    legitimate move and must stay cheap, so this does not block it: it names the
+    hypothesis that was abandoned mid-budget and asks for the verdict that closing
+    it requires. A hypothesis abandoned without a verdict is effort that bought
+    nothing, and it is invisible in every count.
+    """
+    if mode == "off":
+        return ALLOW, ""
+    cap, hard, _, _ = budget(cfg, st)
+    cur = str(st.get("current_hypothesis") or "")
+    board = st.get("hypotheses") or {}
+    stranded = [h for h, r in board.items()
+                if h != cur and r.get("state") not in ("refuted", "confirmed", "parked")
+                and int(st.get("per_hypothesis", {}).get(h, {}).get("spent", 0)) >= hard]
+    if not stranded:
+        return ALLOW, ""
+    names = ", ".join(sorted(stranded))
+    return WARN, _msg(
+        f"Left over budget and still open: {names}.",
+        "Moving the FOCUS restarts the count, so the hard stop those hypotheses hit",
+        "no longer applies to them — and neither does a verdict.",
+        "Close each one: --refute (the mechanism answered no), --park (name the",
+        "capability you lack) or --confirm. `redcat hypothesis` takes the",
+        "transition; an abandoned hypothesis is spend with nothing bought.")
 
 
 def _frozen(tool, cmd, cfg, st, g, sf, mode) -> tuple[str, str]:
@@ -171,6 +204,8 @@ def _serial(tool, cmd, cfg, st, g, sf, mode) -> tuple[str, str]:
     """
     live = [h for h in (st.get("hypotheses_live") or [])
             if h not in st.get("frozen", {}) and h not in st.get("parked", {})]
+    if not live:                                  # board empty: nothing to compare
+        return ALLOW, ""
     hyp = str(st.get("current_hypothesis") or "")
     every = int(g.get("serial_nudge_every", 25))
     if mode == "off" or len(live) < 2 or not hyp or not every:
@@ -194,7 +229,8 @@ def _untestable(tool, cmd, cfg, st, g, sf, mode) -> tuple[str, str]:
     if not hyp:
         return ALLOW, ""
     unt = int(st.get("per_hypothesis", {}).get(hyp, {}).get("inconclusive", 0))
-    if unt >= int(cfg["budget"]["untestable_max"]) and hyp not in st.get("parked", {}):
+    if unt >= int(cfg["budget"].get("untestable_max", 4)) \
+            and hyp not in st.get("parked", {}):
         return WARN, _msg(
             f"{hyp}: {unt} materially-different attempts and not one reached the "
             f"mechanism.",

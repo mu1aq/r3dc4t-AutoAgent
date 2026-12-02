@@ -148,6 +148,7 @@ assert d['mode']=='append' and d['replace_acknowledged'] is False\""
 
 echo "── safety: the only control under --dangerously-skip-permissions ──"
 t "the evidence axis holds: reached is not the same as success" "python3 eval/replay/test_evidence_axis.py" "a single axis read 282 ran-clean calls as wins on a run that solved nothing"
+t "the board is records, not prose" "python3 eval/replay/test_hypothesis_board.py" "the file said spend 6 while the guard had counted 146, and renaming the id restarted the budget"
 t "pacing brakes actually stop something" "python3 eval/replay/test_pacing.py" "a budget that only warns is a log line; one hypothesis took 146 calls against a cap of 36"
 t "decide() replay suite passes"  "python3 eval/replay/test_decide.py"
 t "classifier suite passes"       "python3 eval/replay/test_classify.py"

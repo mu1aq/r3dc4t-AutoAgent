@@ -203,6 +203,12 @@ defensible negative result is not something this can currently produce.
 ### The order to build in
 
 1-3 are interlocked; measuring any one of them alone will show nothing.
+**All five below were built on 2026-12-02 (`48fa844` and the commit after it),
+along with the board change that makes items 1 and 2 enforceable rather than
+advisory. What is NOT yet known is whether they move the capability: that needs a
+run measured by the new instrument, and the historical numbers cannot be reused —
+classification happens at write time, so `reindex` replays what was recorded
+rather than re-deciding it.**
 
 1. **Make refutation a first-class outcome.** Neutralise the `classify.py:68`
    fallback, add web and Linux evidence rules, and separate "reached the mechanism

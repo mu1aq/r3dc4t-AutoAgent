@@ -283,6 +283,8 @@ document can therefore go stale silently, and only a reader will notice.
 | `redcat/index.py` | the derived sqlite view: coverage, metrics, complexity, FTS, verify/sync |
 | `redcat/classify.py` | surface labels and the outcome class, decided once at write time |
 | `redcat/scope.py` | what a command is touching, and whether it is allowed |
+| `redcat/hypothesis.py` | the board as records the harness owns: transitions, derived state, and the `hypotheses.md` projection |
+| `redcat/board.py` | `redcat hypothesis` — one transition per call, each one an event |
 | `redcat/verdicts.py` | the three verdicts, the tools no brake may block, the banner — a leaf so the two brakes share a vocabulary without importing each other |
 | `redcat/pacing.py` | the brake that fails OPEN: ceiling, per-hypothesis budget and its hard stop, repeats, rate, serial-work nudge, journal stall |
 | `redcat/decide.py` | the brake that fails CLOSED: halt, authorization, self-protection, destructive, scope, debate |
@@ -311,6 +313,34 @@ document can therefore go stale silently, and only a reader will notice.
 | `core/run_loop.sh` | a 5-line shim: it execs `redcat/launch.py` and nothing else |
 | `core/critic.sh`, `core/net.sh` | the critic sidecar's entry point, and the VPN pre-flight |
 | `providers/htb.py`, `generic.py` | platform mechanics, and HAR-driven endpoint discovery |
+
+## The board belongs to the harness
+
+`hypotheses.md` used to be the source of truth: the solver wrote it and the hook
+parsed a `FOCUS:` line out of it. Three things followed, all measured on one run.
+
+* **Two counters that disagreed.** The file said `H14 | spend: 6/14` while the
+  harness had counted 146 calls on H14 — 24x. That file is the agent's memory, so
+  it judged "is this still worth it" against a number off by an order of
+  magnitude, and H14 took a third of the run.
+* **A budget that renamed away.** `spent` is keyed by the id in `FOCUS:`, and the
+  model owned that string, so a one-character edit restarted the count. The same
+  run already contained an `H14-old`.
+* **Parsers multiplying.** FOCUS, and later "which are live", were both regexes
+  over prose. Each new question about the board meant another regex that fails
+  silently.
+
+Now the solver PROPOSES a transition (`redcat hypothesis --open|--focus|--refute|
+--confirm|--park|--reopen`), each one is an event, `logs/state.json` holds the
+board, and `hypotheses.md` is regenerated from it carrying the spend the guard
+actually enforces. A transition on an id that was never opened is refused rather
+than created, and the hook adopts a stray `FOCUS:` exactly once — for a run that
+started before this existed.
+
+The escape is not closed by force, because opening a new line of work has to stay
+cheap: `pacing._escape` names any hypothesis left over budget and still open, and
+asks for the verdict that closing it requires. An abandoned hypothesis is spend
+with nothing bought, and it is invisible in every other count.
 
 ## The two views, and why there are two
 

@@ -56,12 +56,32 @@ sets how much enumeration and research this target deserves. A five-hop gap
 across two trust boundaries earns research before every hop. A one-hop gap does
 not.
 
-**HYPOTHESIZE.** Keep the `FOCUS:` line at the top of `hypotheses.md` naming the
-hypothesis you are testing right now, and update it the moment you switch. The
-harness attributes every action to it: that is how a per-hypothesis budget, a
-freeze, and your own wasted-effort measure become possible. Actions taken with no
-focus are counted as unattributed effort, which is how a run looks busy and proves
+**HYPOTHESIZE.** The board is a set of records the harness owns, and you move it
+with `redcat hypothesis`:
+
+```
+redcat hypothesis --open H9 --claim "8443 is an OpenVPN server in tls-crypt mode"
+redcat hypothesis --focus H9
+redcat hypothesis --refute H9 --because "a keyed server drops a plain hard-reset, so the probe had no power"
+redcat hypothesis --park H9  --missing "a credential for the 10.8.0.0/24 side"
+redcat hypothesis --confirm H9 --evidence 412,418
+redcat hypothesis                       # the board, with the REAL spend
+```
+
+Every action is attributed to the focused hypothesis: that is how a per-hypothesis
+budget, a freeze and your own wasted-effort measure become possible. Actions taken
+with no focus are unattributed effort, which is how a run looks busy and proves
 nothing.
+
+`hypotheses.md` is written FOR you from those records and is overwritten — edit the
+board with the command, not the file. The spend it shows is the count the guard
+enforces. When you wrote that number yourself it drifted by up to 30x, and you
+reasoned about cost against the wrong one.
+
+Closing a hypothesis is a result and costs you nothing: `--refute` when the
+mechanism answered no, `--park` when you cannot test it yet and can name what you
+lack. Moving on without closing is the one move that buys nothing — the count
+restarts under the new id and the old question keeps no verdict.
 
 Each entry on the board carries four things: the claim, the
 observation that suggests it, **the single test whose result would kill it**, and
@@ -213,7 +233,7 @@ mid-engagement and a fresh one will resume from these files alone, so write for
 that successor.
 
 - `worldmodel.md` — verified facts, the privilege map, and negatives with depth.
-- `hypotheses.md` — the ranked board with falsifiers and spend.
+- `hypotheses.md` — the board, GENERATED from `redcat hypothesis`. Read it; change it with the command.
 - `journal.md` — append-only decision trail. One entry per loop, every loop.
 - `findings/` — via `redcat findings --add`. A finding needs evidence event ids; one
   without them cannot enter the report, which is deliberate.
