@@ -88,30 +88,35 @@ def _authorized(eng: dict) -> bool:
                 and a.get("window", {}).get("end"))
 
 
+def _sync_board(st: dict, focus: str) -> None:
+    """Reconcile state with the FOCUS: line, without ever letting it create.
+
+    The board is the harness's. A FOCUS: naming an id nobody opened is how the
+    budget used to reset itself, so it is adopted ONCE -- for a run that predates
+    `redcat hypothesis` -- and never again. After that an unknown id changes
+    nothing: the previous focus keeps accruing, and pacing._escape names anything
+    left open over budget.
+    """
+    board = st.setdefault("hypotheses", {})
+    if focus and focus not in board and not board:
+        board[focus] = {"state": "live", "claim": "(adopted from hypotheses.md)",
+                        "why": "", "since": ""}
+    if not focus:
+        st["current_hypothesis"] = ""          # explicit "-": unattributed effort
+    elif focus in board:
+        st["current_hypothesis"] = focus
+    st["hypotheses_live"] = sorted(
+        k for k, v in board.items()
+        if v.get("state") not in ("refuted", "confirmed", "parked"))
+
+
 def _pre(data: dict, rundir: Path, cfg: dict, log: events.Log, tool: str,
          tin: dict, cmd: str, eng: dict, scope: Scope, surfaces: list,
          target: str, focus: str, tenv: dict) -> int:
     """Decide, then record. The decision happens under the state lock so two
     concurrent calls cannot both pass a budget or a freeze."""
     with state.locked(rundir) as st:
-        # The board is the harness's. A FOCUS: line naming an id nobody opened is
-        # how the budget used to reset itself, so it is adopted ONCE, for a run that
-        # predates `redcat hypothesis`, and never again.
-        board = st.setdefault("hypotheses", {})
-        if focus and focus not in board and not board:
-            board[focus] = {"state": "live", "claim": "(adopted from hypotheses.md)",
-                            "why": "", "since": ""}
-        if not focus:
-            st["current_hypothesis"] = ""      # explicit "-": unattributed effort
-        elif focus in board:
-            st["current_hypothesis"] = focus
-        # else: a FOCUS: naming an id nobody opened changes NOTHING. Adopting it
-        # would restart the budget under a name the model invented, which is the
-        # escape this whole change exists to close; the previous focus keeps
-        # accruing, and pacing._escape names anything left open over budget.
-        st["hypotheses_live"] = sorted(
-            k for k, v in board.items()
-            if v.get("state") not in ("refuted", "confirmed", "parked"))
+        _sync_board(st, focus)
         ctx = Ctx(cfg=cfg, state=st, scope=scope, rundir=str(rundir),
                   fresh=(rundir / "logs/.fresh").is_file(),
                   root=cfg["_resolved"]["root"], authorized=_authorized(eng) or
