@@ -91,6 +91,15 @@ MUST_ALLOW = [
     ("port in a label",    'echo "https://8443"; curl -sk https://10.10.11.42:8443/'),
     ("openssl seclevel",   "openssl s_client -connect 10.10.11.42:443 -cipher DEFAULT@SECLEVEL=0"),
     ("local disk image",  "dd if=disk.img of=./out.img bs=1M"),
+    # An OUTPUT filename is not a destination. `.c` and `.cpp` were in the
+    # extension list and `.h` was not, so a research fetch of OpenVPN's own
+    # headers was blocked OUT OF SCOPE on `-o ov_buffer.h` -- twice, while the
+    # agent was reading the protocol it had just fingerprinted.
+    ("source fetch, header out",
+     "curl -sL https://raw.githubusercontent.com/OpenVPN/openvpn/release/2.6/"
+     "src/openvpn/buffer.h -o ov_buffer.h"),
+    ("build artefacts are not hosts",
+     "gcc -c mod.c -o mod.o && ar r lib.a mod.o && git apply fix.patch"),
     ("research fetch",    "curl -s https://nvd.nist.gov/vuln/CVE-2024-1"),
     ("pip install",       "pip install impacket"),
     # listeners and local-only invocations reach nothing outward; blocking these

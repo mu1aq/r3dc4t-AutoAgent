@@ -209,7 +209,14 @@ def _is_hostlike(tok: str, scope_pats: list[str], strict: bool = False) -> str |
                  r"exe|bin|img|iso|zip|tar|t?gz|bz2|xz|7z|rar|html?|js|css|php|asp|"
                  r"aspx|jsp|xml|csv|tsv|png|jpe?g|gif|svg|pdf|bak|old|out|tmp|pcap|"
                  r"pcapng|har|ovpn|pem|key|crt|cer|p12|kirbi|ccache|ntds|dit|hash|"
-                 r"lst|dic|rule|nse|c|cpp|go|rs|java|rb|pl|ps1|bat|vbs)$", t):
+                 r"lst|dic|rule|nse|c|cpp|go|rs|java|rb|pl|ps1|bat|vbs|"
+                 # Source and build artefacts. `curl -sL $B/buffer.h -o ov_buffer.h`
+                 # was blocked OUT OF SCOPE on the OUTPUT filename: `.c` and `.cpp`
+                 # were here and `.h` was not. Only extensions that are NOT real
+                 # TLDs go in -- `.sh`, `.so` and `.cd` are countries, and the two
+                 # already in this list are a deliberate trade.
+                 r"h|hpp|hxx|cxx|o|obj|asm|patch|diff|lock|sql|jar|war|apk|deb|"
+                 r"rpm|whl|pyc|class|ko|elf|dmp|nmap|gnmap|dat|raw)$", t):
         return None
     return t
 
