@@ -379,6 +379,8 @@ def cmd_status(a) -> int:
               f"{cx.get('domains')} domains, {cx.get('surfaces')} surfaces")
     c = st.get("conclusive", {})
     tot = sum(c.values()) or 1
+    from .watch import _board_line
+    print("  " + _board_line(st))
     print(f"  evidence   win={c.get('success',0)} refuted={c.get('failure',0)} "
           f"inconclusive={c.get('inconclusive',0)} ({c.get('inconclusive',0)*100//tot}% of results)")
     if st.get("debate", {}).get("open"):

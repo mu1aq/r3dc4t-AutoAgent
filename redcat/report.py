@@ -118,6 +118,9 @@ def _outcome(obj: dict, m: dict, n_find: int, n_assess: int) -> list[str]:
             f"- inconclusive ratio: {m['inconclusive_ratio']}",
             f"- reached ratio (the mechanism answered): {m.get('reached_ratio')}",
             f"- refutation ratio (it answered no): {m.get('refutation_ratio')}",
+            f"- hypotheses: {m.get('hypotheses_opened')} opened, "
+            f"{m.get('hypotheses_refuted')} refuted, {m.get('hypotheses_closed')} "
+            f"closed (closure ratio {m.get('closure_ratio')})",
             f"- parallelism (mean calls in flight; 1.0 is serial): "
             f"{m.get('parallelism')}",
             f"- wasted-effort ratio: {m['wasted_effort_ratio']}"]

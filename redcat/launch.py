@@ -238,6 +238,29 @@ def _usage_backoff(rundir: Path, secs: int) -> None:
         slept += 30
 
 
+def _watch_cmd(r: Path, rundir: Path) -> str:
+    return (f"python3 -c \"import sys;sys.path.insert(0,'{r}');"
+            f"from redcat.watch import run;run('{rundir}')\"")
+
+
+def _revive_watchers(r: Path, rundir: Path, base: str, deaths: int) -> int:
+    """Put the watchers back. Same argument as the critic, one layer down.
+
+    The flag watcher submits proof, the health watcher notices the box went away,
+    and the status watcher writes status.md -- the file an operator reads and the
+    board's own freshness check. One run lost all three and nothing said so: the
+    only symptom was a status.md that stopped at minute two while the run went on
+    for an hour, and the launcher revived the critic and not these.
+    """
+    if tmux_alive(f"{base}_watch"):
+        return deaths
+    deaths += 1
+    _say(f"[redcat] the watchers are NOT running (death {deaths}) — restarting. "
+         f"While they are down no flag is submitted and status.md is stale.")
+    sidecar(f"{base}_watch", _watch_cmd(r, rundir), rundir)
+    return deaths
+
+
 def _revive_critic(r: Path, rundir: Path, cfg: dict, base: str, deaths: int) -> int:
     """Put the critic back, and keep saying so if it will not stay.
 
@@ -262,11 +285,12 @@ def attempt_loop(rundir: Path, cfg: dict, args: list[str], env: dict,
                  tmux_base: str, root: Path | None = None) -> None:
     r = cfg["run"]
     logd = rundir / "logs"
-    attempt = usage_waits = dead = critic_deaths = 0
+    attempt = usage_waits = dead = critic_deaths = watch_deaths = 0
     while attempt < int(r["max_restarts"]):
         attempt += 1
         if root is not None:
             critic_deaths = _revive_critic(root, rundir, cfg, tmux_base, critic_deaths)
+            watch_deaths = _revive_watchers(root, rundir, tmux_base, watch_deaths)
         log = logd / f"session_{time.strftime('%Y%m%d_%H%M%S')}_a{attempt}.log"
         _say(f"[redcat] attempt {attempt}/{r['max_restarts']} -> {log.name}")
         before = _experiments(rundir)
@@ -461,9 +485,7 @@ def main(argv: list[str]) -> int:
     if cfg["critic"]["enabled"]:
         sidecar(f"{base}_critic", f"bash '{r}/core/critic.sh' '{rundir}'", rundir)
         _say(f"[redcat] critic sidecar -> tmux attach -t {base}_critic")
-    sidecar(f"{base}_watch",
-            f"python3 -c \"import sys;sys.path.insert(0,'{r}');"
-            f"from redcat.watch import run;run('{rundir}')\"", rundir)
+    sidecar(f"{base}_watch", _watch_cmd(r, rundir), rundir)
     _say(f"[redcat] watchers (flag/health/status) -> tmux attach -t {base}_watch")
     _say(f"[redcat] live board:  redcat attach {rundir.name}")
 

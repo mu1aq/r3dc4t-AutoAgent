@@ -352,6 +352,19 @@ def metrics(c: sqlite3.Connection) -> dict:
                           ).fetchone()["n"]
     refuted = c.execute("""SELECT COUNT(*) n FROM events WHERE kind='tool.post'
                            AND cls='conclusive_failure'""").fetchone()["n"]
+    # A refutation is a VERDICT ON A HYPOTHESIS, and since the board moved into the
+    # log that verdict is an event of its own. Counting only classified tool results
+    # reported refutation_ratio 0.0 on a run whose board held six refuted
+    # hypotheses: the mechanism was working and the instrument could not see it.
+    # Per hypothesis, not per transition -- re-refuting after a reopen is one
+    # question answered twice, not two answers.
+    board = {r["hyp"] for r in c.execute(
+        "SELECT DISTINCT hyp FROM events WHERE kind='hypothesis.refute' AND hyp IS NOT NULL")}
+    opened = {r["hyp"] for r in c.execute(
+        "SELECT DISTINCT hyp FROM events WHERE kind='hypothesis.open' AND hyp IS NOT NULL")}
+    closed = {r["hyp"] for r in c.execute(
+        """SELECT DISTINCT hyp FROM events WHERE hyp IS NOT NULL AND kind IN
+           ('hypothesis.refute','hypothesis.confirm','hypothesis.park')""")}
     return {
         "actions": tot,
         "findings": fn,
@@ -363,6 +376,11 @@ def metrics(c: sqlite3.Connection) -> dict:
         # nothing, which is exactly what the old single axis could not express.
         "reached_ratio": round(reached_n / tot, 3) if tot else None,
         "refutation_ratio": round(refuted / tot, 3) if tot else None,
+        # the board's own account, which is where a refutation now lives
+        "hypotheses_opened": len(opened),
+        "hypotheses_refuted": len(board),
+        "hypotheses_closed": len(closed),
+        "closure_ratio": round(len(closed) / len(opened), 3) if opened else None,
         "parallelism": overlap(c),
     }
 

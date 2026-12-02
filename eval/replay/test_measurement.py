@@ -146,3 +146,38 @@ if fails:
     print(f"{len(fails)} FAILED: {', '.join(fails)}")
     sys.exit(1)
 print("all measurement-instrument cases pass")
+
+
+# ── the board is where a refutation lives now ────────────────────────────────
+# Counting only classified tool results reported refutation_ratio 0.0 on a run
+# whose board held six refuted hypotheses: the mechanism was working and the
+# instrument could not see it. Both accounts are kept, because they answer
+# different questions -- did the TARGET answer no, and did the QUESTION get one.
+def _board_metrics() -> None:
+    import tempfile
+    from redcat import config, events, index
+    with tempfile.TemporaryDirectory() as d:
+        rundir = Path(d)
+        (rundir / "logs").mkdir()
+        cfg = config.resolve("htb-insane")
+        config.freeze(cfg, rundir / "config.json")
+        log = events.Log(rundir, cfg)
+        for hid in ("H1", "H2", "H3", "H4"):
+            log.append("hypothesis.open", hyp=hid, text=f"{hid} opened")
+        log.append("hypothesis.refute", hyp="H1", text="H1 -> refuted")
+        log.append("hypothesis.refute", hyp="H2", text="H2 -> refuted")
+        log.append("hypothesis.refute", hyp="H2", text="H2 -> refuted again")
+        log.append("hypothesis.confirm", hyp="H3", text="H3 -> confirmed")
+        log.append("tool.post", tool="Bash", command="id", cls="inconclusive",
+                   reason="ran-clean")
+        index.reindex(rundir, cfg)
+        m = index.metrics(index.connect(rundir / cfg["logging"]["index"]))
+        chk("opened counted", m["hypotheses_opened"], 4)
+        chk("refuted counted once per hypothesis", m["hypotheses_refuted"], 2)
+        chk("closed counts every verdict", m["hypotheses_closed"], 3)
+        chk("closure ratio", m["closure_ratio"], 0.75)
+        chk("a board refutation is NOT a classified result",
+            m["refutation_ratio"], 0.0)
+
+
+_board_metrics()

@@ -192,6 +192,24 @@ def status_writer(rundir: Path, cfg: dict, log: events.Log, stop: threading.Even
         stop.wait(int(cfg["session"].get("status_interval_s", 120)))
 
 
+def _board_line(st: dict) -> str:
+    """The board in one line. Evidence counts classified tool RESULTS, so it read
+    zero while six hypotheses had been refuted on their own merits: a refutation
+    is a verdict on a question, and since the board moved into the log that is
+    where it lives."""
+    board = st.get("hypotheses") or {}
+    if not board:
+        return "board: nothing opened yet"
+    by: dict = {}
+    for r in board.values():
+        k = r.get("state", "?")
+        by[k] = by.get(k, 0) + 1
+    closed = sum(v for k, v in by.items() if k in ("refuted", "confirmed", "parked"))
+    parts = ", ".join(f"{k} {v}" for k, v in sorted(by.items()))
+    return (f"board: {len(board)} hypotheses ({parts}) — {closed} closed, "
+            f"{by.get('live', 0)} live")
+
+
 def write_status(rundir: Path, cfg: dict) -> Path:
     db = Path(rundir) / cfg["logging"]["index"]
     if db.exists():
@@ -213,7 +231,11 @@ def write_status(rundir: Path, cfg: dict) -> Path:
          f"experiments: {st['experiments']}/{cfg['budget']['ceiling']}",
          f"evidence: win={st['conclusive'].get('success',0)} "
          f"refuted={st['conclusive'].get('failure',0)} "
-         f"inconclusive={st['conclusive'].get('inconclusive',0)}"]
+         f"inconclusive={st['conclusive'].get('inconclusive',0)}",
+         # The board, which is where a refutation lives now. Evidence counts
+         # classified tool results and so reported nothing while six hypotheses
+         # had been refuted on their own merits.
+         _board_line(st)]
     cx = st.get("complexity") or {}
     if cx:
         L.append(f"complexity: {cx.get('band')} (score {cx.get('score')}: "
