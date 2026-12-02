@@ -107,6 +107,21 @@ chk("ordinary work past the stop is still blocked",
 chk("a command that merely mentions the word is not an exemption",
     pacing.pace("Bash", "echo redcathypothesis", CFG, st(spent=hard * 9), G,
                 CFG["safety"])[0], BLOCK)
+# The heredoc is the agent's habitual way to write the journal, and MEMORY STALL
+# blocked it -- the exact action its own message demands -- on two separate runs,
+# because the exemption was on the TOOL and the write came through Bash.
+for cmd in ("cat >> journal.md <<'EOF'", "cat > worldmodel.md", "tee -a journal.md",
+            "echo x >> /abs/targets/H/journal.md"):
+    chk(f"memory stall never blocks: {cmd[:30]}",
+        pacing.pace("Bash", cmd, CFG, st(spent=0, journal_stall=99), G,
+                    CFG["safety"])[0] != BLOCK, True)
+chk("reading the journal is not writing it",
+    pacing.pace("Bash", "cat journal.md", CFG, st(spent=0, journal_stall=99), G,
+                CFG["safety"])[0], BLOCK)
+chk("deleting it is certainly not writing it",
+    pacing.pace("Bash", "rm journal.md", CFG, st(spent=0, journal_stall=99), G,
+                CFG["safety"])[0], BLOCK)
+
 chk("the memory stall exempts it too",
     pacing.pace("Bash", "redcat hypothesis --focus H9", CFG,
                 st(spent=0, journal_stall=99), G, CFG["safety"])[0] != BLOCK, True)

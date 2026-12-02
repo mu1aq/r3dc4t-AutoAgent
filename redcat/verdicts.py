@@ -22,13 +22,22 @@ import re as _re
 # time the stop fired. Every brake that tells the agent to close a hypothesis must
 # let it close one.
 _BOARD = _re.compile(r"(^|[;&|]|\s)redcat\s+hypothesis\b")
+# A memory write done through the shell. The tool-name exemption covers Write and
+# Edit, but the agent's habitual idiom is a heredoc, and MEMORY STALL blocked
+# `cat >> journal.md` -- the exact action its own message demands. Twice, on two
+# different runs. A brake that refuses the thing it is asking for is a trap, and
+# the fix has to be on the ACTION, not on which tool performed it.
+_MEMORY = _re.compile(
+    r"(>>?|tee\s+(-a\s+)?)\s*\S*\b(journal|worldmodel|hypotheses|recall)\.md\b")
 
 
 def clears_a_brake(tool: str, cmd: str) -> bool:
     """Is this the action a brake is ASKING for? Those are never blocked."""
     if tool in DEBATE_SAFE:
         return True
-    return bool(cmd) and bool(_BOARD.search(cmd))
+    if not cmd:
+        return False
+    return bool(_BOARD.search(cmd)) or bool(_MEMORY.search(cmd))
 
 
 def _msg(*lines: str) -> str:
