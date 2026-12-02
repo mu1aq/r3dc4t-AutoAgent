@@ -17,10 +17,13 @@ conditions, each of which is a boundary rather than a preference:
   * it is private (RFC 1918, CGNAT, or unique-local v6). A tunnel that pushes a
     public range is pushing someone else's estate.
   * it is not a default route and not the lab VPN's own link.
-  * `scope.follow_pivot` is on, which lab profiles set and a pentest profile must
-    not: on a client engagement the far side of a pivot routinely contains hosts
-    the client never authorised, and no amount of reachability makes them in
-    scope.
+  * `scope.follow_pivot` is on, which it is by default: an engagement pivots more
+    than once, and an operator editing the allow list at every hop is slower and
+    likelier to be wrong than deriving it. On a client engagement the far side of
+    a hop can still contain hosts nobody authorised, so the control is disclosure
+    rather than refusal -- the report's Scope section lists what was entered by
+    derivation beside what was agreed. An operator who needs the stricter
+    behaviour sets the knob false.
 
 `deny` still wins, and every admission is an event, so a report can say which
 ranges were entered by derivation and when.

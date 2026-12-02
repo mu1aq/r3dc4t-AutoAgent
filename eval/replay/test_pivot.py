@@ -82,6 +82,25 @@ chk("another private range is NOT admitted by implication",
     s.verdict("192.168.37.1"), "unknown")
 chk("a hostname is not matched by a range", s.verdict("dc01.acme.local"), "unknown")
 
+# ── the knob is a profile decision, and a client engagement may pivot too: what
+# keeps that defensible is that the report names the derived ranges, not that the
+# run refuses them.
+import sys as _sys  # noqa: E402
+
+_sys.path.insert(0, str(ROOT))
+from redcat import config as _cfg  # noqa: E402
+from redcat.report import _scope  # noqa: E402
+
+for prof in ("htb-insane", "pentest-internal"):
+    chk(f"{prof} may follow a pivot",
+        _cfg.resolve(prof)["scope"]["follow_pivot"], True)
+rep = "\n".join(_scope({"scope": {"allow": ["10.10.11.42"], "deny": []}},
+                       ["10.8.1.0/24"]))
+chk("the report names a derived range", "10.8.1.0/24" in rep, True)
+chk("...and says it was not agreed to", "derivation" in rep, True)
+chk("no derived range, no extra line",
+    "derivation" in "\n".join(_scope({"scope": {"allow": ["x"], "deny": []}})), False)
+
 # ── and with the feature off, a Scope carries no derived ranges at all
 plain = Scope(allow=["10.129.90.195"])
 chk("off by construction", plain.pivot, [])

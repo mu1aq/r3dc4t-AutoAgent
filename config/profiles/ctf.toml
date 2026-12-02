@@ -7,6 +7,8 @@ provider = "generic"
 require_authorization = false
 enforce_scope = false
 block_target_destructive = false
+rate_limit_per_min = 0          # no client agreed to a pace
+block_spoilers = true           # a challenge has a published writeup; refuse it
 [budget]
 ceiling = 400
 warn_at = 200
@@ -15,7 +17,6 @@ interval_s = 900
 [health]
 enabled = false
 
-[scope]
-# A lab machine's own tunnel leads further into the same machine, so a
-# range it pushes is the engagement. See redcat/pivot.py.
-follow_pivot = true
+[logging]
+# a lab run is not a deliverable; a client report keeps its evidence for 30 days
+keep_noise_blobs_days = 3

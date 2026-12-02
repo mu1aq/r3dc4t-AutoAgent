@@ -46,7 +46,14 @@ chk("hard stop is never only one over", hard >= cap + 2, True)
 
 # the budget stops being a log line
 chk("under budget runs", v(spent=cap - 1), ALLOW)
-chk("at budget warns", v(spent=cap), WARN)
+# At the soft cap the verdict follows the guard FLOOR, which is "block" by
+# default now: the strict posture is the default and a lab profile relaxes it.
+chk("at budget, the default floor blocks", v(spent=cap), BLOCK)
+_warn = dict(CFG)
+_warn["guard"] = dict(G, mode="warn")
+chk("at budget under a warn floor, it warns",
+    pacing.pace("Bash", "nmap -p1 10.10.11.42", _warn, st(spent=cap),
+                _warn["guard"], CFG["safety"])[0], WARN)
 chk("past the hard stop BLOCKS", v(spent=hard), BLOCK)
 chk("far past it still blocks", v(spent=hard * 4), BLOCK)
 

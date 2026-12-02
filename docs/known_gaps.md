@@ -190,11 +190,10 @@ Verified with `allow=['app.client.com'], deny=['prod.client.com']`:
   resolves to host `fuzz.client.com`, which is unknown, so subdomain fuzzing is
   blocked until the operator writes `*.client.com` into the allow list.
 
-### The default profile is the lab one
-`redcat/cli.py:688` and `redcat/launch.py:364` default `--profile` to `htb-box`.
-An operator who forgets the flag gets `require_authorization = false`,
-`block_target_destructive = false` and `rate_limit_per_min = 0` against a client
-host, and the HTB provider is what resolves the target name.
+### ~~The default profile is the lab one~~ — closed
+The defaults are the real-engagement posture now and `--profile` defaults to
+`pentest-internal`. A lab profile turns off what a lab does not need. See
+CLAUDE.md, "Config is the schema".
 
 ### A new platform is not five functions, and inherits HTB's configuration
 `CLAUDE.md` says a new lab is `providers/<name>.py` with five functions. Four

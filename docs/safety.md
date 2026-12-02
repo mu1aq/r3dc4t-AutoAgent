@@ -94,10 +94,18 @@ conditions, every one of them a boundary:
 * it is not a default route, and not the lab VPN's own link;
 * the profile says so.
 
-**A pentest profile must never set it.** The far side of a client pivot routinely
-holds hosts the client never authorised, and reachability is not authorisation.
-`config/profiles/pentest-internal.toml` pins it false with that reason written
-next to it.
+It is **on by default, including for a client engagement**, because pivoting is
+ordinary work and an engagement pivots more than once: the alternative is an
+operator editing the allow list at every hop, which is slower and likelier to be
+wrong than deriving it from the kernel. The compensating control is disclosure
+rather than refusal — every admission is a `scope.pivot` event, and the report's
+Scope section lists the ranges that were entered by derivation beside the ones
+that were agreed, so a reader can see the difference and object to it. Set
+`scope.follow_pivot = false` where that is not acceptable.
+
+What derivation never does: admit a range because it is merely private, admit
+anything reachable through an interface the operator already had, or beat a
+`deny`.
 
 `deny` still wins over a derived range, a derived range admits only itself (not
 every private network), and each admission is a `scope.pivot` event so a report

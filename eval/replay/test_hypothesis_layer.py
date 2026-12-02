@@ -75,6 +75,7 @@ st2["current_hypothesis"] = "H1"
 st2["per_hypothesis"] = {"H1": {"spent": cap}}
 c = Ctx(cfg=copy.deepcopy(cfg), state=st2, scope=Scope(allow=["10.0.0.0/8"]),
         rundir=str(d), root=str(ROOT))
+c.cfg["guard"]["mode"] = "warn"          # the floor is "block" by default now
 v, msg = decide("Bash", "nmap 10.0.0.5", {}, c)
 chk("budget reached -> warn under guard=warn", v, "warn")
 c.cfg["guard"]["mode"] = "block"

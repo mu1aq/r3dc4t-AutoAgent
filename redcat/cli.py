@@ -687,8 +687,8 @@ def build_parser() -> argparse.ArgumentParser:
         description="r3dc4t-AutoAgent — autonomous red-team operator harness",
         epilog="docs/quick_usage.md is the ten-minute path; docs/usage_full.md has "
                "every flag; docs/safety.md before a real engagement.")
-    p.add_argument("--profile", default="htb-box",
-                   help="config/profiles/<name>.toml (default: htb-box)")
+    p.add_argument("--profile", default="pentest-internal",
+                   help="config/profiles/<name>.toml (default: pentest-internal, the strict posture; pass a lab profile to relax it)")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="<group> <command>")
 
     s = sub.add_parser("init", description="set up .env, Claude auth and var/", help="first-run setup (.env, claude setup-token, dirs)")

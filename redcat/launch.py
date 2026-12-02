@@ -361,7 +361,7 @@ def _dry_run(p: dict, args: list[str], sudo: str, core: Path) -> int:
 
 
 def _parse(argv: list[str]) -> dict:
-    a = {"target": "", "profile": "htb-box", "engagement": "", "notes": "",
+    a = {"target": "", "profile": "pentest-internal", "engagement": "", "notes": "",
          "fresh": False, "dry": False, "lab": ""}
     i = 0
     while i < len(argv):

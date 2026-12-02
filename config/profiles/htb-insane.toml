@@ -5,8 +5,13 @@ name = "htb-insane"
 objective = "flags"
 provider = "htb"
 [safety]
+# Nobody signs off on a box HTB rents you by the hour, and there is no client
+# whose pace was agreed to. A published walkthrough, on the other hand, exists
+# and is the one thing a lab must refuse.
 require_authorization = false
 block_target_destructive = false
+rate_limit_per_min = 0
+block_spoilers = true
 [budget]
 ceiling = 2400
 warn_at = 1200
@@ -22,11 +27,10 @@ stall_experiments = 30
 surface_calls = 45
 drought_floor = 35
 
-[scope]
-# A lab machine's own tunnel leads further into the same machine, so a
-# range it pushes is the engagement. See redcat/pivot.py.
-follow_pivot = true
-
 [net]
 # the lab link is the same name every run; see [net].vpn_dev in defaults
 vpn_dev = "tun1"
+
+[logging]
+# a lab run is not a deliverable; a client report keeps its evidence for 30 days
+keep_noise_blobs_days = 3

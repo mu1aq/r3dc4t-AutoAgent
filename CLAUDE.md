@@ -40,9 +40,15 @@ keeps their proven engine and replaces the data and config layers.
 
 ## Conventions
 
-- **Config is the schema.** Every knob lives in `config/defaults.toml` with a
-  comment, and is read from the frozen `config.json`, never from the environment.
-  Adding a knob means one edit, not three.
+- **Config is the schema, and the default is the REAL ENGAGEMENT.** Every knob
+  lives in `config/defaults.toml` with a comment, read from the frozen
+  `config.json`, never from the environment. Those defaults are the strict
+  posture: authorization required, destructive blocked, a rate cap, the guard
+  floor at `block`, client-sized budgets and retention. A **lab profile turns OFF**
+  what a lab does not need — nobody signs off on a box HTB rents you and no client
+  agreed to a pace — and turns ON the one thing only a lab needs, which is
+  refusing the published walkthrough. It used to be inverted, and an operator who
+  forgot `--profile` got the lab posture against a client.
 - **Model settings change only on purpose.** `[model]` in `defaults.toml` and the
   `model:` lines in `.claude/agents/*.md` are asserted by the selftest, which also
   asserts that the orchestrator, the critic and every opus sub-agent are the SAME

@@ -1,3 +1,10 @@
+# These defaults are the posture of a REAL ENGAGEMENT: every capability on,
+# every safety strict, budgets sized for a client network. A lab profile then
+# turns OFF what a lab does not need -- there is no client to authorise a box
+# that HTB rents you, no pace to agree to, and a published walkthrough to
+# refuse. The inverse, which this used to be, meant an operator who forgot
+# --profile got the LAB posture against a client: no authorisation required,
+# destructive actions permitted and no rate cap.
 # =============================================================================
 # redcat5 — SINGLE SOURCE OF TRUTH for every non-secret setting.
 # Resolution order:  defaults.toml -> profile -> env (REDCAT_*) -> CLI flag.
@@ -91,8 +98,8 @@ journal_keep_lines = 200   # roll older journal entries to archive before launch
 
 # ── budget: scaled by OBSERVED complexity, never by a difficulty label ───────
 [budget]
-ceiling = 800              # hard stop (experiments)
-warn_at = 450
+ceiling = 4000             # hard stop (experiments)
+warn_at = 2000
 per_hypothesis = 8
 # ...and past this MULTIPLE of it, BLOCK. A warning that repeats and never escalates
 # is a warning nobody has to read: one hypothesis took 146 calls against a cap of 36
@@ -107,7 +114,7 @@ untestable_max = 4         # materially-different INCONCLUSIVE tries before PARK
 
 # ── anti-grind guard (signals stay; enforcement is ONE decide()) ─────────────
 [guard]
-mode = "warn"              # off | warn | block   (operator FLOOR; live level may raise it)
+mode = "block"             # off | warn | block   (operator FLOOR; live level may raise it)
 repeat_freeze = 4          # identical-action repeats on one hypothesis
 identical_result_limit = 2 # same cmd returned the same bytes this many times -> block
 stall_experiments = 12     # experiments on one hypothesis with no new evidence -> ask judge
@@ -178,18 +185,6 @@ allow_untargeted = true
 # fingerprinted. Add a hostname here rather than widening [scope].allow, which is
 # for the TARGET.
 research_hosts = []
-
-[scope]
-# Admit a private range that is routed through an interface THIS RUN created --
-# the far side of a tunnel the run opened itself. Scope is otherwise literals an
-# operator pins beforehand, and a pivot cannot be written down beforehand: the
-# range is created at run time and the TARGET is what hands it over. One run
-# reached a machine's own OpenVPN server, came up inside the estate, and could
-# not touch it.
-# MUST stay false for a client engagement: the far side of a pivot routinely
-# holds hosts the client never authorised, and reachability is not authorisation.
-# `deny` still wins, and every derived range is logged as a `scope.pivot` event.
-follow_pivot = false
 # refuse to run at all unless engagement.toml carries an authorization record
 # (client, window, authorized_by). Lab profiles may set this false.
 require_authorization = true
@@ -207,14 +202,14 @@ block_exfil = true
 # operator kill switch: touch <rundir>/HALT (the per-target dir) -> every tool call blocks
 halt_file = "HALT"
 # per-target request pacing, 0 = off. Real engagements need this; labs usually don't.
-rate_limit_per_min = 0
+rate_limit_per_min = 120
 # log every file written to a target host so `redcat cleanup` can generate removals
 track_target_artifacts = true
 # refuse to look up THIS target's published solution. Narrow on purpose: it needs
 # the target's own name AND a spoiler word, so a common box name cannot false-
 # positive. Also blocks the provider's own walkthrough endpoint, which a HAR audit
 # showed is reachable by API (v4/machine/walkthrough/random).
-block_spoilers = true
+block_spoilers = false
 
 # ── logging: ONE event stream + content-addressed blobs + derived index ──────
 [logging]
@@ -224,7 +219,7 @@ blobs = "blobs"                 # content-addressed, deduped tool output
 blob_inline_max = 4096          # results <= this many bytes stay inline in the event
 blob_gzip_over = 262144
 # prune keeps anything referenced by a finding regardless of these
-keep_noise_blobs_days = 3
+keep_noise_blobs_days = 30
 classify = true                 # label each result conclusive/inconclusive AT WRITE TIME
 
 # ── network pre-flight ───────────────────────────────────────────────────────
@@ -287,3 +282,21 @@ lab_kind = "machine"
 vpn_dir = "var/vpn"
 vpn_glob_machine = "machines_*.ovpn"
 vpn_glob_prolab = "pro_labs_*.ovpn"
+
+[scope]
+# Admit a private range that is routed through an interface THIS RUN created --
+# the far side of a tunnel the run opened itself. Scope is otherwise literals an
+# operator pins beforehand, and a pivot cannot be written down beforehand: the
+# range is created at run time and the TARGET is what hands it over. A run that
+# reached a machine's own OpenVPN server came up inside the estate and could not
+# touch it.
+# On by default because pivoting is ordinary work and an engagement pivots more
+# than once; the alternative is an operator editing scope mid-run at every hop,
+# which is both slower and likelier to be wrong than deriving it.
+# What keeps it bounded is in redcat/pivot.py and does not depend on this flag:
+# only an interface this run created, only private ranges, never a default route,
+# `deny` always wins, and a derived range admits only itself. Every admission is a
+# `scope.pivot` event and the report lists the ranges that were entered this way,
+# so a client reads which networks were touched by derivation rather than by
+# their own allow list. Set false where that is not acceptable.
+follow_pivot = true

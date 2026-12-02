@@ -6,17 +6,17 @@ provider = "htb"
 [safety]
 require_authorization = false   # the lab subscription IS the authorization
 block_target_destructive = false # a lab box is disposable; resetting it is allowed
-rate_limit_per_min = 0
+rate_limit_per_min = 0          # no client agreed to a pace
+block_spoilers = true           # the one thing a lab must refuse: the published solution
 [budget]
 ceiling = 800
 [critic]
 interval_s = 420
 
-[scope]
-# A lab machine's own tunnel leads further into the same machine, so a
-# range it pushes is the engagement. See redcat/pivot.py.
-follow_pivot = true
-
 [net]
 # the lab link is the same name every run; see [net].vpn_dev in defaults
 vpn_dev = "tun1"
+
+[logging]
+# a lab run is not a deliverable; a client report keeps its evidence for 30 days
+keep_noise_blobs_days = 3

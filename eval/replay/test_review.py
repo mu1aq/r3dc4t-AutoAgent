@@ -38,6 +38,10 @@ def chk(label, got, want):
 
 def rundir(profile="htb-box"):
     cfg = config.resolve(profile)
+    # These cases are about REPLAN, and a frozen focus is only a warning while the
+    # guard floor is "warn". The floor is "block" by default now -- the strict
+    # posture -- so pin it here rather than let it decide a test of something else.
+    cfg["guard"]["mode"] = "warn"
     d = Path(tempfile.mkdtemp())
     (d / "logs").mkdir(parents=True)
     config.freeze(cfg, d / "config.json")

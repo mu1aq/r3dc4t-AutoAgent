@@ -40,11 +40,26 @@ def _authorization(eng: dict, cfg: dict) -> list[str]:
     return L
 
 
-def _scope(eng: dict) -> list[str]:
+def _has_col(c, name: str) -> bool:
+    return any(r[1] == name for r in c.execute("PRAGMA table_info(events)"))
+
+
+def _scope(eng: dict, derived: list | None = None) -> list[str]:
     s = eng.get("scope", {})
     L = ["## Scope",
          f"- allowed: {', '.join(s.get('allow', [])) or '(none)'}",
          f"- excluded: {', '.join(s.get('deny', [])) or '(none)'}"]
+    if derived:
+        # Ranges nobody wrote down. An engagement pivots more than once and the
+        # far side of each hop is created at run time, so this is the only place a
+        # reader learns which networks were entered by DERIVATION rather than by
+        # the allow list they agreed to. It belongs beside the scope, not in a log.
+        L += [f"- entered by derivation (routed through a tunnel this engagement "
+              f"opened): {', '.join(derived)}",
+              "  Each was admitted because it is a private range reachable only "
+              "through an interface this run created. If any of these is outside "
+              "what was authorised, say so: the finding stands, the access does "
+              "not."]
     if eng.get("rules", {}).get("notes"):
         L.append(f"- rules: {eng['rules']['notes']}")
     return L
@@ -297,7 +312,10 @@ def render(rundir: Path | str, out: Path | None = None) -> Path:
     L += _review(state.read(rundir))
     L += _summary(eng, obj, m, findings, assess, window) + [""]
     L += _authorization(eng, cfg) + [""]
-    L += _scope(eng) + [""]
+    derived = [str(r["text"]).split(": ")[-1] for r in c.execute(
+        "SELECT text FROM events WHERE kind='scope.pivot' ORDER BY seq")] \
+        if _has_col(c, "text") else []
+    L += _scope(eng, derived) + [""]
     L += _outcome(obj, m, len(findings), len(assess)) + [""]
     L += _narrative(c, obj) + [""]
 
