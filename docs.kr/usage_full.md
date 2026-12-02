@@ -186,6 +186,24 @@ hook이 발사되지 않으면 런처가 **중단**합니다. 아무것도 기�
 온다. 재기동하면 다음 attempt의 로그를 따라간다. 전체 키는
 [quick_usage.md](quick_usage.md#4-지켜보기) 참조.
 
+### `redcat hypothesis [target] [--open|--focus|--refute|--confirm|--park|--reopen ID]`
+보드. 전이를 주지 않으면 모든 가설을 상태와 **가드가 집행하는 spend**와 함께
+나열합니다. 호출당 전이는 하나입니다:
+
+```bash
+redcat hypothesis --open H9 --claim "8443은 tls-crypt 모드 OpenVPN 서버다"
+redcat hypothesis --focus H9
+redcat hypothesis --refute H9 --because "키가 걸린 서버는 평문 hard-reset을 버린다"
+redcat hypothesis --park H9 --missing "10.8.0.0/24 쪽 크리덴셜"
+redcat hypothesis --confirm H9 --evidence 412,418
+redcat hypothesis --reopen H9 --because "두 번째 인스턴스가 UDP로 응답한다"
+```
+
+여는 데는 `--claim`이 필요하고, 닫는 전이는 각각 그 이유를 요구합니다. 반증은 결과가
+무엇을 보여줬는지, park는 지금 없는 역량, confirm은 증거 이벤트 번호입니다. 열지 않은
+id로의 전이는 거부됩니다 — 예산이 그 id로 키가 잡히므로, 지어낼 수 있는 id는 예산이
+아닙니다. `hypotheses.md`는 여기서 다시 생성되며 덮어쓰입니다.
+
 ### `redcat status [target] [--gaps]`
 1회성: 타깃, **타깃에 닿는 인터페이스와 그 링크 위의 우리 주소**, 프로파일, objective
 진행, 예산, 관측 복잡도, 증거 품질, debate 상태, 게이팅 지표, surface 요약. `--gaps`는 surface별 콜 / conclusive 승 / refute /
@@ -265,7 +283,7 @@ var/engagements/<engagement>/
                          (어느 인터페이스가 타깃에 닿는지, 타깃이 보는 우리 주소 —
                           핸들러는 0.0.0.0이 아니라 거기 바인딩)
     worldmodel.md        검증된 사실 + 권한 지도
-    hypotheses.md        반증 조건이 붙은 순위 보드 (FOCUS 줄 포함)
+    hypotheses.md        보드. `redcat hypothesis`가 생성 (직접 편집 금지)
     journal.md           append-only 결정 기록
     recall.md            이전 engagement의 전례
     status.md            주기적 스냅샷

@@ -123,7 +123,7 @@ var/engagements/htb-Blizzard/targets/Blizzard/
 |-- target.env         # name, ip, id, os hint, difficulty, tmux base
 |-- config.json        # FROZEN config. 런 중에 config/*.toml을 다시 읽지 않습니다
 |-- worldmodel.md      # 타깃에 대해 알아낸 것
-|-- hypotheses.md      # hook이 귀속에 쓰는 FOCUS: 줄을 담습니다
+|-- hypotheses.md      # `redcat hypothesis`가 생성하는 보드 (읽기용, 덮어쓰임)
 |-- journal.md         # 서술. `redcat attach`의 `n`이 여기에 덧붙입니다
 |-- recall.md          # 이 기술에 대해 PRIOR engagement가 증명한 것
 |-- flags.txt          # user=/root=. objective.py가 읽어 "solved"를 판정합니다

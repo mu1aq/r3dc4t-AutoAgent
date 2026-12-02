@@ -109,7 +109,7 @@ teardown, provider stop on a met objective.
 | `engagement.toml` | operator | scope, authorization, rules, objective. The agent cannot write it |
 | `config.json` | launcher | the frozen resolved configuration **every** process reads |
 | `worldmodel.md` | agent | verified facts, the privilege map, negatives with depth |
-| `hypotheses.md` | agent | the ranked board; each entry carries its falsifier |
+| `hypotheses.md` | **the harness** | a projection of `state["hypotheses"]`; changed only through `redcat hypothesis`, and a direct edit is overwritten |
 | `journal.md` | agent | append-only decision trail |
 | `logs/events.jsonl` | hook + sidecars | append-only truth |
 | `logs/state.json` | hook + sidecars | the single coordination object |

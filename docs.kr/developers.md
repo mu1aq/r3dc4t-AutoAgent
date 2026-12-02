@@ -49,10 +49,21 @@ hook만 호출자였고, 그래서 critic이 자기 과거 평결을 볼 수 없
 `index.verify()`가 로그와 인덱스를 비교하고 `index.sync()`가 점진적으로 수선합니다.
 어긋남은 `redcat status`와 `redcat doctor`가 드러내며, 조용히 진실로 읽히지 않습니다.
 
-### 2. 브레이크는 하나
+### 2. 브레이크는 둘, 실패 방향이 반대
 
-아홉 개 신호가 `logs/state.json`에 쓰고, `redcat/decide.py`가 유일한 집행 지점이며
-순서가 고정되어 있습니다:
+모든 신호가 `logs/state.json`에 쓰는 것은 같습니다. 집행 지점이 둘입니다.
+`redcat/decide.py`는 **권한**이고 fail CLOSED입니다(halt·승인·자기보호·파괴·스코프·
+debate). `redcat/pacing.py`는 **회계**이고 fail OPEN입니다(실험 상한·가설 예산과 그
+하드 스톱·반복·레이트·직렬 작업 넛지·journal stall). 스코프 버그는 패킷을 내보내면
+안 되고, 예산 버그는 사냥을 멈추면 안 됩니다.
+
+원래 한 함수였고, 그 함수가 상반된 두 정책을 들고 있었습니다 — 가설 예산이 110번
+연속 경고하고 아무것도 멈추지 않은 원인이 그것입니다. 신호는 자유롭게 추가하되
+세 번째 집행 지점은 만들지 말고, 규칙을 두 브레이크 사이로 옮기지 마십시오.
+`redcat/verdicts.py`가 둘이 공유하는 어휘(판정 세 개, 어떤 브레이크도 막아서는 안 되는
+툴 목록, 배너)를 가진 잎 모듈입니다.
+
+순서는 다음과 같습니다:
 
 ```
 halt → 승인 → 자기보호 → spoiler → 시크릿 → 호스트파괴
@@ -111,7 +122,7 @@ learn 제안, 사이드카 teardown, 목표 달성 시 provider 중단.
 | `engagement.toml` | 운영자 | 스코프, 승인, 규칙, objective. agent는 쓸 수 없음 |
 | `config.json` | 런처 | **모든** 프로세스가 읽는 동결된 해석 설정 |
 | `worldmodel.md` | agent | 검증된 사실, 권한 지도, 깊이가 붙은 음성 결과 |
-| `hypotheses.md` | agent | 순위 보드. 각 항목에 반증 조건, 맨 위에 `FOCUS:` |
+| `hypotheses.md` | **하네스** | `state["hypotheses"]`의 투영물. `redcat hypothesis`로만 바뀌고, 직접 편집하면 덮어쓰입니다 |
 | `journal.md` | agent | append-only 결정 기록 |
 | `logs/events.jsonl` | hook + 사이드카 | append-only 진실 |
 | `logs/state.json` | hook + 사이드카 | 단일 조정 객체 |
@@ -122,11 +133,33 @@ learn 제안, 사이드카 teardown, 목표 달성 시 provider 중단.
 하네스가 카운터(`state.json`)를 소유합니다. hook은 agent 자신의 숫자를 절대 신뢰하지
 않습니다. 이 분리는 redcat4에서 온 것이고 보존할 가치가 있습니다.
 
-## 가설 레이어
+## 가설 레이어 — 보드는 하네스의 것
 
-solver가 `hypotheses.md` 맨 위의 `FOCUS:` 줄을 유지합니다. hook이 그것을 읽어 state에
-기록하고, 가설별 공수를 누적하고, 모든 이벤트에 `hyp`를 찍습니다. `decide()`가
-가설별 예산을 집행하며, 그 상한은 **관측 복잡도**(`index.complexity()`: 호스트·서브넷·
+`hypotheses.md`가 진실의 원천이던 때가 있었습니다. solver가 그 파일을 쓰고 hook이
+`FOCUS:` 줄을 정규식으로 파싱했습니다. 한 번의 런에서 측정된 결과 셋:
+
+* **서로 다른 두 카운터.** 파일에는 `H14 | spend: 6/14`, 하네스가 센 값은 146 — 24배
+  차이였습니다. 그 파일이 곧 에이전트의 기억이므로, "계속할 가치가 있나"라는 판단이
+  한 자릿수 틀린 숫자 위에서 내려졌고, H14는 런의 3분의 1을 먹었습니다.
+* **이름을 바꾸면 사라지는 예산.** `spent`는 `FOCUS:`의 id로 키가 잡히고 그 문자열을
+  모델이 소유합니다. 한 글자만 고치면 카운트가 다시 0입니다. 그 런에는 이미
+  `H14-old`가 있었습니다.
+* **늘어나는 파서.** FOCUS, 그다음 "무엇이 live인가"가 모두 산문 위의 정규식이었고,
+  각각 조용히 실패합니다.
+
+이제 solver는 전이를 **제안**하고 하네스가 상태를 소유합니다.
+`redcat hypothesis --open|--focus|--refute|--confirm|--park|--reopen`이 전이마다
+이벤트를 쓰고, `state["hypotheses"]`가 보드이며, `hypotheses.md`는 거기서 다시
+생성되는 **투영물**로 가드가 실제로 집행하는 spend를 싣습니다. 열지 않은 id로의
+전이는 생성이 아니라 거부입니다 — hook은 이 변경 이전에 시작된 런을 위해 떠도는
+`FOCUS:`를 딱 한 번만 채택합니다.
+
+우회는 힘으로 막지 않고 드러냅니다. 새 줄기를 여는 일은 싸야 하므로,
+`pacing._escape`가 예산을 넘긴 채 열려 있는 가설의 이름을 대고 그것을 닫는 데 필요한
+판정을 요구합니다. 예산 중간에 버려진 가설은 아무것도 사지 못한 지출이고, 다른 어떤
+집계에도 나타나지 않았습니다.
+
+hook은 모든 이벤트에 `hyp`를 찍고, `pacing`이 가설별 예산을 집행하며, 그 상한은 **관측 복잡도**(`index.complexity()`: 호스트·서브넷·
 도메인·surface)로 스케일됩니다 — 난이도 라벨이 아닙니다. 그래야 하네스가
 `prompt/system.md`가 요구하는 추론과 모순되지 않습니다.
 
@@ -334,7 +367,11 @@ blocker가 `MAX_RESTARTS`까지 재실행됩니다.
 | `redcat/index.py` | 파생 sqlite 뷰: 커버리지, 지표, 복잡도, FTS, verify/sync |
 | `redcat/classify.py` | surface 라벨과 결과 분류. 쓰는 시점에 한 번 |
 | `redcat/scope.py` | 명령이 무엇을 건드리는지, 그리고 허용되는지 |
-| `redcat/decide.py` | 유일한 집행 지점 |
+| `redcat/decide.py` | fail CLOSED 브레이크: halt, 승인, 자기보호, 파괴, 스코프, debate |
+| `redcat/pacing.py` | fail OPEN 브레이크: 실험 상한, 가설 예산과 하드 스톱, 반복, 레이트, 직렬 넛지, journal stall |
+| `redcat/verdicts.py` | 판정 셋, 어떤 브레이크도 막을 수 없는 툴, 배너 — 두 브레이크가 서로를 import하지 않고 어휘를 공유하는 잎 모듈 |
+| `redcat/hypothesis.py` | 하네스가 소유하는 보드: 전이, 파생 상태, `hypotheses.md` 투영 |
+| `redcat/board.py` | `redcat hypothesis` — 호출당 전이 하나, 각각이 이벤트 |
 | `redcat/state.py` | 단일 조정 객체와 transient 리셋 |
 | `redcat/route.py` | 어느 인터페이스가 타깃에 닿는지, 그 위의 우리 주소 |
 | `redcat/engagement.py` | engagement·타깃 scaffold, 승인 |
@@ -401,7 +438,8 @@ blocker가 `MAX_RESTARTS`까지 재실행됩니다.
 |---|---|
 | agent가 추론하는 방식 | `prompt/system.md` |
 | critic이 묻는 것 | `prompt/roles/critic.md` |
-| 차단되는 것 | `redcat/decide.py` + `eval/replay/test_decide.py`에 케이스 |
+| 안전을 위해 차단되는 것 | `redcat/decide.py` + `eval/replay/test_decide.py`에 케이스 |
+| 속도를 위해 제동되는 것 | `redcat/pacing.py` + `eval/replay/test_pacing.py`에 케이스 |
 | conclusive의 정의 | `config/surfaces.toml` `[[classify]]` |
 | surface 라벨 | `config/surfaces.toml` `[match]` (닫힌 화이트리스트) |
 | knob | `config/defaults.toml`만, 그 후 `redcat config docs` |
