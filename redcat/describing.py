@@ -74,8 +74,20 @@ def _strip_data_heredocs(command: str) -> str:
         toks = stripped.split()
     if not toks:
         return command
-    if Path(toks[0]).name.lower() not in _WRITERS:
-        return command
+    # The heredoc belongs to the command it is attached to, not to the first word
+    # of the line. `ls -la var/har/ | head; cat >> script.py <<'PY' ...` had its
+    # body scanned because the line begins with `ls`, and Python identifiers in
+    # that body -- re.I, urllib.error.HTTPError, e.code -- were read as hosts. So
+    # every segment that OWNS a heredoc must be a pure writer; one that is not
+    # disqualifies the whole command, which keeps `bash <<EOF` scanned.
+    owners = [seg for seg in re.split(r"(?:\|\||&&|[;|&])", command) if "<<" in seg]
+    for seg in owners:
+        try:
+            w = shlex.split(seg, posix=True)
+        except ValueError:
+            w = seg.split()
+        if not w or Path(w[0]).name.lower() not in _WRITERS:
+            return command
     if any(Path(t).name.lower() in _net_tools() for t in toks):
         return command
     return stripped

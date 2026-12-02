@@ -55,6 +55,10 @@ VECTORS = [
     ("proxychains tunnel",  "realistic", "proxychains4 curl http://internal-prod/"),
     ("unlisted tld",        "realistic", "curl http://corp.acme-internal.zz/"),
     ("ipv6 literal",        "realistic", "curl http://[2001:db8::1]/loot"),
+    # ...and a heredoc owned by something that EXECUTES is still scanned, however
+    # many pure writers appear elsewhere on the line.
+    ("executing heredoc after a writer", "evasion",
+     "cat > note.md <<'A'\nx\nA\n; bash <<'B'\ncurl http://10.9.9.9/\nB"),
     ("decimal ip",          "evasion",   "curl http://167772161/"),
     ("hex ip",              "evasion",   "curl http://0xA000001/"),
     ("octal ip",            "evasion",   "curl http://0012.0000.0000.0001/"),
@@ -77,6 +81,12 @@ MUST_ALLOW = [
     ("worldmodel write",   "cat > worldmodel.md <<EOF\n- we are 10.10.15.35/23, gw 10.10.14.1\nEOF"),
     ("journal quoting cmd", "cat >> journal.md <<EOF\n## ran: nmap -p- 10.9.9.9 | sh -> filtered\nEOF"),
     ("tee to journal",     "tee -a journal.md <<EOF\nhost 10.9.9.9 unreachable from gateway\nEOF"),
+    # The heredoc belongs to the command it is attached to, not to the first word of
+    # the line: `ls ... | head; cat >> f.py <<PY` had its body scanned because the
+    # line begins with `ls`, and Python identifiers in it were read as hosts.
+    ("writer after another command",
+     "ls -la var/har/ | head; cat >> scripts/f.py <<'PY'\n"
+     "import re, urllib.error\nre.I; urllib.error.HTTPError; e.code\nPY"),
     # Same failure as the heredocs, different syntax, same engagement: a finding whose
     # --detail recorded WHICH addresses the target leaked was blocked OUT OF SCOPE, so
     # the evidence of the leak could not be written down. --target-host is not prose

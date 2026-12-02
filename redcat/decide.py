@@ -22,6 +22,7 @@ from pathlib import Path
 from dataclasses import dataclass
 
 from .review import replan_blocks
+from . import describing
 from .scope import Scope
 
 from .verdicts import ALLOW, BLOCK, WARN, _msg, DEBATE_SAFE  # noqa: F401
@@ -250,8 +251,13 @@ def decide(tool: str, cmd: str, tool_input: dict, ctx: Ctx) -> tuple[str, str]:
                     "would not have passed --fresh.")
 
     if sf.get("block_spoilers", True):
+        # describing.strip first: a heredoc body is prose, and the solver was
+        # blocked for writing "This is official challenge material, not a writeup
+        # or a spoiler" into a script's own docstring. The sentence explaining
+        # that something is NOT a spoiler was read as looking for one.
         blob = " ".join(str(tool_input.get(k) or "")
-                        for k in ("query", "url", "prompt")) + " " + cmd
+                        for k in ("query", "url", "prompt")) \
+            + " " + describing.strip(cmd)
         if SPOILER_ENDPOINT.search(blob):
             return BLOCK, _msg(
                 "The provider's walkthrough endpoint is not a research source.",
