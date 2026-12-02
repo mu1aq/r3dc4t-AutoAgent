@@ -216,7 +216,8 @@ def _is_hostlike(tok: str, scope_pats: list[str], strict: bool = False) -> str |
                  # TLDs go in -- `.sh`, `.so` and `.cd` are countries, and the two
                  # already in this list are a deliberate trade.
                  r"h|hpp|hxx|cxx|o|obj|asm|patch|diff|lock|sql|jar|war|apk|deb|"
-                 r"rpm|whl|pyc|class|ko|elf|dmp|nmap|gnmap|dat|raw)$", t):
+                 r"rpm|whl|pyc|class|ko|elf|dmp|nmap|gnmap|dat|raw|csr|der|jks|"
+                 r"p7b|pfx|keytab|pub|sig|asc|md5|sha1|sha256|cap|nessus|xsl)$", t):
         return None
     return t
 
@@ -272,7 +273,10 @@ def _strip_data_heredocs(command: str) -> str:
 # this list: --target-host still goes through the net.
 _PROSE_FLAGS = ("--title", "--detail", "--rationale", "--repro", "--remediation",
                 "--verified-by", "--text", "--note")
-_RECORD_CMDS = ("findings", "note", "notes", "learn")
+# `hypothesis` was missing, so `redcat hypothesis --refute H13 --because "..."`
+# was blocked OUT OF SCOPE on a filename inside its own reason -- and a board
+# transition is the action every brake tells the agent to take.
+_RECORD_CMDS = ("findings", "hypothesis", "note", "notes", "learn")
 
 
 def _strip_record_prose(command: str) -> str:

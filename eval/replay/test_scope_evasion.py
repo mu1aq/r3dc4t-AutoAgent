@@ -93,6 +93,13 @@ MUST_ALLOW = [
      '--title "ServerAlive2 discloses every network it is attached to" '
      '--detail "DC01 denies NTLM outright (SMB2 session setup, auth level 2) and '
      'leaks 10.9.9.9 plus 192.168.37.1 as its own interfaces"'),
+    # A board transition is the action every brake tells the agent to take, and
+    # `hypothesis` was missing from the record commands -- so `--refute ... --because`
+    # was blocked OUT OF SCOPE on a filename inside its own reason.
+    ("board transition prose",
+     'redcat hypothesis --refute H13 --because "HTTP GET to 593 answers HTTP/0.9; '
+     'srv.csr and srv.key were generated; a raw RPC_IN_DATA returns ncacn_http/1.0 '
+     '(the RPC runtime banner), not an IIS proxy at 10.9.9.9"'),
     ("assessment prose",
      'redcat findings --assess --rationale "10.9.9.9 appeared in the DCOM tower list"'),
     # text that only LOOKS like an address, and DNS grammar. Ratcheted because each
