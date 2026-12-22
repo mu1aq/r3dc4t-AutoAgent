@@ -14,6 +14,14 @@ labels = [
   # Linux engagement scored `low`, which shrank the per-hypothesis budget on exactly
   # the target type whose surfaces could not be named.
   "privesc",
+  # Situational awareness from a foothold: what this host listens on, what it
+  # runs, who we are, where it can reach. Without it `ss -tlnup`, `env`, `ps`,
+  # `ip a` and `ls /` all landed in `other` -- and `other` is SUBTRACTED before
+  # complexity is scored, so the deeper a run got into a network the SMALLER its
+  # per-hypothesis budget became. The label says the command is host-enumeration
+  # shaped; WHOSE host is a question about the channel, which the harness cannot
+  # answer yet (docs/multi-host.md).
+  "hostenum",
   # technique
   "auth","injection","traversal","ssrf","template","xxe","deserialize","upload","crypto","race",
   # meta
@@ -48,8 +56,9 @@ labels = [
 # `other`, and every reverse-shell attempt was invisible to the coverage query.
 '/dev/tcp/|bash -i|/bin/sh -i|(^|[^a-z])nc\b[^|]*-l|ncat\b[^|]*-l|socat[^|]*listen|penelope|pwncat|msfconsole|meterpreter|reverse.?shell|rlwrap|setsid|pty\.spawn|stty raw' = "shell"
 'chisel|ligolo|(^|[^a-z])socat|proxychains|port.?forward|(^|[^a-z])-L [0-9]' = "pivot"
-'sudo -l|(^|[^a-z])sudo -|linpeas|winpeas|linenum|pspy|getcap|-perm -[0-9]*4000|/etc/(passwd|shadow|sudoers|crontab)|crontab -|systemctl|\.service\b|ld_preload|ld_library_path|(^|[^a-z])suid|(^|[^a-z])setcap|dpkg -l|rpm -qa|uname -a|/proc/version' = "privesc"
+'sudo -l|(^|[^a-z])sudo -|linpeas|winpeas|linenum|pspy|getcap|-perm -?[0-9]*4000|/etc/(passwd|shadow|sudoers|crontab)|crontab -|systemctl|\.service\b|ld_preload|ld_library_path|(^|[^a-z])suid|(^|[^a-z])setcap|dpkg -l|rpm -qa|uname -a|/proc/version' = "privesc"
 '(^|[^a-z])gdb|objdump|readelf|(^|[^a-z])strings |ghidra|radare|(^|[^a-z])r2 |pwndbg' = "reversing"
+'(^|[^a-z])(ss|netstat|lsof)\s|(^|[^a-z])ps\s+(aux|-ef|auxww)|(^|[^a-z])env$|(^|[^a-z])(env|printenv)\s|(^|[^a-z])(id|whoami|hostname)$|(^|[^a-z])ip\s+(a|addr|route|neigh)|(^|[^a-z])(ifconfig|route|arp)\b|(^|[^a-z])ls\s+-?[a-z]*\s*/\s*$|(^|[^a-z])(mount|df|lsblk|lscpu|lsmod)\b|/proc/net/(tcp|fib_trie|route)|(^|[^a-z])(w|last|lastlog)$' = "hostenum"
 'login|/auth|signin|password=|token=|authorization|(^|[^a-z])ntlm' = "auth"
 'sqlmap|union[ +]select|information_schema|xp_cmdshell|sleep\(|benchmark\(' = "injection"
 '\.\./|\.\.%2f|%2e%2e|/etc/passwd|/proc/self|file://' = "traversal"
@@ -66,6 +75,18 @@ labels = [
 # do we ask "did this attempt even reach the mechanism?" (inconclusive), and a plain
 # refusal by the mechanism is a real negative. Emptiness is handled in code, not here
 # (`^\s*$` with re.M matched any blank line and read a good nmap scan as empty).
+# What a foothold tells you about itself. These matter more than they look: a
+# service bound to loopback is one an external scan can never see, and it is the
+# usual reason a pivot was worth making. Recorded as the target speaking, because
+# that is what it is.
+[[classify]]
+class = "conclusive_success"
+reason = "listening-socket"
+re = '^\s*(tcp|udp)\d?\s+LISTEN\s|\bLISTEN\s+\d+\s+\d+\s+\S+:\d+|^(tcp|udp)[46]?\s+\d+\s+\d+\s+\S+:\d+\s+\S+\s+LISTEN'
+[[classify]]
+class = "conclusive_success"
+reason = "host-identified"
+re = '^Linux \S+ \d+\.\d+\.\d+\S*\s|^Darwin \S+ \d+\.|Microsoft Windows \[Version|\bOS Name:\s+Microsoft Windows'
 [[classify]]
 class = "conclusive_success"
 reason = "shell-or-identity"
@@ -73,7 +94,10 @@ re = 'uid=[0-9]+\(.*gid=|nt authority\\system|\(root\) shell|successfully authen
 [[classify]]
 class = "conclusive_success"
 reason = "secret-material"
-re = '-----begin (openssh|rsa|ec|dsa|pgp) private key-----|\$(1|5|6|2[aby])\$[./A-Za-z0-9]|aad3b435b51404ee|krbtgt:|\$krb5(tgs|asrep)\$|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.'
+# A credential in an environment or a configuration dump. Anchored to a line of
+# its own so a flag inside a command is not matched -- classification reads the
+# OUTPUT, and an assignment on its own line in a dump is a credential.
+re = '^[A-Za-z_][A-Za-z0-9_]{0,24}(PASS|PASSWD|PASSWORD|SECRET|TOKEN|APIKEY|API_KEY)=\S{4,}|-----begin (openssh|rsa|ec|dsa|pgp) private key-----|\$(1|5|6|2[aby])\$[./A-Za-z0-9]|aad3b435b51404ee|krbtgt:|\$krb5(tgs|asrep)\$|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.'
 # Unix privilege evidence. Without these a Linux engagement's whole post-exploitation
 # phase fell through to the fallback, so `sudo -l` naming a NOPASSWD binary -- which
 # IS the privilege escalation -- read as "a command exited 0".

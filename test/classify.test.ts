@@ -92,3 +92,42 @@ test("a knowledge base lookup is not an experiment against the target", () => {
   // a real tool is unaffected
   assert.equal(cls("STATUS_LOGON_FAILURE", 0, "bash"), "conclusive_failure");
 });
+
+test("enumeration from a foothold is labelled, because `other` shrinks the budget", () => {
+  // `ss -tlnup`, `env`, `ps`, `ip a` and `ls /` all landed in `other`, and
+  // `other` is SUBTRACTED before complexity is scored -- so the deeper a run got
+  // into a network, the SMALLER its per-hypothesis budget became.
+  for (const c of ["ss -tlnup", "netstat -tulpn", "ps auxww", "env", "ls /",
+                   "ls -la /", "id", "ip a", "ip route", "arp -a", "mount",
+                   "cat /proc/net/tcp"]) {
+    assert.deepEqual(surfaces(c, ROOT, "bash"), ["hostenum"], c);
+  }
+  // the privilege-shaped ones stay privesc, including the form without the dash
+  assert.deepEqual(surfaces("find / -perm 4000 -type f", ROOT, "bash"), ["privesc"]);
+  assert.deepEqual(surfaces("find / -perm -4000 -type f", ROOT, "bash"), ["privesc"]);
+});
+
+test("what a foothold says about itself is the target speaking", () => {
+  // A service bound to loopback is one an external scan can never see, and it is
+  // the usual reason the pivot was worth making. It read as "a command exited 0".
+  const ss = "Netid State  Recv-Q Send-Q Local Address:Port\n" +
+    "tcp   LISTEN 0      128          0.0.0.0:22        0.0.0.0:*\n" +
+    "tcp   LISTEN 0      70         127.0.0.1:33060     0.0.0.0:*";
+  assert.equal(cls(ss), "conclusive_success");
+  assert.equal(why(ss), "listening-socket");
+  assert.equal(why("tcp 0 0 127.0.0.1:3306 0.0.0.0:* LISTEN 812/mysqld"), "listening-socket");
+  // OS identity, which asset identity will need as a corroborating signal
+  assert.equal(why("Linux web01 5.15.0-91-generic #101-Ubuntu SMP x86_64 GNU/Linux"),
+    "host-identified");
+  assert.equal(why("Microsoft Windows [Version 10.0.17763.1234]"), "host-identified");
+  assert.equal(why("OS Name:                   Microsoft Windows Server 2019 Standard"),
+    "host-identified");
+});
+
+test("a credential in a dump is a credential; a flag in a command is not", () => {
+  // Anchored to a line of its own, because classification reads the OUTPUT.
+  assert.equal(why("USER=www-data\nDB_PASSWORD=hunter2\nPATH=/usr/bin"), "secret-material");
+  assert.equal(why("APP_SECRET=s3cr3tvalue"), "secret-material");
+  // an ordinary environment proves nothing
+  assert.equal(cls("USER=www-data\nPATH=/usr/bin\nSHELL=/bin/bash"), "inconclusive");
+});
