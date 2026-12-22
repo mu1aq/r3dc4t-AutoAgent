@@ -36,7 +36,8 @@ export const NET_TOOLS = new Set([
   "impacket-lookupsid", "impacket-ntlmrelayx", "impacket-ticketer",
   "impacket-goldenpac", "impacket-addcomputer",
   "certipy", "certipy-ad", "pywhisker", "targetedkerberoast", "bloodyad",
-  "responder", "mitm6", "pwncat-cs", "penelope",
+  "responder", "mitm6", "penelope", "cewl",
+  "enum4linux-ng", "bloodhound-ce-python", "rusthound", "sharphound",
   // ProjectDiscovery, and the web surface in general
   "httpx", "subfinder", "naabu", "katana", "dnsx", "gau", "waybackurls",
   "amass", "wafw00f", "whatweb", "testssl.sh", "sslscan", "sslyze",

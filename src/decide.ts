@@ -102,9 +102,22 @@ const SECRET_READER =
 // A handler or listener that binds every interface. Harmless on a lab box with
 // one tunnel; on a client network it puts the listener on the corporate LAN, and
 // with two tunnels up the callback can arrive on the wrong link.
+// A handler, a listener, or the server half of a tunnel -- the shapes this
+// operator actually runs. `penelope` and a plain `nc -lnvp` are the handlers;
+// `ligolo-proxy -laddr 0.0.0.0:11601` and `chisel server` put a tunnel's control
+// port on every interface, which on a client network is the corporate LAN.
+//
+// pwncat was here and is gone: a pattern for a tool nobody runs is dead weight
+// the next reader has to reason about. Put it back the day someone runs it.
 const LISTENER =
-  /(penelope|pwncat(-cs)?|(^|[^a-z])nc\b[^|]*-l|ncat\b[^|]*-l|socat[^|]*listen|msfconsole|exploit\/multi\/handler)/i;
-const BOUND_IFACE = /(^|\s)(-i|--interface|-s|--source)\s+\S|LISTEN:[^,]*,.*bind=/;
+  // Every name alternative carries the same preceding-character guard. `ncat`
+  // did not, so `pwncat-cs -lp 4444` matched on the `ncat` inside `pwncat` --
+  // a warning about an interface for a tool that was not being run.
+  /(penelope|(^|[^a-z])nc\b[^|]*-l|(^|[^a-z])ncat\b[^|]*-l|(^|[^a-z])socat[^|]*listen|msfconsole|exploit\/multi\/handler|(^|[^a-z])ligolo-(proxy|ng)|(^|[^a-z])chisel\s+server)/i;
+// Bound to something specific. `-laddr 10.10.15.35:11601` is bound; `-laddr
+// 0.0.0.0:11601` is not, and neither is an omitted flag.
+const BOUND_IFACE =
+  /(^|\s)(-i|--interface|-s|--source)\s+\S|LISTEN:[^,]*,.*bind=|(-laddr|--laddr|-p|--listen)\s+(?!0\.0\.0\.0|\[::\]|:)\S*\d{1,3}(\.\d{1,3}){3}/;
 
 // Control files the agent may not edit. `src/` and `ext/` are this generation's
 // equivalent of redcat5's `redcat/` and `core/`: the brakes themselves.

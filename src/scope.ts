@@ -155,6 +155,16 @@ const HOSTISH_RE = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 const PLACEHOLDER_RE = /\{\}|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%s|\$\(|`/;
 const IPV4_ANYWHERE = /\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b/g;
 
+// Headers that name WHERE THE REQUEST IS FOR, as opposed to where it claims to
+// come from. `curl -H "Host: prod.client.com" https://app.client.com/` reaches
+// prod.client.com by virtual-host routing while the gate reads only the URL
+// authority -- so an explicitly DENIED host was allowed, which is the one thing
+// the deny list exists to prevent. X-Forwarded-For and friends are a CLAIM about
+// origin and are deliberately not here; they are not a destination.
+const HOST_HEADER_FLAGS = new Set(["-h", "--header"]);
+const HOST_HEADER_RE =
+  /^\s*(?:host|x-forwarded-host|x-host|:authority)\s*:\s*([^\s,;]+)/i;
+
 // Extensions that are NOT real TLDs. `.sh`, `.so` and `.cd` are countries; the
 // two already here are a deliberate trade. `.h` was missing once and
 // `curl -sL $B/buffer.h -o ov_buffer.h` was blocked OUT OF SCOPE on its own
@@ -372,6 +382,17 @@ export function extract(command: string, scopePats: string[] = []): Extracted {
     if (HOST_FLAGS.has(low)) {
       if (i + 1 < toks.length) add(toks[i + 1], true);
       i += 2;
+      continue;
+    }
+    // A header value, which curl takes as one token because it is quoted. Strict,
+    // so `-H "Host: internal"` against an in-scope address stays allowed: a
+    // single-label vhost nobody put in the scope is not an engagement target.
+    if (HOST_HEADER_FLAGS.has(low) || low.startsWith("--header=")) {
+      const val = low.startsWith("--header=") ? t.slice("--header=".length)
+                                              : (toks[i + 1] ?? "");
+      const m = HOST_HEADER_RE.exec(val);
+      if (m) add(m[1], true);
+      i += low.startsWith("--header=") ? 1 : 2;
       continue;
     }
     if (SKIP_VALUE_FLAGS.has(low)) {

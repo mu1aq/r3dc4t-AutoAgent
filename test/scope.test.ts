@@ -176,3 +176,20 @@ test("an overloaded flag needs per-tool knowledge, and only six lines of it", ()
   assert.equal(v("hydra -l admin -P rockyou.txt 10.9.9.9 ssh"), "allow");
   assert.equal(v("hydra -M targets.txt -l admin -P rock.txt ssh"), "unverifiable");
 });
+
+test("a Host header is a destination, because vhost routing reaches it", () => {
+  // `curl -H "Host: prod.client.com" https://app.client.com/` reached an
+  // explicitly DENIED host while the gate read only the URL authority. An
+  // exclusion that virtual-host routing can walk around is not an exclusion.
+  assert.equal(v('curl -H "Host: prod.client.com" https://app.client.com/'), "deny");
+  assert.equal(v('curl --header="Host: prod.client.com" https://app.client.com/'), "deny");
+  assert.equal(v('curl -H "Host: evil.example.org" http://10.9.9.9/'), "unknown");
+  // A single-label vhost nobody put in the scope is not an engagement target, so
+  // probing one against an in-scope address stays allowed.
+  assert.equal(v('curl -H "Host: internal" http://10.9.9.9/'), "allow");
+  // Other headers are not destinations. X-Forwarded-For is a CLAIM about origin.
+  assert.equal(v('curl -H "X-Forwarded-For: 127.0.0.1" http://10.9.9.9/'), "allow");
+  assert.equal(v('curl -H "Authorization: Bearer x.y.z" http://10.9.9.9/'), "allow");
+  assert.equal(v('curl -i -v -X POST -H "Content-Type: application/json" --cookie "s=1" http://10.9.9.9/a'),
+    "allow");
+});

@@ -144,3 +144,24 @@ test("spoilers are off by default and narrow when on", () => {
   // the target's name alone is not a spoiler lookup
   assert.equal(decide("read", "", { query: "Handler service version" }, ctx(lab))[0], ALLOW);
 });
+
+test("a tunnel's own listener is a listener too", () => {
+  // `ligolo-proxy -laddr 0.0.0.0:11601` puts the tunnel's control port on every
+  // interface, which on a client network is the corporate LAN. chisel's server
+  // half is the same shape.
+  const tun = { tunDev: "tun0", tunIp: "10.10.15.35" };
+  assert.equal(d("bash", "ligolo-proxy -selfcert -laddr 0.0.0.0:11601", {}, tun)[0], WARN);
+  assert.equal(d("bash", "chisel server -p 8000 --reverse", {}, tun)[0], WARN);
+  assert.equal(d("bash", "penelope 4444", {}, tun)[0], WARN);
+  assert.equal(d("bash", "nc -lnvp 4444", {}, tun)[0], WARN);
+  assert.equal(d("bash", "rlwrap nc -lnvp 4444", {}, tun)[0], WARN);
+  // bound to the link that reaches the target: nothing to say
+  assert.equal(d("bash", "ligolo-proxy -selfcert -laddr 10.10.15.35:11601", {}, tun)[0], ALLOW);
+  assert.equal(d("bash", "penelope -i tun0 4444", {}, tun)[0], ALLOW);
+  assert.equal(d("bash", "nc -s 10.10.15.35 -lnvp 4444", {}, tun)[0], ALLOW);
+  // Every name alternative carries the same preceding-character guard. `ncat`
+  // did not, so `pwncat-cs -lp 4444` matched the `ncat` inside `pwncat` and
+  // warned about an interface for a tool that was not being run.
+  assert.equal(d("bash", "pwncat-cs -lp 4444", {}, tun)[0], ALLOW);
+  assert.equal(d("bash", "echo pwncat-cs is not installed", {}, tun)[0], ALLOW);
+});
