@@ -217,6 +217,12 @@ is read, which is the fail-closed reading of an unknown shape.
   |               already enforces. state.debate is read and       |
   |               never opened.                                    |
   |                                                                |
+  |  THE GATE     know the asset before you attack it. "Enumerate  |
+  |               maximally before you commit" is prose and nothing|
+  |               enforces it, so the third call can be an exploit.|
+  |               Needs a tactic field: Initial Access is carried  |
+  |               only as the technique that achieved it.          |
+  |                                                                |
   |  THE RUN DIR  one directory per run, holding every byte it     |
   |               writes. The shape exists; the enforcement does   |
   |               not, so a tool still writes anywhere and TMPDIR  |

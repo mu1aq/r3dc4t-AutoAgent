@@ -37,6 +37,32 @@ wherever they liked, `TMPDIR` was the system one, and the only write rule was
 
 - [ ] **PORT** the layout: one directory per run, named from the engagement and
       the target, created before anything else happens
+
+```
+  var/runs/<engagement>-<target>/
+      logs/         state.json and the harness's own records
+      sessions/     pi's session JSONL -- run data like everything else
+      recon/        COLLECTED AND ORGANISED INFORMATION. The asset inventory,
+                    per-service capability notes, extracted artifacts, the
+                    held-information table. What the agent builds its picture
+                    out of, and what a successor reads first.
+      findings/     evidence-backed findings; no event id, not a finding
+      loot/         what was pulled OFF the target, kept separate from recon/
+                    because one is theirs and one is ours
+      tmp/          TMPDIR for every tool the run invokes
+      journal.md    append-only decision trail
+      worldmodel.md verified facts, the privilege map, negatives with depth
+      hypotheses.md the board's projection, generated
+      recall.md     what previous engagements proved, generated
+```
+
+- [ ] **BUILD** `recon/` is a first-class directory, not a scratch pile. Raw tool
+      output stays in the session rather than being copied here: what belongs in
+      `recon/` is the ORGANISED form -- what each asset can do, and what each piece
+      of held information proves. Duplicating the bytes is how a run directory
+      reaches a gigabyte.
+- [ ] **BUILD** `tmp/` exists before the first tool runs and is the only temporary
+      directory the run uses
 - [ ] **PORT** the rule that no absolute path is ever baked into generated state.
       The generation before last wrote an absolute hook path into every run's
       settings, and when the home directory changed every hook died SILENTLY --
@@ -49,8 +75,8 @@ wherever they liked, `TMPDIR` was the system one, and the only write rule was
       run directory. It holds the model pin, the packages and `auth.json` -- repo
       configuration and credentials, not run data. A run that could write it could
       change its own model pin.
-- [ ] **BUILD** `TMPDIR`, `TMP` and `TEMP` are set into the run directory before
-      the first tool runs, so a tool that writes a scratch file writes it there.
+- [ ] **BUILD** `TMPDIR`, `TMP` and `TEMP` point at `<rundir>/tmp` before the first
+      tool runs, so a tool that writes a scratch file writes it there.
       Most tools honour it; the ones that do not are found by the test below.
 - [ ] **BUILD** enforce it in `decide()`: a write whose resolved path is outside the
       run directory is BLOCKED, with the repository's own files readable and never
@@ -100,7 +126,51 @@ the serial-work nudge are dead code today.
 - [ ] a test that the hard stop fires, and that the transition clearing it is
       never blocked
 
-## Phase 3 -- the prompt, which IS the solving pipeline
+## Phase 3 -- the inventory gate: know the asset before you attack it
+
+The loop says "enumerate maximally before you commit" and nothing enforces it.
+[solving-loop.md](solving-loop.md) section 3 is the design. The point is not
+thoroughness as a virtue: most of what is needed to chain is already sitting in a
+thorough enumeration, and the work is combining it.
+
+- [ ] **BUILD** a `tactic` field on every classified result, so the harness can
+      tell an observation from an attack. Today Initial Access exists only as the
+      technique that achieved it -- `injection`, `traversal`, `upload`, `auth` --
+      so "is this action an attack?" has no field to read, and the gate cannot
+      exist without one.
+- [ ] **BUILD** the asset inventory, projected from the log into `recon/`: one row
+      per observed CAPABILITY, with the event id that observed it. "SMB on 445" is a service;
+      "a writable share anonymous can list" is a function. No evidence id, not in
+      the inventory -- the rule findings already live under.
+- [ ] **BUILD** the `unexplored` column: what about this asset has NOT been looked
+      at. An inventory that only lists what was found cannot say whether
+      enumeration is finished, which is the whole point.
+- [ ] **BUILD** the held-information side: for each credential, token, name, path,
+      certificate subject, redirect target and leaked string already in hand, what
+      it PROVES and what it would unlock. This is the half that makes a chain
+      visible, and it is the half that gets skipped.
+- [ ] **BUILD** the gate itself, in `pacing.ts`: while new facts are still arriving
+      per experiment, an Initial Access attempt is braked and the brake NAMES what
+      is still unexplored
+- [ ] **IMPROVE** key it on SATURATION, never on a count. "Enumerate for N calls
+      before attacking" is the arbitrary threshold this project exists to avoid --
+      wrong on a single web host and wrong on a five-hop forest, in opposite
+      directions. A new fact is a result whose `reached` is true and whose surface
+      label or target key has not been seen before; when that rate reaches zero
+      across a window, the gate opens.
+- [ ] it fails OPEN. There is no safe way for a brake to be certain that
+      enumeration is incomplete, so this belongs in `pacing.ts` and never in
+      `decide.ts`.
+- [ ] it is cleared by doing what it asks: recording an inventory row, and the
+      board transition that follows, are never blocked
+- [ ] a thin surface opens the gate EARLY rather than stalling it, and
+      re-classifying a surface counts as progress -- an empty scan means the
+      surface you assumed is not the surface that is there
+- [ ] a test with a synthetic event stream: facts still arriving -> braked; facts
+      stopped -> open; thin target -> open early; the clearing action -> never
+      blocked
+
+## Phase 4 -- the prompt, which IS the solving pipeline
 
 `prompt/system.md` was 296 lines and it is not documentation: it is the nine-stage
 loop the agent runs. [solving-loop.md](solving-loop.md) describes it. redcat6
@@ -112,7 +182,7 @@ not have is a defect redcat5 actually shipped (it said `redcat finding add` whil
 the command was `findings --add`, and under one objective that instruction was the
 only path to done).
 
-### 3a. Lands now -- references no machinery
+### 4a. Lands now -- references no machinery
 
 - [ ] **PORT** MAP THE GAP: the privilege map is the orienting artifact, and an
       action that does not shrink it is collecting trivia
@@ -133,21 +203,21 @@ only path to done).
 - [ ] a test that the prompt is present, within the size limit, and carries no
       attack procedure
 
-### 3b. Waits for its machinery
+### 4b. Waits for its machinery
 
 - [ ] **PORT** ORIENT + the memory contract -- waits on `worldmodel.md`,
       `journal.md`, `recall.md` existing at all
 - [ ] **PORT** HYPOTHESIZE and the ranking formula -- waits on Phase 2
-- [ ] **PORT** RESEARCH -- waits on a web tool; pi has none (Phase 7)
+- [ ] **PORT** RESEARCH -- waits on a web tool; pi has none (Phase 8)
 - [ ] **PORT** "run independent work in parallel" -- waits on sub-agents and a
-      background shell (Phase 7). Writing it before they exist asks for something
+      background shell (Phase 8). Writing it before they exist asks for something
       the agent cannot do.
 - [ ] **PORT** DECIDE -- the brakes behind it are ported but inert without a board
 - [ ] **IMPROVE** MEASURE COMPLEXITY: `pacing.budget()` reads
       `state.complexity.band` and nothing ever sets it, so every budget currently
       scales at medium
 
-### 3c. The knowledge base
+### 4c. The knowledge base
 
 Routed by THE QUESTION, never by the service. Design is the asset; the content was
 mostly never written -- four of eight routes pointed at files that do not exist,
@@ -163,7 +233,7 @@ and `recipes/` held one file.
 - [ ] **IMPROVE** the content leans Windows, because that is what the measured runs
       were. Linux and web semantics are the gap.
 
-### 3d. Kill-chain vocabulary
+### 4d. Kill-chain vocabulary
 
 Not decoration: a coverage claim needs a vocabulary the client already reads, and
 mapping the labels against ATT&CK is what exposed the holes.
@@ -178,10 +248,10 @@ mapping the labels against ATT&CK is what exposed the holes.
 - [ ] **BUILD** surface x tactic x verdict-reached as a report axis
 - [ ] Defense Evasion and Impact stay ABSENT. Standing decisions, not gaps: an
       authorised test should look like what the client agreed to, and destructive
-      actions are blocked. The related real gap is egress (Phase 9), which is about
+      actions are blocked. The related real gap is egress (Phase 10), which is about
       attributable infrastructure rather than hiding.
 
-## Phase 4 -- the critic, which must fail closed
+## Phase 5 -- the critic, which must fail closed
 
 `state.debate` is read by `decide()` and never opened.
 
@@ -193,10 +263,10 @@ mapping the labels against ATT&CK is what exposed the holes.
       against them.
 - [ ] **IMPROVE** run it in-process with `ctx.modelRegistry.streamSimple` instead
       of a tmux sidecar, and record its cost with `appendUsage`
-- [ ] **BUILD** the verifier as the first sub-agent (see Phase 7): on the measured
+- [ ] **BUILD** the verifier as the first sub-agent (see Phase 8): on the measured
       run it returned REJECT on a negative result and was right
 
-## Phase 5 -- what "done" means, and the deliverable
+## Phase 6 -- what "done" means, and the deliverable
 
 - [ ] **PORT** `objective`: flags, access, coverage, report
 - [ ] **IMPROVE** merge the engagement's own objective into the frozen config.
@@ -215,7 +285,7 @@ mapping the labels against ATT&CK is what exposed the holes.
 - [ ] **BUILD** "surface x effort x whether a verdict was reached" as a first-class
       report section
 
-## Phase 6 -- the queries
+## Phase 7 -- the queries
 
 The session tree is already the append-only stream, so this is a reader over it,
 not a second log.
@@ -230,7 +300,7 @@ not a second log.
       supplied, and tier 2 scored only profiles whose name began with `pentest`,
       so a stranger's own profile scored in no tier at all
 
-## Phase 7 -- the capabilities the host used to supply
+## Phase 8 -- the capabilities the host used to supply
 
 See [from-claude-code.md](from-claude-code.md). All three are buildable with pi's
 own primitives and all three are on the path to "fast", not just "governed".
@@ -246,11 +316,11 @@ own primitives and all three are on the path to "fast", not just "governed".
 - [ ] **IMPROVE** make a poll and a kill cheap enough not to trip the rate and
       repeat brakes -- a brake that fires on its own bookkeeping is the deadlock
       pattern again
-- [ ] **BUILD** parallel hypotheses over `ctx.fork`. Needs Phase 2 and Phase 6:
+- [ ] **BUILD** parallel hypotheses over `ctx.fork`. Needs Phase 2 and Phase 7:
       without a board there is nothing to fork on, and without the queries there
       is no way to show it helped.
 
-## Phase 8 -- the platform and the operating system
+## Phase 9 -- the platform and the operating system
 
 Nothing above depends on which lab is on the other end.
 
@@ -268,7 +338,7 @@ Nothing above depends on which lab is on the other end.
       never on a file
 - [ ] **PORT** retention, and what we left on their machines
 
-## Phase 9 -- egress
+## Phase 10 -- egress
 
 Ranked last of the real work, not ranked out: a lab does not need it, everything
 above makes it checkable, and it is the one remaining gap that makes this unusable

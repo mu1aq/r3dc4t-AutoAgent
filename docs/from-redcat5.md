@@ -181,36 +181,44 @@ Derived from what is inert without it, not from what is interesting.
                          the serial-work nudge are all dead code today.
                          Everything else is downstream of a board.
 
-  2  THE PROMPT          prompt/system.md, as a pi context file or an
+  2  THE INVENTORY GATE  know the asset before you attack it. "Enumerate
+                         maximally before you commit" is prose in both
+                         generations and nothing ever enforced it; a brake
+                         keyed on whether new facts are still arriving does.
+                         Needs a tactic field on a classified result, which
+                         does not exist: Initial Access is carried only as
+                         the technique that achieved it.
+
+  3  THE PROMPT          prompt/system.md, as a pi context file or an
                          --append-system-prompt. Cheapest large gain in the
                          list: the reasoning half of the thesis is the half
                          redcat5 PROVED, and it is currently absent.
 
-  3  THE CRITIC          state.debate is read by decide() and never opened.
+  4  THE CRITIC          state.debate is read by decide() and never opened.
                          Must fail CLOSED: three dead model calls in a row
                          halt the solver or mark the run unreviewed, because
                          282 unexamined wins once reached a report.
 
-  4  OBJECTIVE + REPORT  what "done" means, and the deliverable. Merge the
+  5  OBJECTIVE + REPORT  what "done" means, and the deliverable. Merge the
                          engagement's own objective into the frozen config:
                          redcat5 wrote that block and then ignored it, so
                          the agent and the stop condition read different
                          objectives.
 
-  5  EVENTS + INDEX      the queries. The session tree is already the
+  6  EVENTS + INDEX      the queries. The session tree is already the
                          append-only stream, so this is a reader over it,
                          not a second log.
 
-  6  PARALLEL WORK       ctx.fork over independent hypotheses. Needs 1 and 5
+  7  PARALLEL WORK       ctx.fork over independent hypotheses. Needs the board and the index
                          first: without a board there is nothing to fork on,
                          and without the index there is no way to show it
                          helped.
 
-  7  PLATFORM + OS       providers/, the tunnel, tmux, doctor. Needed for a
+  8  PLATFORM + OS       providers/, the tunnel, tmux, doctor. Needed for a
                          live run, and nothing above it depends on which lab
                          is on the other end.
 
-  8  EGRESS              ranked last of the real work, not ranked out: a lab
+  9  EGRESS              ranked last of the real work, not ranked out: a lab
                          does not need it and everything above makes it
                          checkable. It is the one remaining gap that makes
                          the product unusable on a client rather than merely

@@ -2,7 +2,7 @@
 
 The brakes decide what may happen. This document is the other half: how the agent
 is supposed to WORK. It lives in prose, in `prompt/system.md`, which redcat6 does
-not have yet -- see [checklist.md](checklist.md) Phase 3.
+not have yet -- see [checklist.md](checklist.md) Phase 4.
 
 ## 1. The loop
 
@@ -105,9 +105,102 @@ question from two sides:
 
 So the harness half of the loop's most important rule is ported and tested; the
 prose half is absent. That asymmetry is why the prompt can be split in two (see
-Phase 3): the parts that reference no machinery can land now.
+Phase 4): the parts that reference no machinery can land now.
 
-## 3. Where this sits in a kill chain
+## 3. The inventory gate: know the asset before you attack it
+
+The loop already says "enumerate maximally before you commit", and it is prose
+only. Nothing in either generation stopped the agent from committing to an exploit
+on its third call. This section is what makes the rule mechanical, and it changes
+what the opening of an engagement looks like:
+
+```
+  WRONG                               RIGHT
+  -----                               -----
+  find a service                      find every service
+  recognise it                        for EACH one, establish what it CAN DO:
+  attack it                             endpoints, methods, parameters, shares,
+  it failed                             principals, versions, auth schemes,
+  find another service                  error behaviour, what it trusts
+                                      for EACH piece of information already
+                                      held, establish what it PROVES and what
+                                      it would unlock: a name, a version, a
+                                      path, a token, a certificate subject,
+                                      a redirect target, a leaked string
+                                      THEN rank hypotheses over the whole
+                                      picture and commit to the best one
+```
+
+The reason is not thoroughness as a virtue. Most of the information needed to
+chain is already sitting in a thorough enumeration -- the work is COMBINING it,
+and you cannot combine what you never collected. Premature commitment is the usual
+reason a solvable target stalls, and a hard target specifically walls you in the
+place you did not think to look.
+
+### The artifact
+
+An asset inventory under `recon/` in the run directory, projected from the log
+rather than written by hand, with one row per observed capability:
+
+```
+  asset        the host, the service, the endpoint
+  function     what it can DO -- not what it is. "SMB on 445" is a service;
+               "a writable share that anonymous can list" is a function.
+  evidence     the event id that observed it. No evidence, not in the
+               inventory -- the same rule findings already live under.
+  implies      what this would unlock if used, in the gap's own terms:
+               new access > new credential > new surface > new fact
+  unexplored   what about this asset has NOT been looked at yet
+```
+
+The last column is the one that makes the gate possible. An inventory that only
+lists what was found cannot say whether enumeration is finished.
+
+### The gate keys on SATURATION, not on a count
+
+A rule of the form "enumerate for N calls before attacking" is the arbitrary
+threshold this project exists to avoid -- it would be wrong on a single web host
+and wrong on a five-hop forest in opposite directions. The condition is
+observational:
+
+```
+  while NEW FACTS are still arriving per experiment, an Initial Access attempt
+  is braked, and the brake names what is still unexplored
+```
+
+"New facts" is measurable from data the harness already classifies: a result whose
+`reached` is true and whose surface label or target key has not been seen before.
+When that rate falls to zero across a window, enumeration has saturated and the
+gate opens.
+
+Three properties this must have, each one a lesson already paid for:
+
+```
+  IT IS ACCOUNTING, SO IT FAILS OPEN.  It belongs in pacing.ts and never in
+  decide.ts. A bug in it must not stop a legitimate hunt, and there is no safe
+  way for a brake to be certain that enumeration is incomplete.
+
+  IT IS CLEARED BY DOING WHAT IT ASKS.  Recording an inventory row, and the
+  board transition that follows from it, are never blocked. A brake that
+  refuses the thing it demands is a trap, and that trap has been built twice.
+
+  A THIN SURFACE IS NOT A STALLED GATE.  On a target that genuinely yields
+  little, the facts stop arriving early and the gate opens early -- which is
+  correct. And re-classifying a surface counts as progress, because an empty
+  scan means the surface you assumed is not the surface that is there.
+```
+
+### What it needs that does not exist
+
+The gate cannot brake "an Initial Access attempt" while the harness cannot tell
+which actions those are. Today `config/surfaces.toml` carries Initial Access only
+as the TECHNIQUE that achieved it -- `injection`, `traversal`, `upload`, `auth` --
+with no tactic field, so the question "is this action an attack or an
+observation?" has no answer to read. That is the same schema hole the ATT&CK
+mapping below exposes, and this gate is the reason it is worth closing rather
+than noting.
+
+## 4. Where this sits in a kill chain
 
 Worth mapping, for two concrete reasons rather than as decoration: a coverage
 claim needs a vocabulary a client already reads, and the label set in
@@ -196,7 +289,7 @@ What a kill-chain mapping buys concretely:
                       how `collection` went missing without anyone noticing
 ```
 
-## 4. The knowledge base
+## 5. The knowledge base
 
 Small on purpose, and its design rule is the interesting part.
 
@@ -272,7 +365,7 @@ were never written, and `recipes/` held one file. So the DESIGN is the asset and
 the CONTENT is mostly absent -- and what exists leans Windows, because that is
 what the measured runs happened to be.
 
-## 5. What has to exist for each stage to be real
+## 6. What has to exist for each stage to be real
 
 ```
   stage                depends on                        redcat6
