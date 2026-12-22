@@ -28,6 +28,22 @@ export function reachesNetwork(tool: string): boolean {
   return !LOCAL_TOOLS.has(tool.toLowerCase());
 }
 
+/** Tools that reach something that is NOT the target: the knowledge base, a web
+ * fetch, a search. They stay scope-checked, because a tool that opens a socket
+ * is checked whatever it claims to be -- but they are not EXPERIMENTS, and
+ * counting them as experiments spends a budget measured in attempts against the
+ * target on lookups that never touched it. Observed the first time a kb_binary
+ * call incremented `experiments`.
+ *
+ * Matched by prefix, because the set grows: an MCP research server added next
+ * week should not have to be named here to be counted correctly. */
+const RESEARCH_PREFIXES = ["kb_", "web", "search", "research", "mcp__kb"];
+
+export function isResearch(tool: string): boolean {
+  const t = tool.toLowerCase();
+  return RESEARCH_PREFIXES.some((p) => t.startsWith(p));
+}
+
 /** Tools that can only read, think or write MEMORY. No brake may block these:
  * every block in this system is cleared by doing the thing it asks for, and
  * every one of those things is a read or a file write. Blocking them turns a

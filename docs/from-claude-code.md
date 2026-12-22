@@ -24,7 +24,15 @@ Verified against pi 1.11.0. pi's built-in tools are `read`, `bash`, `powershell`
   |  thesis: the agent read MIT krb5's own source to explain a       |
   |  status code it had been guessing at.                            |
   |                                                                  |
-  |  Replacements, in order of preference:                           |
+  |  PARTLY CLOSED. kb/ is an offline knowledge base of six sources  |
+  |  served over loopback and reachable as six tools -- see          |
+  |  kb/README.md. It answers the LOOKUP half: what a binary can be  |
+  |  made to do, whether a public PoC exists for a version, what an  |
+  |  error means. It cannot answer the LIVE half: a vendor changelog |
+  |  published yesterday, the commit that fixed the bug, a protocol  |
+  |  document nobody indexed.                                        |
+  |                                                                  |
+  |  For the live half, in order of preference:                      |
   |    - an MCP server for search and fetch; pi has full MCP support |
   |    - a custom tool in the extension wrapping an HTTP client      |
   |    - bash + curl, which WORKS today and is the worst option:     |

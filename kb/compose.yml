@@ -1,0 +1,46 @@
+# docker compose -f kb/compose.yml run --rm update     refresh the index
+# docker compose -f kb/compose.yml up -d               serve it
+# docker compose -f kb/compose.yml logs -f kb          watch it
+# docker compose -f kb/compose.yml down                stop it; the data survives
+# docker volume rm redcat6_kb-data                     throw the data away
+name: redcat6
+
+services:
+  kb:
+    build: .
+    image: redcat6-kb
+    container_name: redcat6-kb
+    restart: unless-stopped
+    # 127.0.0.1 ONLY. An engagement that researches a technique against
+    # github.com tells github.com what is being researched; serving this on every
+    # interface would hand the same thing to the network being tested.
+    ports: ["127.0.0.1:8777:8777"]
+    volumes: ["kb-data:/data:ro"]
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=16m"]
+    networks: ["kb"]
+
+  # One-shot. Clones each source as small as it can be cloned, then compacts the
+  # six formats into one sqlite database with one full-text index.
+  update:
+    build: .
+    image: redcat6-kb
+    profiles: ["update"]
+    volumes: ["kb-data:/data", "kb-src:/src"]
+    networks: ["kb"]
+    # KB_REINDEX=1 skips the clone and rebuilds the index from the cached
+    # checkout. The parsers are where the bugs are -- two sources have produced a
+    # silent zero so far -- and re-cloning 90 MB to test a parser change is how a
+    # fix does not get tested.
+    command: >
+      sh -c "[ \"$$KB_REINDEX\" = 1 ] || /kb/build/fetch.sh /src;
+             python3 /kb/build/index.py /src /data/kb.db"
+
+volumes:
+  kb-data:
+  kb-src:
+
+networks:
+  kb:

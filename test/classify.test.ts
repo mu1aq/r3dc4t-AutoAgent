@@ -77,3 +77,18 @@ test("surfaces are a closed whitelist", () => {
   assert.deepEqual(surfaces("wat", ROOT, "bash"), ["other"]);
   assert.deepEqual(surfaces("", ROOT, "read"), ["local"]);
 });
+
+test("a knowledge base lookup is not an experiment against the target", () => {
+  // Observed live: a kb_binary call incremented `experiments`, which spends a
+  // budget measured in attempts against the target on a lookup that never
+  // touched it.
+  assert.equal(cls("tar: shell, file-read, file-write", 0, "kb_binary"), "noise");
+  assert.equal(why("anything", 0, "kb_search"), "research");
+  assert.deepEqual(surfaces("", ROOT, "kb_poc"), ["research"]);
+  // ...and the text of a lookup is never read as the target speaking. A page
+  // about STATUS_ACCESS_DENIED would otherwise match the refusal rule.
+  assert.equal(cls("STATUS_ACCESS_DENIED means the mechanism refused you", 0, "kb_doc"),
+    "noise");
+  // a real tool is unaffected
+  assert.equal(cls("STATUS_LOGON_FAILURE", 0, "bash"), "conclusive_failure");
+});

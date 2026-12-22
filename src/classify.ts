@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { extractTargets } from "./scope.ts";
-import { LOCAL_TOOLS } from "./verdicts.ts";
+import { isResearch, LOCAL_TOOLS } from "./verdicts.ts";
 
 export const CLASSES = [
   "conclusive_success",
@@ -65,9 +65,9 @@ function rules(root: string): Rules {
 /** Multi-label, closed whitelist. Unmatched -> ['other'] (honest) or ['research']. */
 export function surfaces(command: string, root: string, tool = ""): string[] {
   const { match } = rules(root);
+  if (isResearch(tool)) return ["research"];
   if (!command) {
     const t = tool.toLowerCase();
-    if (t.includes("search") || t.includes("fetch")) return ["research"];
     if (LOCAL_TOOLS.has(t)) return ["local"];
     return ["other"];
   }
@@ -94,6 +94,11 @@ export function outcome(
   const { classify } = rules(root);
   const text = result ?? "";
   if (LOCAL_TOOLS.has(tool.toLowerCase())) return ["noise", "local-io"];
+  // A lookup is not an attempt against the target, however it turned out. It is
+  // classified before the rules run, because a HackTricks page about
+  // STATUS_ACCESS_DENIED would otherwise match the refusal rule and be recorded
+  // as the mechanism refusing us.
+  if (isResearch(tool)) return ["noise", "research"];
   // Emptiness is a code test, never a regex: `^\s*$` under re.M matches any blank
   // line and read a perfectly good multi-line scan as "empty".
   if (!text.trim()) return ["inconclusive", "empty"];

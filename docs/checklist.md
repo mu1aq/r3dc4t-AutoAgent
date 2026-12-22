@@ -355,9 +355,11 @@ only path to done).
 - [ ] **PORT** ORIENT + the memory contract -- waits on `worldmodel.md`,
       `journal.md`, `recall.md` existing at all
 - [ ] **PORT** HYPOTHESIZE and the ranking formula -- waits on Phase 2
-- [ ] **PORT** RESEARCH -- waits on a web tool; pi has none (Phase 10)
+- [ ] **PORT** RESEARCH -- the offline knowledge base (Phase 10) covers the part
+      of it that is a lookup; the live part still waits on a web tool, which pi
+      does not ship (Phase 11)
 - [ ] **PORT** "run independent work in parallel" -- waits on sub-agents and a
-      background shell (Phase 10). Writing it before they exist asks for something
+      background shell (Phase 11). Writing it before they exist asks for something
       the agent cannot do.
 - [ ] **PORT** DECIDE -- the brakes behind it are ported but inert without a board
 - [ ] **IMPROVE** MEASURE COMPLEXITY: `pacing.budget()` reads
@@ -395,7 +397,7 @@ mapping the labels against ATT&CK is what exposed the holes.
 - [ ] **BUILD** surface x tactic x verdict-reached as a report axis
 - [ ] Defense Evasion and Impact stay ABSENT. Standing decisions, not gaps: an
       authorised test should look like what the client agreed to, and destructive
-      actions are blocked. The related real gap is egress (Phase 12), which is about
+      actions are blocked. The related real gap is egress (Phase 13), which is about
       attributable infrastructure rather than hiding.
 
 ## Phase 7 -- the critic, which must fail closed
@@ -410,7 +412,7 @@ mapping the labels against ATT&CK is what exposed the holes.
       against them.
 - [ ] **IMPROVE** run it in-process with `ctx.modelRegistry.streamSimple` instead
       of a tmux sidecar, and record its cost with `appendUsage`
-- [ ] **BUILD** the verifier as the first sub-agent (see Phase 10): on the measured
+- [ ] **BUILD** the verifier as the first sub-agent (see Phase 11): on the measured
       run it returned REJECT on a negative result and was right
 
 ## Phase 8 -- what "done" means, and the deliverable
@@ -447,7 +449,50 @@ not a second log.
       supplied, and tier 2 scored only profiles whose name began with `pentest`,
       so a stranger's own profile scored in no tier at all
 
-## Phase 10 -- the capabilities the host used to supply
+## Phase 10 -- the local knowledge base (built, and running)
+
+`kb/` is a working container, not a plan: six sources cloned small, compacted into
+one sqlite database with one full-text index, served over loopback, and reachable
+as six tools in `ext/kb.ts`. See [kb/README.md](../kb/README.md).
+
+It exists for two reasons. pi ships no web tools, so an agent on pi has no
+research capability at all unless one is built; and research against github.com
+tells github.com, and anyone watching that traffic, what is suspected about the
+target. These queries leave the attack host not at all.
+
+- [x] six sources fetched at `--depth 1 --filter=blob:none --sparse`: 2.5 GB of
+      git becomes ~90 MB fetched and a ~50 MB index
+- [x] one query service, standard library only, bound to 127.0.0.1, read-only
+      container, all capabilities dropped
+- [x] `kb_search`, `kb_doc`, `kb_binary`, `kb_poc`, `kb_payload`, `kb_driver`,
+      and a `/kb` command for the stats
+- [x] the checkout is thrown away after indexing, in a tmpfs, so a refresh touches
+      no disk on the host
+- [ ] **BUILD** wire it into the routed knowledge layer rather than leaving it a
+      parallel path. The router routes by the QUESTION; these tools should be
+      reached the same way, and `reference/errors.md` and `kb_search` answer
+      overlapping questions.
+- [ ] **BUILD** a freshness signal. PoC-in-GitHub is committed to daily, so an
+      index is stale the day after it is built. The service should report the
+      index date and the tools should carry it, because "no PoC exists" and "no
+      PoC existed when this was indexed" are different answers.
+- [ ] **IMPROVE** `kb_poc` returns repositories, and a repository is not evidence.
+      A finding that cites one needs the mechanism, not the link -- the commit that
+      fixed the bug rather than the script that triggers it.
+- [ ] **BUILD** feed `kb_binary` from the asset inventory automatically: when
+      enumeration finds a SUID binary or a signed Windows binary on a host, the
+      capability lookup is a fact about that asset and belongs in `recon/`, not in
+      a separate query the agent has to remember to make.
+- [ ] **IMPROVE** HackTricks is the one playbook-shaped source. Its exposure is
+      what keeps the no-playbooks rule intact -- the `kb_doc` description says to
+      read it for what the protocol permits and what a response proves -- and that
+      is prose, not a mechanism. If a run is observed following it as a checklist,
+      the answer is to narrow what `kb_search` returns from it, not to add a rule
+      to the prompt.
+- [ ] **BUILD** per-source enable/disable, so a client engagement can run without
+      the wiki while keeping the fact tables
+
+## Phase 11 -- the capabilities the host used to supply
 
 See [from-claude-code.md](from-claude-code.md). All three are buildable with pi's
 own primitives and all three are on the path to "fast", not just "governed".
@@ -467,7 +512,7 @@ own primitives and all three are on the path to "fast", not just "governed".
       without a board there is nothing to fork on, and without the queries there
       is no way to show it helped.
 
-## Phase 11 -- the platform and the operating system
+## Phase 12 -- the platform and the operating system
 
 Nothing above depends on which lab is on the other end.
 
@@ -485,7 +530,7 @@ Nothing above depends on which lab is on the other end.
       never on a file
 - [ ] **PORT** retention, and what we left on their machines
 
-## Phase 12 -- egress
+## Phase 13 -- egress
 
 Ranked last of the real work, not ranked out: a lab does not need it, everything
 above makes it checkable, and it is the one remaining gap that makes this unusable

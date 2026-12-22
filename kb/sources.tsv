@@ -1,0 +1,7 @@
+# id	repo	branch	sparse pattern	what it is
+hacktricks	HackTricks-wiki/hacktricks	master	/**/*.md	prose wiki; the only playbook-shaped source here
+gtfobins	GTFOBins/GTFOBins.github.io	master	/_gtfobins/*	what a unix binary can be made to do
+lolbas	LOLBAS-Project/LOLBAS	master	/yml/**/*.yml	the same for signed windows binaries
+loldrivers	magicsword-io/LOLDrivers	main	/yaml/*.yaml	vulnerable and malicious drivers, metadata only
+pocingithub	nomi-sec/PoC-in-GitHub	master	/**/*.json	CVE -> public proof-of-concept repositories
+revshells	0dayCTF/reverse-shell-generator	main	/js/data.js	reverse, bind and msfvenom payload templates
