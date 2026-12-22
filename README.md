@@ -21,6 +21,7 @@ the loop ownership redcat5 never had.
 |---|---|
 | [docs/goal.md](docs/goal.md) | what this is for, the thesis, how success is judged, the standing decisions |
 | [docs/pipeline.md](docs/pipeline.md) | the architecture, as diagrams |
+| [docs/solving-loop.md](docs/solving-loop.md) | how the agent is supposed to WORK: the loop, the kill-chain mapping, the knowledge base |
 | [docs/gotchas.md](docs/gotchas.md) | the traps, each with the live failure that earned it |
 | [docs/checklist.md](docs/checklist.md) | the ordered work, with PORT / BUILD / IMPROVE on each item |
 | [docs/from-redcat5.md](docs/from-redcat5.md) | module by module: ported, missing, and what pi already supplies |

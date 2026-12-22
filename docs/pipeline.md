@@ -217,6 +217,11 @@ is read, which is the fail-closed reading of an unknown shape.
   |               already enforces. state.debate is read and       |
   |               never opened.                                    |
   |                                                                |
+  |  THE RUN DIR  one directory per run, holding every byte it     |
+  |               writes. The shape exists; the enforcement does   |
+  |               not, so a tool still writes anywhere and TMPDIR  |
+  |               is the system one.                               |
+  |                                                                |
   |  OBJECTIVE    what "done" means, and coverage as a deliverable |
   |  THE REPORT   the client-facing output, derived scope included |
   |  RECALL       what one engagement teaches the next             |

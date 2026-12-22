@@ -22,7 +22,63 @@ for what is missing and where it came from.
 - [x] the model pin, with a fallback a failed request takes
 - [x] 51 tests with no model, no network, no target
 
-## Phase 1 -- the board, because everything above it is inert
+## Phase 1 -- the run directory, and nothing outside it
+
+A run creates ONE directory named for itself, and every byte that run touches on
+disk lives inside it: state, the session, blobs, findings, the memory files, loot,
+and the temporary files of every tool it invokes. Nothing else on the machine is
+written. This is the foundation the rest of the list writes into, which is why it
+is first.
+
+redcat5 had the SHAPE -- `var/engagements/<engagement>/targets/<target>/` with
+`logs/`, `blobs/` and `findings/` under it -- and never enforced it. Tools wrote
+wherever they liked, `TMPDIR` was the system one, and the only write rule was
+"the agent may not edit its own controls".
+
+- [ ] **PORT** the layout: one directory per run, named from the engagement and
+      the target, created before anything else happens
+- [ ] **PORT** the rule that no absolute path is ever baked into generated state.
+      The generation before last wrote an absolute hook path into every run's
+      settings, and when the home directory changed every hook died SILENTLY --
+      taking logging and the guard with it. Root is DISCOVERED; generated paths are
+      relative.
+- [ ] **BUILD** wire pi to it: the agent's `cwd` is the run directory, and
+      `--session-dir` points inside it so the session JSONL is run data like
+      everything else
+- [ ] **IMPROVE** `.pi/agent` stays in the REPOSITORY and does not move into the
+      run directory. It holds the model pin, the packages and `auth.json` -- repo
+      configuration and credentials, not run data. A run that could write it could
+      change its own model pin.
+- [ ] **BUILD** `TMPDIR`, `TMP` and `TEMP` are set into the run directory before
+      the first tool runs, so a tool that writes a scratch file writes it there.
+      Most tools honour it; the ones that do not are found by the test below.
+- [ ] **BUILD** enforce it in `decide()`: a write whose resolved path is outside the
+      run directory is BLOCKED, with the repository's own files readable and never
+      writable. This is the generalisation of the control-file rule, and it
+      replaces it.
+      - the resolved path, not the literal one: `../`, a symlink and `~` all have
+        to be resolved before the comparison, or the check is decorative
+      - `bash` carries the dangerous case, since a redirection inside a command is
+        a write the path fields never see
+- [ ] **BUILD** a test that runs a real engagement step and asserts that no file
+      was created or modified outside the run directory. A snapshot of mtimes over
+      the repository and the home directory before and after is enough, and it is
+      the only way to catch the tool that ignores `TMPDIR`.
+- [ ] **PORT** a fresh run may not read another run's directory. Already in
+      `decide()`; keep it and point it at the new layout.
+- [ ] **PORT** retention operates on the directory, and never removes anything a
+      finding references. The generation before last kept every byte forever:
+      2.5 GB of runs with one run at 1.1 GB and ten timestamped copies of it.
+- [ ] **IMPROVE** tmux sessions are named from the run and addressed by ID. A
+      target named by IP produced `rc_10.9.9.9_main`, tmux read the dot as
+      `session.window`, `kill-session` answered `can't find window: rc_10`, and the
+      sessions could not be killed at all -- so `--fresh` inherited the previous
+      run's scrollback and a session whose directory had been deleted served
+      commands that failed with `getcwd() failed`.
+- [ ] **BUILD** the directory is the unit of handover: an operator can tar one path
+      and have the whole engagement, and deleting that path leaves nothing behind
+
+## Phase 2 -- the board, because everything above it is inert
 
 The brakes already read `state.current_hypothesis`, `state.hypotheses`,
 `state.frozen` and `state.parked`. Nothing writes any of them, so the
@@ -44,24 +100,88 @@ the serial-work nudge are dead code today.
 - [ ] a test that the hard stop fires, and that the transition clearing it is
       never blocked
 
-## Phase 2 -- the prompt, because the reasoning half is currently absent
+## Phase 3 -- the prompt, which IS the solving pipeline
 
-redcat6 runs on pi's default "You are a coding assistant running inside pi".
+`prompt/system.md` was 296 lines and it is not documentation: it is the nine-stage
+loop the agent runs. [solving-loop.md](solving-loop.md) describes it. redcat6
+currently runs on pi's default "You are a coding assistant running inside pi".
 
-- [ ] **PORT** the reasoning obligations: rank by expected value, enumerate
-      maximally before committing, run independent work in parallel, re-classify
-      a surface after a thin result, assume no flag and no single host, ignore
-      difficulty labels and re-derive the surface
-- [ ] **PORT** the two limits that were the only limits: under 20 KB, and no
-      attack procedure. An earlier, tighter rule cost the prompt its strategic
-      reasoning.
-- [ ] **IMPROVE** deliver it as a pi context file or `--append-system-prompt`
-      rather than replacing the base prompt. redcat5 could not fork Claude Code's
-      default prompt and had to restate the conventions it discarded; pi's base
-      prompt is small and known, so appending is honest here.
-- [ ] a test that the prompt is present and within the size limit
+It splits in two, because four of the nine stages reference machinery that does
+not exist yet -- and porting a prompt that tells the agent to use a command it does
+not have is a defect redcat5 actually shipped (it said `redcat finding add` while
+the command was `findings --add`, and under one objective that instruction was the
+only path to done).
 
-## Phase 3 -- the critic, which must fail closed
+### 3a. Lands now -- references no machinery
+
+- [ ] **PORT** MAP THE GAP: the privilege map is the orienting artifact, and an
+      action that does not shrink it is collecting trivia
+- [ ] **PORT** EXPERIMENT: say what you expect if TRUE and if FALSE before running
+      it; if both read the same the test is worthless
+- [ ] **PORT** "enumerate maximally before you commit", including the rule that a
+      difficulty label tells you how LONG the chain is and never WHERE the path is
+- [ ] **PORT** "a thin result is itself a finding -- re-classify the surface"
+- [ ] **PORT** the reasoning obligations, and the two limits that were the only
+      limits: under 20 KB, and no attack procedure. An earlier, tighter size rule
+      cost the prompt its strategic reasoning.
+- [ ] **PORT** OBSERVE: "did the mechanism speak?" This one lands now because its
+      harness half is already ported -- `classify.reached` IS this question.
+- [ ] **IMPROVE** deliver as a pi context file or `--append-system-prompt` rather
+      than replacing the base prompt. redcat5 could not fork Claude Code's default
+      and had to restate the conventions it discarded; pi's base prompt is small
+      and known, so appending is honest here.
+- [ ] a test that the prompt is present, within the size limit, and carries no
+      attack procedure
+
+### 3b. Waits for its machinery
+
+- [ ] **PORT** ORIENT + the memory contract -- waits on `worldmodel.md`,
+      `journal.md`, `recall.md` existing at all
+- [ ] **PORT** HYPOTHESIZE and the ranking formula -- waits on Phase 2
+- [ ] **PORT** RESEARCH -- waits on a web tool; pi has none (Phase 7)
+- [ ] **PORT** "run independent work in parallel" -- waits on sub-agents and a
+      background shell (Phase 7). Writing it before they exist asks for something
+      the agent cannot do.
+- [ ] **PORT** DECIDE -- the brakes behind it are ported but inert without a board
+- [ ] **IMPROVE** MEASURE COMPLEXITY: `pacing.budget()` reads
+      `state.complexity.band` and nothing ever sets it, so every budget currently
+      scales at medium
+
+### 3c. The knowledge base
+
+Routed by THE QUESTION, never by the service. Design is the asset; the content was
+mostly never written -- four of eight routes pointed at files that do not exist,
+and `recipes/` held one file.
+
+- [ ] **PORT** the router, as a pi skill. pi has skills with on-demand loading, so
+      this is a direct replacement.
+- [ ] **PORT** `reference/errors.md`: transport / mechanism-refused / AMBIGUOUS
+- [ ] **PORT** `probes/falsify.md` and `probes/conclusiveness.md`
+- [ ] **PORT** the recipes admission rule, which is the point of `recipes/`
+- [ ] **BUILD** the four files that were never written: `reference/protocols.md`,
+      `reference/artifacts.md`, `reference/tooling.md`, `probes/position.md`
+- [ ] **IMPROVE** the content leans Windows, because that is what the measured runs
+      were. Linux and web semantics are the gap.
+
+### 3d. Kill-chain vocabulary
+
+Not decoration: a coverage claim needs a vocabulary the client already reads, and
+mapping the labels against ATT&CK is what exposed the holes.
+
+- [ ] **BUILD** split Discovery from Reconnaissance. `scan` and `enum` score as one
+      thing, so the outside-in and inside-out views cannot be reported separately.
+- [ ] **BUILD** a `collection` label. There is none for staging data, which is what
+      a client's impact statement is built from.
+- [ ] **BUILD** decide whether Initial Access is a field of its own. Today it exists
+      only as the technique that achieved it, so "which tactic reached this host"
+      is not queryable -- and it is what a client reads first.
+- [ ] **BUILD** surface x tactic x verdict-reached as a report axis
+- [ ] Defense Evasion and Impact stay ABSENT. Standing decisions, not gaps: an
+      authorised test should look like what the client agreed to, and destructive
+      actions are blocked. The related real gap is egress (Phase 9), which is about
+      attributable infrastructure rather than hiding.
+
+## Phase 4 -- the critic, which must fail closed
 
 `state.debate` is read by `decide()` and never opened.
 
@@ -73,10 +193,10 @@ redcat6 runs on pi's default "You are a coding assistant running inside pi".
       against them.
 - [ ] **IMPROVE** run it in-process with `ctx.modelRegistry.streamSimple` instead
       of a tmux sidecar, and record its cost with `appendUsage`
-- [ ] **BUILD** the verifier as the first sub-agent (see Phase 6): on the measured
+- [ ] **BUILD** the verifier as the first sub-agent (see Phase 7): on the measured
       run it returned REJECT on a negative result and was right
 
-## Phase 4 -- what "done" means, and the deliverable
+## Phase 5 -- what "done" means, and the deliverable
 
 - [ ] **PORT** `objective`: flags, access, coverage, report
 - [ ] **IMPROVE** merge the engagement's own objective into the frozen config.
@@ -95,7 +215,7 @@ redcat6 runs on pi's default "You are a coding assistant running inside pi".
 - [ ] **BUILD** "surface x effort x whether a verdict was reached" as a first-class
       report section
 
-## Phase 5 -- the queries
+## Phase 6 -- the queries
 
 The session tree is already the append-only stream, so this is a reader over it,
 not a second log.
@@ -110,7 +230,7 @@ not a second log.
       supplied, and tier 2 scored only profiles whose name began with `pentest`,
       so a stranger's own profile scored in no tier at all
 
-## Phase 6 -- the capabilities the host used to supply
+## Phase 7 -- the capabilities the host used to supply
 
 See [from-claude-code.md](from-claude-code.md). All three are buildable with pi's
 own primitives and all three are on the path to "fast", not just "governed".
@@ -126,11 +246,11 @@ own primitives and all three are on the path to "fast", not just "governed".
 - [ ] **IMPROVE** make a poll and a kill cheap enough not to trip the rate and
       repeat brakes -- a brake that fires on its own bookkeeping is the deadlock
       pattern again
-- [ ] **BUILD** parallel hypotheses over `ctx.fork`. Needs Phase 1 and Phase 5:
+- [ ] **BUILD** parallel hypotheses over `ctx.fork`. Needs Phase 2 and Phase 6:
       without a board there is nothing to fork on, and without the queries there
       is no way to show it helped.
 
-## Phase 7 -- the platform and the operating system
+## Phase 8 -- the platform and the operating system
 
 Nothing above depends on which lab is on the other end.
 
@@ -148,7 +268,7 @@ Nothing above depends on which lab is on the other end.
       never on a file
 - [ ] **PORT** retention, and what we left on their machines
 
-## Phase 8 -- egress
+## Phase 9 -- egress
 
 Ranked last of the real work, not ranked out: a lab does not need it, everything
 above makes it checkable, and it is the one remaining gap that makes this unusable

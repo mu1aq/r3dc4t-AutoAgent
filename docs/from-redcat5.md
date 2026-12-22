@@ -166,6 +166,12 @@ These were open in redcat5 and are open now. None of them is a porting debt.
 Derived from what is inert without it, not from what is interesting.
 
 ```
+  0  THE RUN DIRECTORY   one directory per run, and nothing written outside
+                         it. redcat5 had the shape and never enforced it:
+                         tools wrote where they liked and TMPDIR was the
+                         system one. It is first because every phase below
+                         writes into it.
+
   1  THE BOARD           hypothesis records + transitions
                          Why first: decide() and pacing() already READ
                          state.current_hypothesis, state.hypotheses,
