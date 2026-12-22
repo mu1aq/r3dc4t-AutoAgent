@@ -1,0 +1,15 @@
+{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "claude-code": {
+      "models": [
+        { "id": "claude-opus-5", "name": "Opus 5", "reasoning": true,
+          "contextWindow": 1000000, "maxTokens": 128000,
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 } },
+        { "id": "claude-opus-4-8", "name": "Opus 4.8", "reasoning": true,
+          "contextWindow": 200000, "maxTokens": 64000,
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 } }
+      ]
+    }
+  }
+}

@@ -2,3 +2,6 @@ var/
 node_modules/
 .env
 engagement.toml
+.pi/agent/auth.json
+.pi/agent/models-store.json
+.pi/agent/git/

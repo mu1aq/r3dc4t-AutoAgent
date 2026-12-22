@@ -27,6 +27,7 @@ the loop ownership redcat5 never had.
 | `src/verdicts.ts` | the three verdicts, the actions no brake may block, which tools are local |
 | `config/surfaces.toml` | surface labels (closed whitelist) and the outcome rules, first match wins |
 | `config/defaults.toml` | every knob, with a comment. The default is the REAL ENGAGEMENT |
+| `src/route.ts` | which model answers: the pin, and the fallback a failed request goes to |
 | `ext/redcat.ts` | the wiring: one `tool_call` handler, one `tool_result` handler |
 
 Two brakes, opposite failure directions, and they never share a function: a bug
@@ -45,8 +46,16 @@ next week.
 cp engagement.example.toml engagement.toml   # authorization + scope; no record, no actions
 npm install
 npm test
-pi -e ./ext/redcat.ts
+pi --agent-dir .pi/agent -e ./ext/redcat.ts --model redcat/pinned
 ```
+
+`--agent-dir .pi/agent` is not optional. The pinned model ids are DECLARED there,
+and without the declaration pi fuzzy-matches `claude-opus-5` against what the
+provider discovered from the installed Claude Code CLI -- a list that holds
+`claude-opus-5-5` -- so the run answers on a generation nobody chose and says
+nothing about it. `--model redcat/pinned` selects the router: the primary answers,
+and an automatic retry after a failure goes to the fallback, because retrying a
+model that is refusing or overloaded is the one thing that cannot help.
 
 `npm test` runs the decision and classification logic with no model, no network
 and no target, so thresholds are calibrated rather than guessed.

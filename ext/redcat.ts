@@ -17,6 +17,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import * as classify from "../src/classify.ts";
 import * as cfgmod from "../src/config.ts";
 import { decide, type Ctx } from "../src/decide.ts";
+import { pick, type Pin } from "../src/route.ts";
 import { Scope, setResearchHosts } from "../src/scope.ts";
 import * as state from "../src/state.ts";
 import { BLOCK, WARN, fingerprint, reachesNetwork } from "../src/verdicts.ts";
@@ -53,6 +54,7 @@ function textOf(content: unknown): string {
 
 export default function (pi: ExtensionAPI) {
   let cfg: any;
+  let pin: Pin | null = null;
   let st: state.State;
   let ctx0: Omit<Ctx, "state">;
   // Warnings earned before the call, delivered with its result.
@@ -66,6 +68,10 @@ export default function (pi: ExtensionAPI) {
     setResearchHosts(cfg.safety?.research_hosts ?? []);
     const eng = cfgmod.loadEngagement(process.env.REDCAT_ENGAGEMENT ?? join(root, "engagement.toml"));
     st = state.resetTransient(rundir);
+    const m = cfg.model ?? {};
+    pin = m.primary
+      ? { provider: m.provider ?? "claude-code", primary: m.primary, fallback: m.fallback ?? m.primary }
+      : null;
     ctx0 = {
       cfg,
       scope: eng ? Scope.fromEngagement(eng) : new Scope(),
@@ -76,11 +82,32 @@ export default function (pi: ExtensionAPI) {
     };
   };
 
+  // The pin, as a virtual model. A router is the only place pi lets a harness say
+  // "this model, and that other one when this one fails": the primary answers
+  // every request, and an automatic retry after a failure goes to the fallback,
+  // because retrying a model that is refusing or overloaded is the one thing that
+  // cannot help. A continuation stays where it is, which keeps the prompt cache
+  // and the thinking signatures valid.
+  const cwd0 = process.cwd();
+  if (!cfg) init(cwd0);
+  if (pin) {
+    const p = pin;
+    pi.registerVirtualModel({
+      provider: cfg.model.virtual_provider ?? "redcat",
+      id: cfg.model.virtual_id ?? "pinned",
+      name: `redcat (${p.primary} → ${p.fallback})`,
+      thinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
+      route(request: any, ctx: any) {
+        return pick(p, request, (id: string) => ctx.modelRegistry.find(p.provider, id));
+      },
+    });
+  }
+
   pi.on("session_start", async (_event, ctx) => {
     init(ctx.cwd);
     ctx.ui?.notify?.(
       `redcat: guard=${cfg.guard.mode}, scope allow=${ctx0.scope.allow.length}, ` +
-        `authorized=${ctx0.authorized}`,
+        `authorized=${ctx0.authorized}, model=${pin ? `${pin.primary} → ${pin.fallback}` : "unpinned"}`,
       "info",
     );
   });
