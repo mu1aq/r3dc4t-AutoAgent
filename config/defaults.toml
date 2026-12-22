@@ -1,0 +1,6 @@
+# Every knob lives here, with a comment, and is read from the frozen config --
+# never from the environment. Nothing but the generation is declared yet: this
+# file exists now because .github/workflows/promote-main.yml promotes a branch to
+# `main` only if the branch proves its own number here, so a branch name alone
+# cannot take over the default branch.
+generation = 6
