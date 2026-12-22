@@ -1,6 +1,74 @@
 # Every knob lives here, with a comment, and is read from the frozen config --
-# never from the environment. Nothing but the generation is declared yet: this
-# file exists now because .github/workflows/promote-main.yml promotes a branch to
-# `main` only if the branch proves its own number here, so a branch name alone
-# cannot take over the default branch.
+# never from the environment.
+#
+# THE DEFAULT IS THE REAL ENGAGEMENT. Authorization required, destructive actions
+# blocked, a rate cap, the guard floor at `block`, client-sized budgets. A lab
+# profile turns OFF what a lab does not need -- nobody signs off on a box HTB
+# rents you and no client agreed to a pace -- and turns ON the one thing only a
+# lab needs, which is refusing the published walkthrough. It used to be inverted,
+# and an operator who forgot the profile flag got the lab posture against a client.
+#
+# Only the sections the ported brakes read are here. A knob arrives when the code
+# that reads it does, because a knob nothing reads is a wish.
+
+[meta]
+schema = 1
+name = "r3dc4t-AutoAgent"
+lineage = "redcat1-6"
+# promote-main.yml publishes a redcat<N> branch as `main` only when the branch
+# proves its own number here, so a branch name alone cannot take the default branch.
 generation = 6
+
+[budget]
+ceiling = 4000             # hard stop (experiments)
+warn_at = 2000
+per_hypothesis = 8
+per_hypothesis_hard = 1.5  # multiplier on the cap; past this the brake BLOCKS
+complexity_scale = { low = 0.6, medium = 1.0, high = 1.8, extreme = 2.6 }
+untestable_max = 4         # materially-different INCONCLUSIVE tries before PARK (not refute)
+
+[guard]
+mode = "block"             # off | warn | block   (operator FLOOR; live level may raise it)
+repeat_freeze = 4          # identical-action repeats on one hypothesis
+identical_result_limit = 2 # same cmd returned the same bytes this many times -> block
+journal_stall = 15         # experiments with no journal write -> nudge
+journal_stall_block = 40   # ...and past this, target actions are blocked
+serial_nudge_every = 25    # several hypotheses live and every action going to one
+burst_window_s = 60
+burst_max = 25             # varying-payload flood to one endpoint -> warn
+burst_hard = 60            # -> block
+
+[safety]
+# scope: a command whose target is not in engagement scope is BLOCKED, not warned.
+enforce_scope = true
+# allow actions with no resolvable target (local tooling, file edits, research)
+allow_untargeted = true
+# Extra hosts that are RESEARCH, never engagement targets. src/scope.ts ships a
+# floor (code hosting, CVE databases, package mirrors, vendor advisories); a fixed
+# list means a new docs domain blocks a command the prompt asked for, and one run
+# was refused community.openvpn.net while reading the protocol it had just
+# fingerprinted. Add a hostname here rather than widening the target scope.
+research_hosts = []
+# refuse to run at all unless the engagement carries an authorization record
+# (client, window, authorized_by). Lab profiles may set this false.
+require_authorization = true
+# block destructive commands on the ATTACK HOST (rm -rf /, mkfs, dd of=/dev/*,
+# shred, iptables -F, shutdown, userdel, >/dev/sd*). Never disable on a shared box.
+block_host_destructive = true
+# block destructive commands against the TARGET unless the objective allows them
+block_target_destructive = true
+# the agent may not edit its own controls (config/, prompt/, src/, ext/)
+protect_own_controls = true
+# never read this host's .env or private keys from inside a run
+block_secret_reads = true
+# refuse outbound pushes of engagement data
+block_exfil = true
+# operator kill switch: touch <rundir>/HALT -> every tool call blocks
+halt_file = "HALT"
+# per-target request pacing, 0 = off. Real engagements need this; labs usually don't.
+rate_limit_per_min = 120
+# refuse to look up THIS target's published solution. Off by default because a
+# client engagement has no walkthrough to find; a lab profile turns it on. Narrow
+# on purpose: it needs the target's own name AND a spoiler word, so a common box
+# name cannot false-positive.
+block_spoilers = false

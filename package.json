@@ -1,0 +1,13 @@
+{
+  "name": "redcat6",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A red-team harness built as a pi extension.",
+  "scripts": {
+    "test": "node --test --experimental-strip-types \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "smol-toml": "^1.4.2"
+  }
+}

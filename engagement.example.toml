@@ -1,0 +1,19 @@
+# An engagement is authorized when it names who agreed, for whom, and until when.
+# With no such record every tool call is BLOCKED: "no record" is the case the gate
+# exists for, and failing closed is what makes this safe to hand to someone else.
+# Copy to engagement.toml and fill it in.
+client = "Example Ltd"
+authorized_by = "jane.doe@example.com"
+
+[window]
+start = "2026-12-23T00:00:00Z"
+end = "2026-12-30T00:00:00Z"
+
+[target]
+name = "web01"
+
+[scope]
+# Only these are touched. A pivot range derived from the route table is allowed
+# by containment, and the control for that is DISCLOSURE in the report, not refusal.
+allow = ["127.0.0.1", "localhost"]
+deny = []

@@ -1,28 +1,58 @@
 # redcat6
 
-A red-team harness built on [pi](https://pi.dev) rather than around `claude -p`.
+A red-team harness built as a [pi](https://pi.dev) extension, so the brakes run
+inside the agent process.
 
-Lineage: redcat1-5 (`redcat5` branch of this repository). redcat5's defect was
+Lineage: redcat1-5 (branch `redcat5` of this repository). redcat5's defect was
 not its reasoning layer but where its control lived. `claude -p` is a black box,
 so observation and enforcement were pushed outside the loop: a hook subprocess
-ran twice per tool call, the board was state the model had to update by hand
-with CLI subcommands, and a brake could only refuse. The agent's own spend
-figure and the enforced one drifted 24x apart on the same hypothesis.
+ran twice per tool call, the board was state the model updated by hand through
+CLI subcommands, and a brake could only refuse. The model's own spend figure for
+one hypothesis read 2/14 while the guard counted 137/36.
 
-pi loads an extension into the agent process. `tool_call` fires before every
-tool runs, for built-in, custom and MCP tools alike, and can block or rewrite
-the arguments; `tool_result` can rewrite what the model sees; `appendEntry`
-writes harness records into the session tree. That is the loop ownership
-redcat5 never had.
+pi's `tool_call` fires before every tool runs -- built-in, custom and MCP alike --
+and can block it or rewrite its arguments. `tool_result` can rewrite what the
+model reads. `appendEntry` writes harness records into the session tree. That is
+the loop ownership redcat5 never had.
 
-## Verified so far
+## What is here
 
-`ext/gate.ts` is an experiment, not the design. It establishes:
+| File | What it decides |
+|---|---|
+| `src/decide.ts` | authority, fails CLOSED: halt, authorization, control files, secrets, destructive, exfil, scope |
+| `src/pacing.ts` | accounting, fails OPEN: ceiling, per-hypothesis budget, repeats, rate, serial work, journal stall |
+| `src/scope.ts` | what a command is actually touching: hosts from command grammar, plus `unverifiable` |
+| `src/classify.ts` | the evidence axis: did the target ANSWER, and was the answer yes |
+| `src/describing.ts` | text that describes a host is not a command that reaches one |
+| `src/verdicts.ts` | the three verdicts, the actions no brake may block, which tools are local |
+| `config/surfaces.toml` | surface labels (closed whitelist) and the outcome rules, first match wins |
+| `config/defaults.toml` | every knob, with a comment. The default is the REAL ENGAGEMENT |
+| `ext/redcat.ts` | the wiring: one `tool_call` handler, one `tool_result` handler |
 
-- a `tool_call` handler sees every tool with no allow list to maintain, which
-  closes by construction the hole redcat5 left open for MCP tools;
-- `block` stops the call before any packet leaves and its reason reaches the
-  model verbatim, which then complies rather than retrying;
-- `appendEntry` persists a harness record in the session file.
+Two brakes, opposite failure directions, and they never share a function: a bug
+in scope handling must not let a packet out, and a bug in grind detection must
+not stop a hunt.
 
-Run it: `pi -p -e ./ext/gate.ts "<prompt>"`.
+One change of substance from redcat5. Its `TARGET_TOOLS` was an allow list of
+four tool names, so any other tool -- every MCP tool -- skipped the scope, exfil
+and destructive checks. Here the test is inverted: `LOCAL_TOOLS` names what
+cannot reach the network, and everything else is checked, including a tool added
+next week.
+
+## Run it
+
+```sh
+cp engagement.example.toml engagement.toml   # authorization + scope; no record, no actions
+npm install
+npm test
+pi -e ./ext/redcat.ts
+```
+
+`npm test` runs the decision and classification logic with no model, no network
+and no target, so thresholds are calibrated rather than guessed.
+
+## Not ported yet
+
+The hypothesis board itself, the critic, the report, objective and recall. The
+board is next: `current_hypothesis` is read by the brakes and nothing writes it,
+so the per-hypothesis budget is inert until a transition exists.

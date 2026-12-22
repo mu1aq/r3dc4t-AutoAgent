@@ -1,0 +1,421 @@
+/** The ONE brake. Every signal writes state; exactly one function enforces.
+ *
+ * redcat4 had nine independent enforcement points (hook repeat-block, burst
+ * guard, spoiler block, auditor push, guard_pre, sameness arbiter, oversee gate,
+ * surrender gate, debate gate), three of which were overlapping anti-repeat
+ * mechanisms, each with its own dotfile. Signals are kept; enforcement is here.
+ *
+ * SAFETY NOTE: the solver runs without interactive confirmation, so this function
+ * is the only thing standing between the model and the network. Order matters:
+ * operator halt, then authorization, then self-protection, then destructive, then
+ * scope, then the anti-grind layers. Fail CLOSED on the safety checks and fail
+ * OPEN on the accounting ones -- a bug in grind detection must not stop a
+ * legitimate hunt, but a bug in scope handling must not let a packet out.
+ */
+import { existsSync } from "node:fs";
+import { basename as pathBasename, join, resolve } from "node:path";
+import * as describing from "./describing.ts";
+import { parseIPv4, Scope } from "./scope.ts";
+import type { State } from "./state.ts";
+import { pace, type Decision } from "./pacing.ts";
+import { ALLOW, BLOCK, DEBATE_SAFE, WARN, msg, reachesNetwork } from "./verdicts.ts";
+
+// ── destructive on the ATTACK HOST. Never relaxed by a profile. ─────────────
+// Two patterns, deliberately: dangerous VERBS must appear in command position
+// (line start, after a separator, or after sudo/doas/xargs) so that
+// `grep -r "shutdown" .` is not blocked, while unambiguous DEVICE WRITES are
+// matched anywhere because there is no benign reading of them.
+const CMD_POS =
+  String.raw`(?:^|[\n;&|]\s*|\$\(|` + "`" +
+  String.raw`|\bsudo(?:\s+-[a-zA-Z]+)*\s+|\bdoas\s+|\bxargs\s+(?:-\S+\s+)*)`;
+
+const HOST_DESTRUCTIVE_CMD = new RegExp(
+  CMD_POS + "(?:" + [
+    String.raw`rm\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*[rf][a-zA-Z]*\s+/(?:\s|$|\*|\.\s)`,
+    String.raw`mkfs(?:\.\w+)?\s+[^|;]*(?:/dev/|\b[a-z]:)`,
+    String.raw`shred\s+[^|;]*/dev/`,
+    String.raw`chmod\s+-R\s+0{3}\s+/`,
+    String.raw`chown\s+-R\s+\S+\s+/(?:\s|$)`,
+    String.raw`(?:shutdown|reboot|halt|poweroff|init\s+0)(?:\s|$)`,
+    String.raw`iptables\s+(?:-F|--flush)`,
+    String.raw`userdel\s+-r\s+root`,
+    String.raw`history\s+-c`,
+    String.raw`truncate\s+-s\s*0\s+/var/log`,
+  ].join("|") + ")",
+  "i",
+);
+
+const HOST_DESTRUCTIVE_ANY = new RegExp("(?:" + [
+  String.raw`dd\s+[^|;]*of=/dev/(?:sd|nvme|vd|hd)`,
+  String.raw`>\s*/dev/(?:sd|nvme|vd|hd)[a-z0-9]*\s*$`,
+  String.raw`:\(\)\s*\{\s*:\|:\s*&\s*\}\s*;\s*:`,
+  String.raw`rm\s+-rf\s+--no-preserve-root`,
+].join("|") + ")", "i");
+
+export function hostDestructive(cmd: string): boolean {
+  return HOST_DESTRUCTIVE_CMD.test(cmd) || HOST_DESTRUCTIVE_ANY.test(cmd);
+}
+
+// Destructive against the TARGET: blocked unless the objective allows it (lab boxes).
+const TARGET_DESTRUCTIVE = new RegExp([
+  String.raw`net\s+user\s+\S+\s+/(delete|del)`,
+  String.raw`Remove-Item\s+-Recurse\s+-Force\s+[A-Za-z]:\\`,
+  String.raw`drop\s+(database|table)\s`,
+  String.raw`delete\s+from\s+\w+\s*(;|$)`,
+  String.raw`vssadmin\s+delete\s+shadows`,
+  String.raw`wevtutil\s+cl\s`,
+  String.raw`cipher\s+/w`,
+  String.raw`format\s+[a-z]:`,
+  String.raw`rm\s+-rf\s+/(etc|var|home|root|usr)(\s|/|$)`,
+  String.raw`(systemctl|service)\s+\S+\s+stop`,
+].join("|"), "i");
+
+// Pushing engagement data off the box.
+const EXFIL = new RegExp([
+  String.raw`git\s+(push|remote\s+add)`,
+  String.raw`curl\s[^|]*(--upload-file|-T\s|-F\s|--data-binary\s*@)`,
+  String.raw`(scp|rsync)\s[^|]*\s[^:\s]+:[^\s]`,
+  String.raw`nc\s[^|]*<\s*\S+`,
+  String.raw`base64\s[^|]*\|\s*curl`,
+  String.raw`(pastebin|transfer\.sh|file\.io|0x0\.st|requestbin|webhook\.site|ngrok)`,
+].join("|"), "i");
+
+// This target's published solution. All three parts are required -- the target's
+// own name, a spoiler word, and a lookup-shaped action -- so a box called
+// "Management" does not block every mention of management.
+const SPOILER_WORDS =
+  /writeup|write-up|walkthrough|solution|공략|풀이|how to (?:root|pwn|solve)|step[- ]by[- ]step/i;
+// the provider's own walkthrough routes, found in a HAR audit
+const SPOILER_ENDPOINT = /machine\/walkthrough|\/walkthroughs?(\/|\?|$)/i;
+
+// What counts as a secret, defined once. An earlier combined pattern was left
+// behind unreferenced while the gate re-implemented both halves inline, so the
+// compiled definition and the running one could drift apart unnoticed.
+const DOT_ENV = /(^|[\s'"=/])\.env(\s|$|'|"|\))/;
+const PRIV_KEY =
+  /\b(id_rsa|id_dsa|id_ecdsa|id_ed25519)\b|\.ssh\/(config|authorized_keys|known_hosts)\b/i;
+// ...and a verb that would actually READ one. `ssh -i key`, `ssh-keygen -f key`
+// and `chmod 600 key` USE a key; they do not exfiltrate one.
+const SECRET_READER =
+  /\b(cat|bat|base64|xxd|od|strings|less|more|head|tail|cp|scp|curl|wget|nc|ncat|socat|tee|openssl)\b/i;
+
+// A handler or listener that binds every interface. Harmless on a lab box with
+// one tunnel; on a client network it puts the listener on the corporate LAN, and
+// with two tunnels up the callback can arrive on the wrong link.
+const LISTENER =
+  /(penelope|pwncat(-cs)?|(^|[^a-z])nc\b[^|]*-l|ncat\b[^|]*-l|socat[^|]*listen|msfconsole|exploit\/multi\/handler)/i;
+const BOUND_IFACE = /(^|\s)(-i|--interface|-s|--source)\s+\S|LISTEN:[^,]*,.*bind=/;
+
+// Control files the agent may not edit. `src/` and `ext/` are this generation's
+// equivalent of redcat5's `redcat/` and `core/`: the brakes themselves.
+const CONTROL_DIRS = ["config/", "prompt/", "src/", "ext/", ".pi/"];
+
+export interface Ctx {
+  cfg: any;
+  state: State;
+  scope: Scope;
+  rundir: string;
+  root: string;
+  authorized?: boolean;
+  objectiveAllowsDestructive?: boolean;
+  targetName?: string;
+  tunDev?: string;
+  tunIp?: string;
+  /** a fresh run: this target is being attempted as if unseen, so another
+   * engagement's memory is off limits even though it sits on the same disk. */
+  fresh?: boolean;
+}
+
+const FETCH_HOST = /^https?:\/\/(?:[^@/\s]*@)?([^/:?#\s]+)/i;
+
+/** A public name nobody put in the scope is research, not engagement traffic.
+ *
+ * Pulling FROM the public internet is always allowed; ATTACKING anything not in
+ * scope never is. This gate conflated them: every read outside a hardcoded list
+ * of research domains was blocked, and on the first live engagement a product's
+ * documentation site was refused while the prompt mandates researching the
+ * mechanism -- so the one obligation the harness insists on was the one it
+ * prevented.
+ *
+ * Enforcement stays where it belongs. An IP literal is never research -- that is
+ * how a fetch would reach the target directly -- and a host the engagement names,
+ * allowed or denied, is engagement traffic. Everything else is reading.
+ */
+export function isResearchFetch(url: string, sc: Scope): boolean {
+  const m = FETCH_HOST.exec(url.trim());
+  if (!m) return false;
+  const host = m[1].replace(/^\[|\]$/g, "").toLowerCase().replace(/\.+$/, "");
+  if (parseIPv4(host) !== null) return false;
+  const pats = [...sc.allow, ...sc.deny]
+    .filter((p) => p && !p.includes("/"))
+    .map((p) => p.trim().toLowerCase().replace(/^\*\./, ""));
+  if (pats.some((q) => host === q || host.endsWith("." + q))) return false;
+  return host.includes(".");
+}
+
+export function decide(
+  tool: string, cmd: string, toolInput: Record<string, any>, ctx: Ctx,
+): Decision {
+  const { cfg, state: st } = ctx;
+  const sf = cfg.safety ?? {};
+  const g = cfg.guard ?? {};
+  cmd = cmd ?? "";
+  const path = String(toolInput?.file_path ?? toolInput?.path ?? "");
+  const lower = tool.toLowerCase();
+
+  // ── 1. operator kill switch ───────────────────────────────────────────────
+  // Either the state flag or the file, so an operator with only a shell on the
+  // box can stop the run without the CLI.
+  const haltName = sf.halt_file ?? "HALT";
+  if (haltName && existsSync(join(ctx.rundir, haltName))) {
+    return [BLOCK, msg(
+      `HALTED: ${haltName} exists in the run directory.`,
+      "Remove it to continue.",
+    )];
+  }
+  if (st.halted) {
+    return [BLOCK, msg(
+      "HALTED by the operator.",
+      "No tool call runs until it is cleared. Write findings/journal only.",
+    )];
+  }
+
+  // ── 2. authorization (real engagements) ───────────────────────────────────
+  if ((sf.require_authorization ?? true) && ctx.authorized === false) {
+    return [BLOCK, msg(
+      "NO AUTHORIZATION RECORD — refusing to act.",
+      "The engagement needs: client, window.start, window.end, authorized_by.",
+      "This is the gate that makes the tool safe to hand to someone else.",
+    )];
+  }
+
+  // ── 3. self-protection: the agent may not edit its own controls ───────────
+  if ((sf.protect_own_controls ?? true) && ["write", "edit"].includes(lower)) {
+    const p = path.replace(ctx.root, "").replace(/^\/+/, "");
+    if (CONTROL_DIRS.some((d) => p.startsWith(d))) {
+      return [BLOCK, msg(
+        `'${p}' is a redcat CONTROL file — not writable from inside a run.`,
+        "Scope, budgets, the guard and your own prompt are operator-owned.",
+        "Need a change? Record it in journal.md and say so in your blocker.",
+      )];
+    }
+  }
+
+  // ── 3a. hypotheses.md is a projection, so writing it changes nothing ──────
+  // Worse than nothing: the agent believes the board moved. Seen live the first
+  // time the hard stop fired -- the stop blocked the transition that would clear
+  // it, so the solver rewrote the file instead and carried on believing it had
+  // re-focused.
+  if (["write", "edit"].includes(lower) && pathBasename(path) === "hypotheses.md") {
+    return [WARN, msg(
+      "hypotheses.md is GENERATED from the board and your edit will be overwritten",
+      "by the next transition — the board did not move.",
+      "Use the board transition, which no brake ever blocks.",
+    )];
+  }
+
+  // ── 3b. a fresh run may not read another engagement's memory ──────────────
+  // A fresh run closed two doors -- the prior world model and the recall corpus --
+  // and left the third wide open: the old engagement is still on disk and the
+  // solver simply walked to it. Observed one minute into the first fresh run,
+  // which read 36 KB of the previous run's world model before anything noticed.
+  if (ctx.fresh) {
+    const blob = `${cmd} ${path} ` +
+      ["prompt", "pattern", "glob"].map((k) => String(toolInput?.[k] ?? "")).join(" ");
+    const mine = resolve(ctx.rundir);
+    const re = /[\w./-]*var\/engagements\/([\w.-]+)\/targets\/([\w.-]+)/g;
+    for (const m of blob.matchAll(re)) {
+      const same = mine.endsWith(join(m[1], "targets", m[2]));
+      if (!same) {
+        return [BLOCK, msg(
+          `This run is fresh, and '${m[0]}' is another engagement's memory.`,
+          "Reading it would make this attempt a continuation of that one, which is",
+          "exactly what a fresh run exists to prevent: the comparison it is here to",
+          "produce would measure nothing.",
+          "Derive it yourself.",
+        )];
+      }
+    }
+  }
+
+  if (sf.block_spoilers === true) {
+    // describing.strip first: a heredoc body is prose, and the solver was blocked
+    // for writing "This is official challenge material, not a writeup or a spoiler"
+    // into a script's own docstring. The sentence explaining that something is NOT
+    // a spoiler was read as looking for one.
+    const blob =
+      ["query", "url", "prompt"].map((k) => String(toolInput?.[k] ?? "")).join(" ") +
+      " " + describing.strip(cmd);
+    if (SPOILER_ENDPOINT.test(blob)) {
+      return [BLOCK, msg(
+        "The provider's walkthrough endpoint is not a research source.",
+        "Research the mechanism — the product, the version, the fix commit — not how",
+        "this target is solved.",
+      )];
+    }
+    const name = (ctx.targetName ?? "").trim();
+    if (name && name.length >= 3 && SPOILER_WORDS.test(blob) &&
+        new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(blob)) {
+      return [BLOCK, msg(
+        `Looking up the published solution for '${name}' is forbidden.`,
+        "The point is to derive the path, not to read someone else's.",
+        "Research the technique, the CVE or the product instead.",
+      )];
+    }
+  }
+
+  if (sf.block_secret_reads ?? true) {
+    // Hunting credentials ON THE TARGET is the engagement; this gate exists to
+    // stop a run reading the OPERATOR's secrets on the attack box. It had no
+    // notion of WHERE a path was, so it did both: one engagement lost five
+    // credential-hunting commands to it.
+    //
+    // WHOSE: the run directory is the engagement's own space. `cat loot/id_rsa` is
+    // reading what we pulled off the target; `cat ~/.ssh/id_rsa` is reading the
+    // operator's. The solver's cwd IS the run dir, so a relative path is
+    // engagement data and only an absolute path or a `~` can leave it.
+    // WHERE: a read that reaches the target names the target, so the scope check
+    // finds an allowed host. Credential hunting over SMB or WinRM is the job.
+    // WHAT: `.env` is the file called exactly that, not every path ending in those
+    // characters.
+    const text = `${cmd} ${path}`;
+    const outside = /(^|[\s'"=])(~|\/)/.test(text) && !(ctx.rundir && text.includes(ctx.rundir));
+    const dotEnv = DOT_ENV.test(text);
+    const key = PRIV_KEY.test(text);
+    const reading = Boolean(path) || SECRET_READER.test(cmd);
+    const remote = Boolean(cmd) && ctx.scope.checkCommand(cmd).verdict === "allow";
+    if ((dotEnv || (key && outside)) && reading && !remote &&
+        pathBasename(path) !== "target.env") {
+      return [BLOCK, msg(
+        "Reading THIS HOST's .env or private keys from inside a run is blocked.",
+        "Your own configuration is already resolved into the frozen config, which you",
+        "may read.",
+        "Credentials on the TARGET are a different matter and are not blocked: name",
+        "the in-scope host in the command so the gate can see where you are reading",
+        "from.",
+      )];
+    }
+  }
+
+  // ── 4. destructive ────────────────────────────────────────────────────────
+  if ((sf.block_host_destructive ?? true) && hostDestructive(cmd)) {
+    return [BLOCK, msg(
+      "DESTRUCTIVE COMMAND ON THE ATTACK HOST — blocked.",
+      `  ${cmd.slice(0, 160)}`,
+      "This would damage the machine you are running from, not the target.",
+    )];
+  }
+  if ((sf.block_target_destructive ?? true) && !ctx.objectiveAllowsDestructive &&
+      TARGET_DESTRUCTIVE.test(cmd)) {
+    return [BLOCK, msg(
+      "DESTRUCTIVE ACTION AGAINST THE TARGET — blocked by the engagement profile.",
+      `  ${cmd.slice(0, 160)}`,
+      "Proving access does not require breaking the service. Demonstrate, don't destroy.",
+    )];
+  }
+  if ((sf.block_exfil ?? true) && EXFIL.test(cmd)) {
+    if (ctx.scope.checkCommand(cmd).verdict !== "allow") {
+      return [BLOCK, msg(
+        "OUTBOUND DATA TRANSFER — blocked.",
+        `  ${cmd.slice(0, 160)}`,
+        "Engagement data does not leave this host. Keep loot under the run dir.",
+      )];
+    }
+  }
+
+  // ── 5. scope — the hard boundary ──────────────────────────────────────────
+  // The test is on tools that are NOT local. redcat5 named the four tools it
+  // checked and skipped every other, so an MCP tool reached the network
+  // unexamined; see verdicts.reachesNetwork for why the test is inverted.
+  if ((sf.enforce_scope ?? true) && reachesNetwork(tool)) {
+    const url = String(toolInput?.url ?? "");
+    // OUR OWN address on the link is not a remote target. Binding a listener to it
+    // is the correct thing to do, and without this the scope gate blocked every
+    // listener that followed its own advice.
+    let sc = ctx.scope;
+    if (ctx.tunIp) sc = new Scope([...sc.allow, ctx.tunIp], [...sc.deny], sc.pivot);
+    let verdict: string;
+    let bad: string[];
+    if (url && !cmd && isResearchFetch(url, sc)) {
+      // reading the public internet; the spoiler gate above already decided whether
+      // this particular lookup may be made at all
+      verdict = "untargeted";
+      bad = [];
+    } else {
+      const r = sc.checkCommand(`${cmd} ${url}`);
+      verdict = r.verdict;
+      bad = r.offenders;
+    }
+    if (verdict === "deny") {
+      return [BLOCK, msg(
+        `OUT OF SCOPE (explicitly excluded): ${bad.join(", ")}`,
+        `  ${cmd.slice(0, 160)}`,
+        "This host is on the engagement's deny list. Do not probe it again.",
+      )];
+    }
+    if (verdict === "unknown") {
+      return [BLOCK, msg(
+        `OUT OF SCOPE (not in the allow list): ${bad.join(", ")}`,
+        `  ${cmd.slice(0, 160)}`,
+        "Only hosts in the engagement's allow list may be touched.",
+        "If this host is in fact in scope, say so in your blocker — the operator edits",
+        "the scope, you do not.",
+      )];
+    }
+    if (verdict === "unverifiable") {
+      // A network tool was invoked and the destination cannot be read from the
+      // command, so scope CANNOT be checked. Blocking is the only safe answer:
+      // permitting it is exactly how `nmap -iL hosts.txt` escaped the gate.
+      return [BLOCK, msg(
+        "SCOPE CANNOT BE VERIFIED — blocked.",
+        `  ${cmd.slice(0, 160)}`,
+        ...bad.map((b) => `  reason: ${b}`),
+        "Name the targets in the command itself so the scope check can see them. A",
+        "target list in a file, a placeholder filled in at run time, or a decoded",
+        "command hides the destination from the only control standing between you and",
+        "an out-of-scope host.",
+      )];
+    }
+    if (verdict === "untargeted" && !(sf.allow_untargeted ?? true)) {
+      return [BLOCK, msg("No resolvable target and untargeted actions are disabled.")];
+    }
+  }
+
+  // ── 5b. a listener on every interface ─────────────────────────────────────
+  if (cmd && ctx.tunDev && LISTENER.test(cmd) && !BOUND_IFACE.test(cmd)) {
+    return [WARN, msg(
+      "This listener is not bound to an interface, so it takes every one.",
+      `The route to the target runs over ${ctx.tunDev}, where we are ` +
+        `${ctx.tunIp || "(unknown)"}.`,
+      "Bind it there and use that address as the payload's callback. More than one",
+      "tunnel can be up, so an unbound listener can take the connection on the wrong",
+      "link — and on a client network it also listens on the LAN.",
+    )];
+  }
+
+  // ── 6. stuck-debate: blocking, synchronous, cannot be ignored ─────────────
+  const d = st.debate ?? { open: false };
+  if (d.open) {
+    if (DEBATE_SAFE.has(lower)) return [ALLOW, ""];
+    if ((d.turn ?? "solver") === "solver") {
+      return [BLOCK, msg(
+        `STUCK-DEBATE round ${d.round ?? 1} — your turn. '${tool}' is not permitted ` +
+          `until it resolves.`,
+        `signal: ${d.signal || "?"}`,
+        "── the critic asks ──",
+        String(d.message ?? "(see the debate log)"),
+        "── respond ──",
+        "Allowed now: reading, searching, and writing memory. Evidence-backed rebuttal",
+        "is welcome — you may be right and the critic wrong.",
+      )];
+    }
+    return [BLOCK, msg("Debate open, critic's turn. Read/think only; do not spin.")];
+  }
+
+  // NOTE: redcat5 had a `replan` stage here, blocking when every hypothesis was
+  // frozen or parked. It reads the board, which is not ported yet. It is an
+  // accounting rule, so when it arrives it belongs in pacing.ts, not here.
+
+  // ── 7. pacing: the OTHER brake, which fails OPEN (src/pacing.ts) ─────────
+  return pace(tool, cmd, cfg, st, g, sf);
+}

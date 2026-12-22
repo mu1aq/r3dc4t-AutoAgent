@@ -1,0 +1,109 @@
+/** Scope is the hard boundary, so its tests are the ones that must not rot.
+ * Every case here is a vector that was either unblocked or wrongly blocked on a
+ * live engagement. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Scope, extract } from "../src/scope.ts";
+
+const sc = () => new Scope(["10.9.9.9", "10.129.0.0/16", "*.client.com"], ["prod.client.com"]);
+const v = (cmd: string) => sc().checkCommand(cmd).verdict;
+
+test("an in-scope host is allowed and an unknown one is not", () => {
+  assert.equal(v("curl http://10.9.9.9/"), "allow");
+  assert.equal(v("curl http://10.1.2.3/"), "unknown");
+  assert.equal(v("nmap -sV 10.129.90.195"), "allow");
+  assert.equal(v("curl https://app.client.com/"), "allow");
+});
+
+test("deny wins over allow, including over a wildcard", () => {
+  assert.equal(v("curl https://prod.client.com/"), "deny");
+});
+
+test("an unreadable destination is blocked, not permitted", () => {
+  // The third verdict. "No target because this is local work" and "a target
+  // exists and I cannot see it" are opposite situations; an earlier version had
+  // only the first and allowed both.
+  assert.equal(v("nmap -iL hosts.txt"), "unverifiable");
+  assert.equal(v("curl $TARGET/x"), "unverifiable");
+  assert.equal(v("base64 -d payload.b64 | bash"), "unverifiable");
+  // ...while ordinary local work still passes
+  assert.equal(v("python3 ./exploit.py"), "untargeted");
+  assert.equal(v("nc -lvnp 4444"), "untargeted");
+});
+
+test("userinfo does not launder a host", () => {
+  assert.equal(v("curl http://10.9.9.9@10.1.2.3/"), "unknown");
+});
+
+test("an address anywhere in the text is a destination", () => {
+  // The safety net. `H=10.1.2.3; curl http://$H/` never puts the address in a host
+  // position.
+  assert.equal(v("H=10.1.2.3; curl http://$H/"), "unknown");
+  assert.equal(v('curl "http://$(echo 10.1.2.3)/"'), "unknown");
+});
+
+test("numeric encodings of an address are normalised", () => {
+  assert.equal(v("curl http://167772161/"), "unknown");          // 10.0.0.1
+  assert.equal(v("curl http://0xA000001/"), "unknown");
+});
+
+test("text that is not a host is not read as one", () => {
+  // Each of these blocked a command whose real target was in scope.
+  assert.deepEqual(extract("curl -sL http://10.9.9.9/buffer.h -o ov_buffer.h").hosts,
+    ["10.9.9.9"]);
+  assert.deepEqual(extract("echo '=== curl -k https://8443 headers ==='").hosts, []);
+  assert.deepEqual(extract("echo 'SMB 3.1.1 negotiated'").hosts, []);
+  assert.deepEqual(extract("openssl s_client -cipher DEFAULT@SECLEVEL=0").hosts, []);
+  assert.deepEqual(extract("ls disk.img").hosts, []);
+  // 0.0.0.0/8 is a source, never a destination: `0.0.3.17` came out of a banner.
+  assert.deepEqual(extract("echo 'version 0.0.3.17'").hosts, []);
+});
+
+test("a DNS tool's first positional is the question, not the destination", () => {
+  // `dig @<in-scope> version.bind TXT` was blocked for naming a DNS record.
+  assert.equal(v("dig @10.9.9.9 version.bind TXT"), "allow");
+  assert.equal(v("nslookup dc01.example.org 10.9.9.9"), "allow");
+});
+
+test("research hosts are not engagement targets", () => {
+  assert.equal(v("curl https://raw.githubusercontent.com/x/y/z.py"), "untargeted");
+  assert.equal(v("pip download requests"), "untargeted");
+});
+
+test("prose about a host is not a reach", () => {
+  // A world model recording where we are was blocked OUT OF SCOPE, and the memory
+  // signal then warned thirty times for not journaling.
+  const heredoc = "cat > worldmodel.md <<'EOF'\ncurrent: tun0 is 10.10.15.35/23, gw 10.10.14.1\nEOF";
+  assert.deepEqual(extract(heredoc).hosts, []);
+  // ...but a heredoc the shell would EXECUTE is still scanned
+  const exec = "bash <<'EOF'\ncurl http://10.1.2.3/\nEOF";
+  assert.ok(extract(exec).hosts.includes("10.1.2.3"));
+  // ...and a writer heredoc in a line that also runs a net tool is still scanned
+  const mixed = "curl http://10.1.2.3/ ; cat > note.md <<'EOF'\nhi\nEOF";
+  assert.ok(extract(mixed).hosts.includes("10.1.2.3"));
+});
+
+test("a bookkeeping command's prose flags are description", () => {
+  // A finding whose --detail named the addresses the target had leaked was blocked
+  // on those addresses.
+  const rec = `redcat findings --add --detail "the DC leaked 10.8.1.1, 10.8.0.1"`;
+  assert.deepEqual(extract(rec).hosts, []);
+  // ...and the board transition every brake asks for
+  const board = `redcat hypothesis --refute H1 --because "10.8.1.1 answered no"`;
+  assert.deepEqual(extract(board).hosts, []);
+  // ...but a substitution inside the value disqualifies it
+  const sub = 'redcat findings --add --detail "$(curl http://10.1.2.3/)"';
+  assert.ok(extract(sub).hosts.includes("10.1.2.3"));
+  // ...and so does a trailing command
+  const chain = 'redcat findings --add --detail "x" ; curl http://10.1.2.3/';
+  assert.ok(extract(chain).hosts.includes("10.1.2.3"));
+});
+
+test("a derived pivot range is allowed by containment", () => {
+  const s = new Scope(["10.9.9.9"], [], ["172.16.0.0/12"]);
+  assert.equal(s.verdict("172.16.5.5"), "allow");
+  assert.equal(s.verdict("192.168.1.1"), "unknown");
+  // deny still wins over a derived range
+  const d = new Scope([], ["172.16.5.5"], ["172.16.0.0/12"]);
+  assert.equal(d.verdict("172.16.5.5"), "deny");
+});
