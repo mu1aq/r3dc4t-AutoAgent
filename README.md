@@ -15,6 +15,17 @@ and can block it or rewrite its arguments. `tool_result` can rewrite what the
 model reads. `appendEntry` writes harness records into the session tree. That is
 the loop ownership redcat5 never had.
 
+## Read these first
+
+| Document | What it answers |
+|---|---|
+| [docs/goal.md](docs/goal.md) | what this is for, the thesis, how success is judged, the standing decisions |
+| [docs/pipeline.md](docs/pipeline.md) | the architecture, as diagrams |
+| [docs/gotchas.md](docs/gotchas.md) | the traps, each with the live failure that earned it |
+| [docs/checklist.md](docs/checklist.md) | the ordered work, with PORT / BUILD / IMPROVE on each item |
+| [docs/from-redcat5.md](docs/from-redcat5.md) | module by module: ported, missing, and what pi already supplies |
+| [docs/from-claude-code.md](docs/from-claude-code.md) | what the previous host gave that pi does not, and must be built |
+
 ## What is here
 
 | File | What it decides |
