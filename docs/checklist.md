@@ -491,6 +491,18 @@ target. These queries leave the attack host not at all.
       to the prompt.
 - [ ] **BUILD** per-source enable/disable, so a client engagement can run without
       the wiki while keeping the fact tables
+- [x] the image carries our code and NO content: the data is cloned on the machine
+      that runs `update`, from the original source. Shipping a mirror is
+      redistribution, and HackTricks has no LICENSE file in its repository.
+- [x] `kb/sources.tsv` carries each source's licence next to its clone URL,
+      checked rather than remembered: GPL-3.0, GPL-3.0, Apache-2.0, CC0-1.0, MIT,
+      GPL-2.0, and one with no licence file
+- [ ] **BUILD** record the knowledge base version alongside a report. A finding
+      that cites an exploit or a PoC cites a snapshot, and a report whose inputs
+      are unknown cannot be defended.
+- [ ] **BUILD** the exploit CODE tier is opt-in (`KB_EXPLOIT_CODE=1`, 278 MB) and
+      says so when asked for code it does not have, rather than answering "nothing
+      found" -- those lead to opposite next moves
 
 ## Phase 11 -- the capabilities the host used to supply
 

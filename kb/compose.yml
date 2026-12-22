@@ -15,7 +15,7 @@ services:
     # github.com tells github.com what is being researched; serving this on every
     # interface would hand the same thing to the network being tested.
     ports: ["127.0.0.1:8777:8777"]
-    volumes: ["kb-data:/data:ro"]
+    volumes: ["kb-data:/data:ro", "kb-src:/src:ro"]
     read_only: true
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
@@ -37,6 +37,10 @@ services:
     command: >
       sh -c "[ \"$$KB_REINDEX\" = 1 ] || /kb/build/fetch.sh /src;
              python3 /kb/build/index.py /src /data/kb.db"
+    environment:
+      # 1 adds the 278 MB of Exploit-DB exploit code. The CSV index is always
+      # fetched and is usually the answer on its own.
+      KB_EXPLOIT_CODE: "${KB_EXPLOIT_CODE:-0}"
 
 volumes:
   kb-data:

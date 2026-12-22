@@ -118,6 +118,25 @@ export default function (pi: ExtensionAPI) {
     Type.Object({ cve: Type.String({ description: "e.g. CVE-2024-23897" }) }),
     "/poc", ["cve"]);
 
+  tool(pi, "kb_exploit", "Exploit-DB",
+    "Exploit-DB by CVE, by platform and type, or by id: 47k entries with the CVE " +
+    "ids they name. Without code=1 you get the metadata, which is usually the " +
+    "answer -- does an exploit exist, for what platform, is it verified, which CVE. " +
+    "Reading the code is a deliberate second step: an exploit written for another " +
+    "build is how a live path gets buried under a false negative, so read it to " +
+    "understand what it assumes about the target before you run anything.",
+    Type.Object({
+      cve: Type.Optional(Type.String({ description: "e.g. CVE-2021-4034" })),
+      id: Type.Optional(Type.String({ description: "Exploit-DB id, e.g. 50689" })),
+      platform: Type.Optional(Type.String({ description: "linux, windows, multiple, php, ..." })),
+      type: Type.Optional(Type.String({ description: "local, remote, webapps, dos, shellcode" })),
+      q: Type.Optional(Type.String({ description: "words in the description" })),
+      code: Type.Optional(Type.Boolean({
+        description: "with id, return the exploit source instead of the metadata",
+      })),
+    }),
+    "/exploit", ["cve", "id", "platform", "type", "q", "code"]);
+
   tool(pi, "kb_payload", "Payload templates",
     "Reverse shell, bind shell and msfvenom templates with their placeholders " +
     "left in: {ip}, {port}, {shell}. Mechanics, which is what this is for -- " +

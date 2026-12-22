@@ -13,6 +13,7 @@ package index at build time.
 """
 from __future__ import annotations
 
+import csv
 import json
 import re
 import sqlite3
@@ -52,6 +53,20 @@ CREATE INDEX poc_cve ON poc(cve);
 -- payload templates, with their placeholders left in
 CREATE TABLE payload(kind TEXT, name TEXT, command TEXT, meta TEXT);
 CREATE INDEX payload_kind ON payload(kind);
+
+-- Exploit-DB. The CSV is the index and is small; the 278 MB of exploit CODE is a
+-- second tier, fetched only with KB_EXPLOIT_CODE=1 and served from the source
+-- volume by path rather than copied into this database. Code is not prose: putting
+-- it in the full-text index buys noise, so only the description is searchable.
+CREATE TABLE exploit(
+  id TEXT PRIMARY KEY, path TEXT, description TEXT, published TEXT, author TEXT,
+  type TEXT, platform TEXT, port TEXT, verified INT, codes TEXT, tags TEXT,
+  has_code INT
+);
+CREATE INDEX exp_platform ON exploit(platform);
+CREATE INDEX exp_type ON exploit(type);
+CREATE TABLE exploit_code(code TEXT, exploit_id TEXT);
+CREATE INDEX expcode_code ON exploit_code(code);
 
 -- vulnerable and malicious drivers
 CREATE TABLE driver(name TEXT, category TEXT, sha256 TEXT, detail TEXT, doc_id TEXT);
@@ -237,6 +252,50 @@ def load_revshells(con, root: Path) -> int:
     return n
 
 
+CVE_IN_CODES = re.compile(r"CVE-\d{4}-\d{4,7}", re.I)
+
+
+def load_exploitdb(con, root: Path) -> int:
+    """Exploit-DB's own index, plus the CVE ids it already carries.
+
+    `codes` holds CVE and OSVDB references, which is the join this source exists
+    for: a version lookup becomes "which exploits name this CVE", and the answer
+    sits next to PoC-in-GitHub's answer for the same id.
+    """
+    n = 0
+    for name, kind in (("files_exploits.csv", "exploit"),
+                       ("files_shellcodes.csv", "shellcode")):
+        p = root / name
+        if not p.exists():
+            continue
+        with p.open(newline="", encoding="utf-8", errors="replace") as fh:
+            for row in csv.DictReader(fh):
+                eid = (row.get("id") or "").strip()
+                if not eid:
+                    continue
+                rel = (row.get("file") or "").strip()
+                has_code = 1 if (root / rel).exists() else 0
+                con.execute("INSERT OR REPLACE INTO exploit VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (
+                    eid, rel, row.get("description"), row.get("date_published"),
+                    row.get("author"), row.get("type") or kind, row.get("platform"),
+                    row.get("port"), 1 if (row.get("verified") or "") == "1" else 0,
+                    row.get("codes"), row.get("tags"), has_code))
+                for code in CVE_IN_CODES.findall(row.get("codes") or ""):
+                    con.execute("INSERT INTO exploit_code VALUES(?,?)",
+                                (code.upper(), eid))
+                # One short searchable document per exploit: the description and
+                # the metadata, never the code.
+                add_doc(con, f"exploitdb:{eid}", "exploitdb",
+                        row.get("description") or eid, rel,
+                        f"{row.get('description')}\n"
+                        f"platform={row.get('platform')} type={row.get('type') or kind} "
+                        f"port={row.get('port')} author={row.get('author')}\n"
+                        f"codes={row.get('codes')} tags={row.get('tags')}\n"
+                        f"file={rel} verified={row.get('verified')}")
+                n += 1
+    return n
+
+
 LOADERS = {
     "hacktricks": load_hacktricks,
     "gtfobins": load_gtfobins,
@@ -244,6 +303,7 @@ LOADERS = {
     "loldrivers": load_loldrivers,
     "pocingithub": load_poc,
     "revshells": load_revshells,
+    "exploitdb": load_exploitdb,
 }
 
 

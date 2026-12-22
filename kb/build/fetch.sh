@@ -10,14 +10,26 @@ DEST=${1:-/src}
 mkdir -p "$DEST"
 
 fetch() {
-  id=$1 repo=$2 branch=$3 pattern=$4
-  echo "== $id ($repo@$branch, $pattern)"
+  id=$1 repo=$2 branch=$3 patterns=$4
+  # A bare owner/name is github; anything with a scheme is cloned as given, which
+  # is how exploitdb comes from gitlab without a second code path.
+  case "$repo" in
+    *://*) url=$repo ;;
+    *)     url="https://github.com/$repo.git" ;;
+  esac
+  echo "== $id ($url@$branch, $patterns)"
   rm -rf "$DEST/$id"
   git clone --depth 1 --single-branch --no-tags --branch "$branch" \
-            --filter=blob:none --sparse "https://github.com/$repo.git" "$DEST/$id"
+            --filter=blob:none --sparse "$url" "$DEST/$id"
   # --no-cone, because the selection is by EXTENSION and cone mode only takes
   # directories. A driver sample or a wiki image is never fetched this way.
-  git -C "$DEST/$id" sparse-checkout set --no-cone "$pattern"
+  # Unquoted on purpose: a source may name several patterns, and exploitdb names
+  # two CSVs plus, when KB_EXPLOIT_CODE=1, the 278 MB of exploit code itself.
+  if [ "$id" = exploitdb ] && [ "${KB_EXPLOIT_CODE:-0}" = 1 ]; then
+    patterns="$patterns /exploits/** /shellcodes/**"
+  fi
+  # shellcheck disable=SC2086
+  git -C "$DEST/$id" sparse-checkout set --no-cone $patterns
   rm -rf "$DEST/$id/.git"
   du -sh "$DEST/$id"
 }

@@ -13,6 +13,7 @@ full-text index, served over loopback, queried as tools.
   magicsword-io/LOLDrivers          drivers known to be vulnerable or malicious
   nomi-sec/PoC-in-GitHub            CVE -> public proof-of-concept repositories
   0dayCTF/reverse-shell-generator   payload templates, placeholders left in
+  exploit-database/exploitdb        47k exploits and the CVE ids they name
 ```
 
 ## Manage it
@@ -54,8 +55,10 @@ wanted. Each is cloned `--depth 1 --single-branch --no-tags --filter=blob:none
   LOLBAS                2.2 MB  small     254 binaries, 501 capabilities
   GTFOBins              1.2 MB  small     478 binaries, 731 capabilities
   reverse-shell-gen     1.1 MB  small     134 templates
+  exploitdb (index)     --      10 MB     47776 exploits, 31k CVE links
+  exploitdb (code)      --      278 MB    opt-in: KB_EXPLOIT_CODE=1
   ----------            ---     -------   -------
-  image 61 MB, index 71 MB, source cache ~90 MB, nothing outside docker volumes
+  image 61 MB, index 110 MB, source cache ~90 MB, nothing outside docker volumes
 ```
 
 The checkout is thrown away after indexing: `rm -rf /tmp/src` is part of the
@@ -76,6 +79,47 @@ Two reasons, and the second is the one that matters on a client.
   researched and therefore what is suspected about the target. These queries
   leave no trace outside the attack host. That is also why the service binds to
   127.0.0.1 and not to every interface.
+```
+
+## Licence and provenance -- read this before shipping it to anyone
+
+Checked against each repository rather than remembered:
+
+```
+  SOURCE                            LICENCE
+  ------                            -------
+  GTFOBins                          GPL-3.0
+  LOLBAS                            GPL-3.0
+  LOLDrivers                        Apache-2.0
+  PoC-in-GitHub                     CC0-1.0
+  reverse-shell-generator           MIT
+  exploit-database/exploitdb        GPL-2.0
+  HackTricks                        NO LICENSE FILE in the repository
+```
+
+That last line is the one that matters for a product. GitHub's licence API reports
+none, so the terms are whatever the project states elsewhere, and the project has
+historically published under a NonCommercial Creative Commons licence.
+Redistributing that content inside a product sold to someone is a question for a
+lawyer, not for this file.
+
+The architecture already answers it, and this is the second reason for the shape
+rather than a coincidence: **the image contains our code and no content.** The
+fetch, the indexer and the server are ours; every byte of knowledge is cloned on
+the machine that runs `update`, from the original source, by the operator who runs
+it. Shipping this to a pentest firm ships a fetcher, exactly as `apt install
+exploitdb` ships a package that pulls from Exploit-DB rather than a copy of it.
+
+Two consequences to keep:
+
+```
+  NEVER BAKE THE DATA INTO THE IMAGE.  It would be convenient and it would turn a
+  fetcher into a redistribution. The data lives in a named volume for this reason
+  as much as for the refresh cadence.
+
+  KEEP sources.tsv HONEST.  It carries the licence of every source next to the
+  clone URL, so the question is answerable without re-deriving it. A source whose
+  licence is unclear is marked as unclear.
 ```
 
 ## The doctrine, and how this does not break it
@@ -113,6 +157,11 @@ whole system is built to avoid, and no amount of local indexing changes that.
   /poc?cve=CVE-2024-23897       public PoC repositories, most-starred first
   /payload?kind=&os=&name=      payload templates
   /driver?name=                 LOLDrivers by name or SHA256
+  /exploit?cve=&id=&platform=&type=&q=&code=
+                                Exploit-DB. Metadata by default; `id` with
+                                `code=1` returns the source, and says plainly
+                                when the code tier was not fetched rather than
+                                answering "nothing found".
   /stats                        what is indexed
   /healthz
 ```

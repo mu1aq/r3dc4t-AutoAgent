@@ -91,6 +91,57 @@ Three tiers, and the third one is the product.
 
 Measure before tuning. Add the metric before the mechanism it would justify.
 
+## A product, and what that adds
+
+The stated goal is a thing a penetration-testing firm could be handed and use on
+their clients. That is not the same as a thing that works, and it adds
+requirements that no capability metric covers.
+
+```
+  SELF-CONTAINED        It may not depend on what happens to be installed on the
+                        operator's box. exploitdb is already at
+                        /usr/share/exploitdb on a Kali host and the knowledge
+                        base deliberately does not use it: a product that works
+                        on one machine and not the next is a script.
+
+  LICENCE-CLEAN         Shipping a mirror of someone's content is
+                        redistribution. kb/ ships a FETCHER -- our code, no
+                        content -- and the data is cloned on the customer's
+                        machine from the original source. HackTricks has no
+                        LICENSE file in its repository, which is exactly why the
+                        distinction is load-bearing. kb/sources.tsv carries the
+                        licence of every source next to its clone URL.
+
+  PER-CLIENT DELETABLE  A firm holds several clients' data at once and must be
+                        able to delete one client's engagement completely. The
+                        run directory is the unit, which is why nothing may be
+                        written outside it; "delete that path and nothing
+                        remains" is a contractual property, not tidiness.
+
+  DEFENSIBLE OUTPUT     Every finding carries the evidence that proves it, the
+                        report names the scope entered by derivation, and the
+                        run states what it left on their machines. A claim a
+                        client cannot check is a claim they should not pay for.
+
+  ATTRIBUTABLE TRAFFIC  Egress. The firm's client, and the firm's own blue team,
+                        must be able to match what they saw to what was
+                        authorised. This is the one gap that makes the current
+                        state unusable on a client rather than merely imprecise.
+
+  REPRODUCIBLE ENOUGH   The model, the configuration and the knowledge base
+                        version that produced a report are recorded with it.
+                        Two runs of a model will differ; a report whose inputs
+                        are unknown cannot be defended at all.
+
+  HANDOVER              A second operator picks the engagement up from the run
+                        directory, and a second engineer picks the codebase up
+                        from docs/. Both are already decisions here.
+```
+
+None of those is new work bolted on: they are the reason the run directory is
+Phase 1, the report is a phase of its own, and egress is on the list rather than
+dismissed as a lab's irrelevance.
+
 ## Standing decisions
 
 The operator set these. They are not open questions and they outrank a tidier
