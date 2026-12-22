@@ -24,11 +24,30 @@ import { inNetwork, normalizeNumericHost, parseIPv4 } from "./ip.ts";
 import { NET_TOOLS } from "./nettools.ts";
 import { basename, split } from "./shlex.ts";
 
-// flags whose VALUE is a file holding the real target list
+// Flags whose VALUE is a file holding the real target list. Unambiguous
+// everywhere, so they apply whatever the tool is.
 const TARGET_FILE_FLAGS = new Set([
   "-il", "--target-file", "--targets", "--host-file", "--hosts-file",
   "--infile", "--file", "--url-file", "--list",
 ]);
+
+// ...and the ones that mean a target file to ONE tool and something else to
+// another. This is the whole of the per-tool knowledge the gate needs: not a
+// compiled archive of every tool's help, six lines for the flags that are
+// genuinely overloaded. `-l` is a target list to the ProjectDiscovery tools, a
+// LISTEN flag to nc and ncat, and a login name to hydra, so it cannot be global
+// in either direction.
+const TARGET_FILE_FLAGS_BY_TOOL: Record<string, string[]> = {
+  httpx: ["-l", "-list"],
+  nuclei: ["-l", "-list"],
+  katana: ["-list"],
+  dnsx: ["-l", "-list"],
+  naabu: ["-l", "-list"],
+  subfinder: ["-dL", "-list"],
+  hydra: ["-M"],
+  medusa: ["-H"],
+  masscan: ["-iL"],
+};
 
 // flags whose value is a host / url / cidr.
 // Only flags whose value is unambiguously a host. `-u` is user:pass in curl,
@@ -53,11 +72,28 @@ const DNS_AT_ONLY = new Set(["dig", "kdig", "delv"]);
 // Only these two are in common use, and neither is a resolvable name.
 const AT_PARAMS = new Set(["seclevel", "strength", "security_level"]);
 
+// Flags whose value is NEVER a destination, whatever tool is running.
+//
+// This list used to carry `-d`, and `-d` means data to curl and DOMAIN to
+// subfinder -- so `subfinder -d evil.com` had its only destination skipped and
+// resolved to `untargeted`, which is allowed. The rule now is the other way
+// round: a flag not named here has its value tested as a host like any other
+// token, and `isHostlike` in strict mode throws out everything that is not an
+// address, a CIDR, a dotted FQDN or a scope match. A wordlist path, a port list,
+// a password and a JSON body all fail that test on their own, so the list only
+// needs the flags whose value could PASS it and still not be a destination.
+//
+// Fail closed by default, relax on evidence: an entry belongs here once a real
+// command was wrongly blocked, and not before.
 const SKIP_VALUE_FLAGS = new Set([
-  "-o", "-oa", "-on", "-og", "-ox", "-w", "--wordlist", "-p", "--port",
-  "--ports", "-e", "-i", "--key", "--password", "-pw", "--user", "-user",
-  "--username", "-d", "--data", "--output", "--out", "-f", "--format",
+  // output paths, which can look like names
+  "-o", "-oa", "-on", "-og", "-ox", "--output", "--out",
+  // credentials and identities, which can contain dots
+  "--user", "-user", "--username", "--password", "-pw", "--key",
+  // openssl tuning, whose values are dotted words
   "-cipher", "--cipher", "-ciphersuites", "--ciphers", "-curves", "-sigalgs",
+  // formats and certificate names
+  "-f", "--format",
 ]);
 
 // Indirection that hides the destination entirely.
@@ -131,7 +167,12 @@ const FILE_EXT_RE = new RegExp(
     String.raw`lst|dic|rule|nse|c|cpp|go|rs|java|rb|pl|ps1|bat|vbs|` +
     String.raw`h|hpp|hxx|cxx|o|obj|asm|patch|diff|lock|sql|jar|war|apk|deb|` +
     String.raw`rpm|whl|pyc|class|ko|elf|dmp|nmap|gnmap|dat|raw|csr|der|jks|` +
-    String.raw`p7b|pfx|keytab|pub|sig|asc|md5|sha1|sha256|cap|nessus|xsl)$`,
+    String.raw`p7b|pfx|keytab|pub|sig|asc|md5|sha1|sha256|cap|nessus|xsl|` +
+    // Encoded and dumped artefacts this work produces. `payload.b64` was read as
+    // a host, so `base64 -d payload.b64 | bash` was blocked as OUT OF SCOPE on a
+    // filename instead of as a hidden destination -- still blocked, wrong reason,
+    // and the reason is what the model is told.
+    String.raw`b64|enc|reg|eml|mbox|jsonl|ndjson|sqlite3|dump|bak2|part)$`,
 );
 
 /** Research and package hosts are never engagement targets. A fixed list means
@@ -297,17 +338,28 @@ export function extract(command: string, scopePats: string[] = []): Extracted {
   }
 
   let netSeen = false;
+  // The command WORD, for the per-tool flag table. The first token of the
+  // segment, or the most recent net tool seen -- `proxychains4 httpx -l x` runs
+  // httpx, and the flag belongs to it.
+  let toolWord = toks.length > 0 ? basename(toks[0]) : "";
   let i = 0;
   while (i < toks.length) {
     const t = toks[i];
     const base = basename(t);
     if (NET_TOOLS.has(base)) {
       netSeen = true;
+      toolWord = base;
+      i += 1;
+      continue;
+    }
+    if (base in TARGET_FILE_FLAGS_BY_TOOL) {
+      toolWord = base;
       i += 1;
       continue;
     }
     const low = t.toLowerCase();
-    if (TARGET_FILE_FLAGS.has(low) ||
+    const perTool = (TARGET_FILE_FLAGS_BY_TOOL[toolWord] ?? []).map((f) => f.toLowerCase());
+    if (TARGET_FILE_FLAGS.has(low) || perTool.includes(low) ||
         (low.startsWith("-") && ["il", "targetfile"].includes(low.replace(/^-+/, "")))) {
       const val = i + 1 < toks.length ? toks[i + 1] : "";
       why.push(
@@ -327,6 +379,13 @@ export function extract(command: string, scopePats: string[] = []): Extracted {
       continue;
     }
     if (netSeen && !t.startsWith("-")) add(t, true);
+    // A tool this list has never heard of is the normal case -- 30 of the net
+    // tools installed on the box that found this were absent from NET_TOOLS,
+    // including every Kali impacket wrapper, because the list names psexec.py
+    // and the package installs impacket-psexec. So a POSITIONAL that is already
+    // an address, a CIDR or a dotted FQDN counts wherever it appears:
+    // `sslscan dc01.evil.com:443` had no destination at all.
+    if (!t.startsWith("-") && !NET_TOOLS.has(base)) add(t, true);
     // a token matching a scope pattern is always a host, wherever it appears
     if (!t.startsWith("-")) {
       const c = clean(t);

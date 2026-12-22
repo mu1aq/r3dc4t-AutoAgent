@@ -23,4 +23,25 @@ export const NET_TOOLS = new Set([
   "swaks", "sendemail", "xfreerdp", "rdesktop", "impacket-smbclient",
   "chisel", "ligolo-ng", "ligolo-proxy", "ligolo-agent", "proxychains",
   "proxychains4", "proxytunnel", "iodine", "dnscat2",
+  // The names a Kali box actually installs. The list above carries `psexec.py`
+  // and the package installs `impacket-psexec`, so 30 of the net tools present
+  // on the machine that found this were absent from here. A missing name no
+  // longer loses a dotted destination -- a positional that is already an address
+  // or an FQDN counts whatever the tool is called -- but it still loses a
+  // single-label host that only a scope pattern would recognise.
+  "impacket-psexec", "impacket-wmiexec", "impacket-smbexec", "impacket-atexec",
+  "impacket-dcomexec", "impacket-secretsdump", "impacket-getuserspns",
+  "impacket-getnpusers", "impacket-getadusers", "impacket-getst",
+  "impacket-mssqlclient", "impacket-rpcdump", "impacket-samrdump",
+  "impacket-lookupsid", "impacket-ntlmrelayx", "impacket-ticketer",
+  "impacket-goldenpac", "impacket-addcomputer",
+  "certipy", "certipy-ad", "pywhisker", "targetedkerberoast", "bloodyad",
+  "responder", "mitm6", "pwncat-cs", "penelope",
+  // ProjectDiscovery, and the web surface in general
+  "httpx", "subfinder", "naabu", "katana", "dnsx", "gau", "waybackurls",
+  "amass", "wafw00f", "whatweb", "testssl.sh", "sslscan", "sslyze",
+  // service-specific probes
+  "smtp-user-enum", "odat", "oscanner", "tnscmd10g", "ike-scan", "nbtscan",
+  "arp-scan", "netdiscover", "ldapsearch-ad", "adidnsdump", "pth-winexe",
+  "winexe", "smbpasswd", "rpcinfo", "nmblookup",
 ]);

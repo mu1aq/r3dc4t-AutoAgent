@@ -137,3 +137,42 @@ test("a UNC path names a host, including when it is a name", () => {
   assert.deepEqual(extract(String.raw`net use Z: \\fileserver.client.com\data`).hosts,
     ["fileserver.client.com"]);
 });
+
+test("an unknown tool does not lose a destination that is already an address", () => {
+  // 30 of the net tools installed on the machine that found this were absent
+  // from NET_TOOLS, including every Kali impacket wrapper: the list names
+  // psexec.py and the package installs impacket-psexec. A positional that is
+  // already an address, a CIDR or a dotted FQDN now counts whatever the command
+  // is called.
+  assert.equal(v("sslscan dc01.evil.com:443"), "unknown");
+  assert.equal(v("some-tool-nobody-declared 10.1.2.3"), "unknown");
+  assert.equal(v("sslscan 10.9.9.9:443"), "allow");
+});
+
+test("a flag's value is a host candidate unless the flag is named as not one", () => {
+  // The skip list carried `-d`, which is DATA to curl and DOMAIN to subfinder, so
+  // `subfinder -d evil.com` had its only destination skipped and resolved to
+  // untargeted -- allowed. The default is inverted: strict isHostlike throws out
+  // wordlists, ports, passwords and JSON bodies on their own.
+  assert.equal(v("subfinder -d evil.com -silent"), "unknown");
+  // the same flag, an in-scope domain: `*.client.com` covers client.com itself
+  assert.equal(v("subfinder -d client.com -silent"), "allow");
+  assert.equal(v('curl -d "{\\"a\\":\\"b\\"}" http://10.9.9.9/'), "allow");
+  assert.equal(v("hydra -P rockyou.txt -l admin 10.9.9.9 ssh"), "allow");
+  assert.equal(v("nmap -p 80,443 10.9.9.9"), "allow");
+  assert.equal(v("ffuf -w /usr/share/seclists/x.txt -u http://10.9.9.9/FUZZ"), "allow");
+  assert.equal(v("nmap -oA scan 10.9.9.9"), "allow");
+  assert.equal(v("sshpass -p hunter2 ssh user@10.9.9.9"), "allow");
+});
+
+test("an overloaded flag needs per-tool knowledge, and only six lines of it", () => {
+  // `-l` is a target LIST to the ProjectDiscovery tools, a LISTEN flag to nc, and
+  // a login name to hydra. It cannot be global in either direction.
+  assert.equal(v("httpx -l hosts.txt -silent"), "unverifiable");
+  assert.equal(v("nuclei -l targets.txt -t cves/"), "unverifiable");
+  assert.equal(v("proxychains4 httpx -l hosts.txt"), "unverifiable");
+  assert.equal(v("nc -l -p 4444"), "untargeted");
+  assert.equal(v("ncat -lvnp 4444"), "untargeted");
+  assert.equal(v("hydra -l admin -P rockyou.txt 10.9.9.9 ssh"), "allow");
+  assert.equal(v("hydra -M targets.txt -l admin -P rock.txt ssh"), "unverifiable");
+});
