@@ -249,7 +249,75 @@ per target.
       sweep as if it were one host, and it misses ten times the load on one host
       arriving from ten workers. Make it per asset.
 
-## Phase 5 -- the prompt, which IS the solving pipeline
+## Phase 5 -- shells other than bash
+
+[dialects.md](dialects.md) is the design. Two shells are in play and the harness
+conflates them: pi's `bash` tool on the attack host, which is assumed Linux and
+never says so, and whatever the TARGET answers -- PowerShell 5.1 or 7, cmd, bash,
+sh, zsh over a BSD userland, busybox on an appliance.
+
+The safety half of this is CLOSED (see `test/scope.test.ts`): six Windows ways of
+hiding a destination returned `untargeted`, which is allowed, while their POSIX
+counterparts returned `unverifiable`, which is blocked. The rest is open.
+
+- [ ] **BUILD** the dialect is a property of the CHANNEL, not of the asset. The
+      same Windows host answers PowerShell over WinRM, cmd through an SMB exec,
+      and either through a web shell.
+- [ ] **BUILD** detect, do not ask: the first command through a new channel
+      establishes the dialect from its answer. `echo $0`, `$PSVersionTable` and
+      `ver` are cheap and unambiguous.
+- [ ] **BUILD** a channel record: asset + how we reach it + which dialect it
+      answers + which vantage it is from. The asset map already needs the first
+      and the last; the dialect belongs on the same record.
+- [ ] **BUILD** every classify rule, destructive pattern and indirection form
+      carries the dialect it applies to. A rule with no dialect claims to be
+      universal, and `permission denied` already proved what happens when a rule
+      fires where it does not belong.
+- [ ] the gate stays dialect-BLIND where it must: scope extraction recognises a
+      destination in any dialect, union and never selection, because an
+      unrecognised dialect is a gap in the only control between the model and the
+      network. Breadth for safety, precision for measurement -- a rule firing in
+      the wrong dialect produces a wrong number, which is worse than no number.
+- [ ] **IMPROVE** the tokenizer. `src/shlex.ts` is POSIX word splitting, right for
+      the attack host and wrong for target-side text: PowerShell escapes with a
+      backtick, takes `''` as an escaped quote inside a literal string, and has
+      `$( )`, `@( )` and `&{ }`; cmd escapes with `^` and expands `%VAR%` and
+      `!VAR!`.
+- [ ] **IMPROVE** Windows and macOS tooling failures are classified. `is not
+      recognized as an internal or external command`, `The term '...' is not
+      recognized as the name of a cmdlet`, `CategoryInfo`,
+      `FullyQualifiedErrorId`. Today they exit 0 with output and land in
+      `ran-clean` -- counted as an experiment that ran, which is the measurement
+      defect the evidence axis exists to prevent, reintroduced on the other
+      platform.
+- [ ] **IMPROVE** Windows refusals are classified: `Access to the path ... is
+      denied`, `UnauthorizedAccessException`, cmd's `Access is denied.`
+- [ ] **IMPROVE** Windows and macOS surface labels. `Get-ChildItem`,
+      `whoami /priv`, `reg query`, `wmic`, `Get-ADUser`, `Get-LocalGroupMember`
+      match nothing and land in `other`, and `other` is SUBTRACTED before
+      complexity is scored -- so a Windows post-exploitation phase scores LOW
+      complexity and gets the SMALLEST per-hypothesis budget. Identical to the
+      Linux privilege-escalation defect that was already found and fixed, unfixed
+      on the other side.
+- [ ] **IMPROVE** the prose exemption covers the other dialects: PowerShell's
+      here-string `@" ... "@`, and `Set-Content` / `Out-File` / `Add-Content` as
+      writers. Today a here-string body is scanned as if it were commands.
+- [ ] **IMPROVE** macOS destructive forms. `TARGET_DESTRUCTIVE` has Windows ones
+      and no Darwin ones: `diskutil eraseDisk`, `rm -rf /System/Volumes/Data`,
+      `launchctl unload`, `spctl --master-disable`.
+- [ ] **BUILD** a `no-interactive-host` class separate from `no-pty`. The Windows
+      case is not a PTY problem and the fix is different -- Enter-PSSession, a
+      proper WinRM channel, or ConPTY -- so folding it in would name the wrong
+      remedy.
+- [ ] **BUILD** path comparison that resolves backslashes, drive letters, UNC
+      roots, 8.3 short names and case-insensitive filesystems. The control-file
+      check and the Phase 1 containment check compare POSIX prefixes, which is
+      decorative on anything but Linux.
+- [ ] **PORT** declare the attack host assumption. `HOST_DESTRUCTIVE` is correct
+      for Linux and for nothing else; that is a standing assumption and it has
+      never been written down.
+
+## Phase 6 -- the prompt, which IS the solving pipeline
 
 `prompt/system.md` was 296 lines and it is not documentation: it is the nine-stage
 loop the agent runs. [solving-loop.md](solving-loop.md) describes it. redcat6
@@ -287,9 +355,9 @@ only path to done).
 - [ ] **PORT** ORIENT + the memory contract -- waits on `worldmodel.md`,
       `journal.md`, `recall.md` existing at all
 - [ ] **PORT** HYPOTHESIZE and the ranking formula -- waits on Phase 2
-- [ ] **PORT** RESEARCH -- waits on a web tool; pi has none (Phase 9)
+- [ ] **PORT** RESEARCH -- waits on a web tool; pi has none (Phase 10)
 - [ ] **PORT** "run independent work in parallel" -- waits on sub-agents and a
-      background shell (Phase 9). Writing it before they exist asks for something
+      background shell (Phase 10). Writing it before they exist asks for something
       the agent cannot do.
 - [ ] **PORT** DECIDE -- the brakes behind it are ported but inert without a board
 - [ ] **IMPROVE** MEASURE COMPLEXITY: `pacing.budget()` reads
@@ -327,10 +395,10 @@ mapping the labels against ATT&CK is what exposed the holes.
 - [ ] **BUILD** surface x tactic x verdict-reached as a report axis
 - [ ] Defense Evasion and Impact stay ABSENT. Standing decisions, not gaps: an
       authorised test should look like what the client agreed to, and destructive
-      actions are blocked. The related real gap is egress (Phase 11), which is about
+      actions are blocked. The related real gap is egress (Phase 12), which is about
       attributable infrastructure rather than hiding.
 
-## Phase 6 -- the critic, which must fail closed
+## Phase 7 -- the critic, which must fail closed
 
 `state.debate` is read by `decide()` and never opened.
 
@@ -342,10 +410,10 @@ mapping the labels against ATT&CK is what exposed the holes.
       against them.
 - [ ] **IMPROVE** run it in-process with `ctx.modelRegistry.streamSimple` instead
       of a tmux sidecar, and record its cost with `appendUsage`
-- [ ] **BUILD** the verifier as the first sub-agent (see Phase 9): on the measured
+- [ ] **BUILD** the verifier as the first sub-agent (see Phase 10): on the measured
       run it returned REJECT on a negative result and was right
 
-## Phase 7 -- what "done" means, and the deliverable
+## Phase 8 -- what "done" means, and the deliverable
 
 - [ ] **PORT** `objective`: flags, access, coverage, report
 - [ ] **IMPROVE** merge the engagement's own objective into the frozen config.
@@ -364,7 +432,7 @@ mapping the labels against ATT&CK is what exposed the holes.
 - [ ] **BUILD** "surface x effort x whether a verdict was reached" as a first-class
       report section
 
-## Phase 8 -- the queries
+## Phase 9 -- the queries
 
 The session tree is already the append-only stream, so this is a reader over it,
 not a second log.
@@ -379,7 +447,7 @@ not a second log.
       supplied, and tier 2 scored only profiles whose name began with `pentest`,
       so a stranger's own profile scored in no tier at all
 
-## Phase 9 -- the capabilities the host used to supply
+## Phase 10 -- the capabilities the host used to supply
 
 See [from-claude-code.md](from-claude-code.md). All three are buildable with pi's
 own primitives and all three are on the path to "fast", not just "governed".
@@ -395,11 +463,11 @@ own primitives and all three are on the path to "fast", not just "governed".
 - [ ] **IMPROVE** make a poll and a kill cheap enough not to trip the rate and
       repeat brakes -- a brake that fires on its own bookkeeping is the deadlock
       pattern again
-- [ ] **BUILD** parallel hypotheses over `ctx.fork`. Needs Phase 2 and Phase 8:
+- [ ] **BUILD** parallel hypotheses over `ctx.fork`. Needs Phase 2 and Phase 9:
       without a board there is nothing to fork on, and without the queries there
       is no way to show it helped.
 
-## Phase 10 -- the platform and the operating system
+## Phase 11 -- the platform and the operating system
 
 Nothing above depends on which lab is on the other end.
 
@@ -417,7 +485,7 @@ Nothing above depends on which lab is on the other end.
       never on a file
 - [ ] **PORT** retention, and what we left on their machines
 
-## Phase 11 -- egress
+## Phase 12 -- egress
 
 Ranked last of the real work, not ranked out: a lab does not need it, everything
 above makes it checkable, and it is the one remaining gap that makes this unusable

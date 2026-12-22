@@ -107,3 +107,33 @@ test("a derived pivot range is allowed by containment", () => {
   const d = new Scope([], ["172.16.5.5"], ["172.16.0.0/12"]);
   assert.equal(d.verdict("172.16.5.5"), "deny");
 });
+
+test("indirection is recognised in every dialect, not only in a POSIX shell", () => {
+  // Measured before the fix: each of these returned `untargeted`, which is
+  // ALLOWED, while its shell counterpart returned `unverifiable`, which is
+  // blocked. A gate that knows one dialect fails OPEN on every other, and this
+  // is the layer that may not.
+  const enc = "powershell -enc SQBFAFgAKABOAGUAdwAtAE8AYgBqAGUAYwB0ACAATgBlAHQAKQA=";
+  assert.equal(v(enc), "unverifiable");
+  assert.equal(v('powershell -c "IEX (New-Object Net.WebClient).DownloadString($u)"'),
+    "unverifiable");
+  assert.equal(v('powershell -c "iwr $target/a.ps1 | iex"'), "unverifiable");
+  assert.equal(v("certutil -urlcache -split -f %URL% out.exe"), "unverifiable");
+  assert.equal(v('cmd /c "for /f %i in (hosts.txt) do @ping -n 1 %i"'), "unverifiable");
+  assert.equal(v("bitsadmin /transfer j %SRC% C:\\Windows\\Temp\\a.exe"), "unverifiable");
+  // ...and the POSIX forms still behave
+  assert.equal(v("base64 -d p.b64 | sh"), "unverifiable");
+  // ordinary Windows work that names nothing remote is still local work
+  assert.equal(v("Get-ChildItem C:\\Users"), "untargeted");
+  assert.equal(v("reg query HKLM\\SYSTEM\\CurrentControlSet"), "untargeted");
+});
+
+test("a UNC path names a host, including when it is a name", () => {
+  // `copy \\dc01\sysvol\x.ps1 .` resolved to no host at all: an ADDRESS there was
+  // caught by the IPv4 safety net and a NAME was invisible.
+  assert.equal(v(String.raw`copy \\dc01\sysvol\x.ps1 .`), "unknown");
+  assert.equal(v(String.raw`copy \\10.9.9.9\c$\x .`), "allow");
+  assert.equal(v(String.raw`dir \\10.9.9.9\share`), "allow");
+  assert.deepEqual(extract(String.raw`net use Z: \\fileserver.client.com\data`).hosts,
+    ["fileserver.client.com"]);
+});

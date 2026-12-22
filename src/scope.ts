@@ -60,9 +60,15 @@ const SKIP_VALUE_FLAGS = new Set([
   "-cipher", "--cipher", "-ciphersuites", "--ciphers", "-curves", "-sigalgs",
 ]);
 
-// indirection that hides the destination entirely
+// Indirection that hides the destination entirely.
+//
+// Every form here was POSIX once, and the six Windows equivalents below all
+// returned `untargeted` -- which is ALLOWED -- while their shell counterparts
+// returned `unverifiable`, which is blocked. A gate that only recognises one
+// dialect fails OPEN on every other, and this is the layer that may not.
 const OPAQUE_RE = new RegExp(
   [
+    // POSIX shells
     String.raw`base64\s+(-d|--decode)[^|]*\|\s*(ba)?sh`,
     String.raw`\|\s*(ba)?sh\s*$`,
     String.raw`\beval\s`,
@@ -70,9 +76,32 @@ const OPAQUE_RE = new RegExp(
     String.raw`python3?\s+-c\s+["'].*b(ase)?64.*decode`,
     String.raw`\$\(curl`,
     "`curl",
+    // PowerShell: an encoded command, and the download-and-run idioms. `iex` and
+    // `Invoke-Expression` are the `eval` of this dialect; FromBase64String is the
+    // decode half of `base64 -d`.
+    String.raw`-e(nc|ncodedcommand)?\s+[A-Za-z0-9+/]{40,}={0,2}`,
+    String.raw`\b(iex|invoke-expression)\b`,
+    String.raw`\|\s*(iex|invoke-expression)\b`,
+    String.raw`frombase64string`,
+    String.raw`downloadstring|downloadfile|\bwebclient\b`,
+    String.raw`\bstart-bitstransfer\b`,
+    // cmd.exe and the living-off-the-land downloaders, whose destination is a
+    // variable or a file the command line does not show
+    String.raw`certutil\s[^|]*-urlcache`,
+    String.raw`\bbitsadmin\s`,
+    String.raw`\bmshta\s`,
+    String.raw`\bregsvr32\s[^|]*scrobj`,
+    String.raw`for\s+/f\b`,
+    // a variable standing in for the destination, in either Windows dialect
+    String.raw`%[A-Za-z_][A-Za-z0-9_]*%`,
   ].join("|"),
   "i",
 );
+
+// A UNC path names a host in a position no URL or user@host rule looks at, and
+// `copy \\dc01\sysvol\x.ps1 .` resolved to no host at all. An address there is
+// already caught by the IPv4 safety net; a NAME was invisible.
+const UNC_RE = /(?:^|[\s'"=,(])\\\\([A-Za-z0-9._-]+)\\/g;
 
 // a URL authority, including single-label hosts and bracketed IPv6
 const URL_RE = new RegExp(
@@ -232,6 +261,9 @@ export function extract(command: string, scopePats: string[] = []): Extracted {
 
   // 1. URL authorities (userinfo stripped, so http://in-scope@evil/ resolves to evil)
   for (const m of command.matchAll(URL_RE)) add(m[1]);
+
+  // 1b. UNC paths: \\host\share is a destination, and a NAME there was invisible
+  for (const m of command.matchAll(UNC_RE)) add(m[1]);
 
   // 2. user@host
   for (const m of command.matchAll(USERAT_RE)) {

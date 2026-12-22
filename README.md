@@ -23,6 +23,7 @@ the loop ownership redcat5 never had.
 | [docs/pipeline.md](docs/pipeline.md) | the architecture, as diagrams |
 | [docs/solving-loop.md](docs/solving-loop.md) | how the agent is supposed to WORK: the loop, the inventory gate, the kill-chain mapping, the knowledge base |
 | [docs/multi-host.md](docs/multi-host.md) | more than one machine: the asset map, identity that is not an address, and what a pivot changes |
+| [docs/dialects.md](docs/dialects.md) | not every shell is bash: PowerShell, cmd, zsh over BSD, and where the gate failed open |
 | [docs/gotchas.md](docs/gotchas.md) | the traps, each with the live failure that earned it |
 | [docs/checklist.md](docs/checklist.md) | the ordered work, with PORT / BUILD / IMPROVE on each item |
 | [docs/from-redcat5.md](docs/from-redcat5.md) | module by module: ported, missing, and what pi already supplies |
