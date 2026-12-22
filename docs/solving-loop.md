@@ -2,7 +2,7 @@
 
 The brakes decide what may happen. This document is the other half: how the agent
 is supposed to WORK. It lives in prose, in `prompt/system.md`, which redcat6 does
-not have yet -- see [checklist.md](checklist.md) Phase 4.
+not have yet -- see [checklist.md](checklist.md) Phase 5.
 
 ## 1. The loop
 
@@ -105,7 +105,7 @@ question from two sides:
 
 So the harness half of the loop's most important rule is ported and tested; the
 prose half is absent. That asymmetry is why the prompt can be split in two (see
-Phase 4): the parts that reference no machinery can land now.
+Phase 5): the parts that reference no machinery can land now.
 
 ## 3. The inventory gate: know the asset before you attack it
 

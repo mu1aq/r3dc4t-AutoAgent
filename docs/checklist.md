@@ -33,27 +33,31 @@ is first.
 redcat5 had the SHAPE -- `var/engagements/<engagement>/targets/<target>/` with
 `logs/`, `blobs/` and `findings/` under it -- and never enforced it. Tools wrote
 wherever they liked, `TMPDIR` was the system one, and the only write rule was
-"the agent may not edit its own controls".
+"the agent may not edit its own controls". It was also per TARGET, which is the
+single-host assumption in directory form: state, board and budget per machine.
 
-- [ ] **PORT** the layout: one directory per run, named from the engagement and
-      the target, created before anything else happens
+- [ ] **PORT** the layout: one directory per run, named from the ENGAGEMENT,
+      created before anything else happens
 
 ```
-  var/runs/<engagement>-<target>/
-      logs/         state.json and the harness's own records
-      sessions/     pi's session JSONL -- run data like everything else
-      recon/        COLLECTED AND ORGANISED INFORMATION. The asset inventory,
-                    per-service capability notes, extracted artifacts, the
-                    held-information table. What the agent builds its picture
-                    out of, and what a successor reads first.
-      findings/     evidence-backed findings; no event id, not a finding
-      loot/         what was pulled OFF the target, kept separate from recon/
-                    because one is theirs and one is ours
-      tmp/          TMPDIR for every tool the run invokes
-      journal.md    append-only decision trail
-      worldmodel.md verified facts, the privilege map, negatives with depth
-      hypotheses.md the board's projection, generated
-      recall.md     what previous engagements proved, generated
+  var/runs/<engagement>/        ENGAGEMENT-scoped, never per target. One
+      logs/state.json           board, one budget and one map for the whole
+      sessions/                 network; the asset is a dimension of the
+                                data, not a directory with its own state.
+      recon/                    COLLECTED AND ORGANISED INFORMATION
+          map.json              the asset graph: nodes, addresses per
+                                vantage, reachability and trust edges
+          assets/<asset-id>/    per-asset inventory: what it can do, and
+                                what we hold that touches it
+      findings/                 evidence-backed; no event id, not a finding
+      loot/                     pulled OFF the target, separate from recon/
+                                because one is theirs and one is ours
+      tmp/                      TMPDIR for every tool the run invokes
+      journal.md                append-only decision trail
+      worldmodel.md             verified facts, the privilege map,
+                                negatives with depth
+      hypotheses.md             the board's projection, generated
+      recall.md                 what previous engagements proved, generated
 ```
 
 - [ ] **BUILD** `recon/` is a first-class directory, not a scratch pile. Raw tool
@@ -170,7 +174,82 @@ thorough enumeration, and the work is combining it.
       stopped -> open; thin target -> open early; the clearing action -> never
       blocked
 
-## Phase 4 -- the prompt, which IS the solving pipeline
+## Phase 4 -- the map, because more than one machine is the normal case
+
+[multi-host.md](multi-host.md) is the design. The prompt already assumes no
+single host; the DATA MODEL does not, in four checkable places: coverage has no
+host axis (`GROUP BY s.surface` with no target in it), everything is keyed on an
+address, no reachability fact carries a vantage point, and the run directory was
+per target.
+
+### Asset identity
+
+- [ ] **BUILD** an asset id that is not an address. Strong identifiers merge two
+      addresses into one asset: SSH host key fingerprint, TLS certificate
+      fingerprint and subject, SMB machine SID and server GUID, machine GUID, and
+      a marker we planted ourselves -- the cheapest and most certain, and the only
+      one we control.
+- [ ] **BUILD** corroborating identifiers that raise confidence and never merge
+      alone: MAC on the same segment, SPNs, OS build plus boot time, HTTP server
+      and build hashes, the open-port fingerprint in order.
+- [ ] **BUILD** the disqualifying signals: a different host key for the same name
+      is a proxy or a load balancer, and two addresses answering at once with the
+      same strong id is a MULTI-HOMED asset -- one asset with two interfaces, not
+      one address.
+- [ ] **BUILD** a merge re-keys the accounting. Coverage, effort and the board
+      move with it, or a merge halves the recorded effort and the next decision is
+      made on a number wrong by a factor of two.
+- [ ] **BUILD** a strong identifier that CHANGES for the same address SPLITS the
+      asset rather than updating it. DHCP reuse and a rebuilt host are the cases;
+      nothing errors, the old facts are simply wrong now, and deleting them would
+      rewrite history.
+- [ ] **IMPROVE** make deliberate what already works by accident:
+      `verdicts.fingerprint()` normalises every IPv4 literal to `IP`, so repeat
+      detection already survives renumbering. It is the one place in the harness
+      where an address is treated as incidental.
+
+### The vantage point
+
+- [ ] **BUILD** every reachability fact carries the vantage it was observed from.
+      "10.0.5.7:445 answered" is a fact about a RELATION -- reachable FROM here,
+      over this route, at this time -- and recording it as a fact about the world
+      is what makes it silently wrong after a pivot.
+- [ ] **BUILD** a pivot re-enumerates from the new vantage. The newly reachable
+      set is the entire reason the pivot was worth making, and the inventory gate
+      applies again: a new vantage is new surface, so new facts are arriving.
+- [ ] **PORT** `ip route get <target>` resolves which interface reaches a target
+      and what address it sees us as. Authoritative when more than one tunnel is
+      up, and it must be RE-RUN per pivot rather than cached per run.
+- [ ] **BUILD** our own address changing updates all three things that depend on
+      it: the scope exemption for our own address, the listener-binding warning
+      that names the interface, and the callback address a payload is given.
+
+### The graph
+
+- [ ] **BUILD** `recon/map.json`: assets as nodes, addresses per vantage,
+      reachability edges and trust edges
+- [ ] **BUILD** trust edges, which are the valuable half: a credential
+      authenticates to this asset as this principal, this asset trusts that
+      domain, we hold a session here as this user, and -- the most valuable edge on
+      the graph -- A can reach B even though WE cannot. That last one is the reason
+      to enumerate from every foothold.
+- [ ] **BUILD** the gap becomes a PATH QUERY: the shortest route from our position
+      to the objective, weighted by cost and gain. The ranking formula the loop
+      already uses becomes computable instead of judged from prose, and "which host
+      next" stops being answered by recency.
+- [ ] **BUILD** per-asset effort. A run can spend its whole budget on one host of
+      twenty and no counter notices.
+- [ ] **IMPROVE** coverage gains a host axis. It must answer "which host was never
+      reached on this surface", which it cannot express today.
+- [ ] **IMPROVE** set `state.complexity.band`. `pacing.budget()` already scales on
+      hosts, segments, auth realms and credential-chain depth, and nothing writes
+      the band, so every budget currently scales at medium.
+- [ ] **IMPROVE** the burst counter is one global bucket with a single `target`
+      field. On a network that is wrong in both directions: it throttles a ten-host
+      sweep as if it were one host, and it misses ten times the load on one host
+      arriving from ten workers. Make it per asset.
+
+## Phase 5 -- the prompt, which IS the solving pipeline
 
 `prompt/system.md` was 296 lines and it is not documentation: it is the nine-stage
 loop the agent runs. [solving-loop.md](solving-loop.md) describes it. redcat6
@@ -208,9 +287,9 @@ only path to done).
 - [ ] **PORT** ORIENT + the memory contract -- waits on `worldmodel.md`,
       `journal.md`, `recall.md` existing at all
 - [ ] **PORT** HYPOTHESIZE and the ranking formula -- waits on Phase 2
-- [ ] **PORT** RESEARCH -- waits on a web tool; pi has none (Phase 8)
+- [ ] **PORT** RESEARCH -- waits on a web tool; pi has none (Phase 9)
 - [ ] **PORT** "run independent work in parallel" -- waits on sub-agents and a
-      background shell (Phase 8). Writing it before they exist asks for something
+      background shell (Phase 9). Writing it before they exist asks for something
       the agent cannot do.
 - [ ] **PORT** DECIDE -- the brakes behind it are ported but inert without a board
 - [ ] **IMPROVE** MEASURE COMPLEXITY: `pacing.budget()` reads
@@ -248,10 +327,10 @@ mapping the labels against ATT&CK is what exposed the holes.
 - [ ] **BUILD** surface x tactic x verdict-reached as a report axis
 - [ ] Defense Evasion and Impact stay ABSENT. Standing decisions, not gaps: an
       authorised test should look like what the client agreed to, and destructive
-      actions are blocked. The related real gap is egress (Phase 10), which is about
+      actions are blocked. The related real gap is egress (Phase 11), which is about
       attributable infrastructure rather than hiding.
 
-## Phase 5 -- the critic, which must fail closed
+## Phase 6 -- the critic, which must fail closed
 
 `state.debate` is read by `decide()` and never opened.
 
@@ -263,10 +342,10 @@ mapping the labels against ATT&CK is what exposed the holes.
       against them.
 - [ ] **IMPROVE** run it in-process with `ctx.modelRegistry.streamSimple` instead
       of a tmux sidecar, and record its cost with `appendUsage`
-- [ ] **BUILD** the verifier as the first sub-agent (see Phase 8): on the measured
+- [ ] **BUILD** the verifier as the first sub-agent (see Phase 9): on the measured
       run it returned REJECT on a negative result and was right
 
-## Phase 6 -- what "done" means, and the deliverable
+## Phase 7 -- what "done" means, and the deliverable
 
 - [ ] **PORT** `objective`: flags, access, coverage, report
 - [ ] **IMPROVE** merge the engagement's own objective into the frozen config.
@@ -285,7 +364,7 @@ mapping the labels against ATT&CK is what exposed the holes.
 - [ ] **BUILD** "surface x effort x whether a verdict was reached" as a first-class
       report section
 
-## Phase 7 -- the queries
+## Phase 8 -- the queries
 
 The session tree is already the append-only stream, so this is a reader over it,
 not a second log.
@@ -300,7 +379,7 @@ not a second log.
       supplied, and tier 2 scored only profiles whose name began with `pentest`,
       so a stranger's own profile scored in no tier at all
 
-## Phase 8 -- the capabilities the host used to supply
+## Phase 9 -- the capabilities the host used to supply
 
 See [from-claude-code.md](from-claude-code.md). All three are buildable with pi's
 own primitives and all three are on the path to "fast", not just "governed".
@@ -316,11 +395,11 @@ own primitives and all three are on the path to "fast", not just "governed".
 - [ ] **IMPROVE** make a poll and a kill cheap enough not to trip the rate and
       repeat brakes -- a brake that fires on its own bookkeeping is the deadlock
       pattern again
-- [ ] **BUILD** parallel hypotheses over `ctx.fork`. Needs Phase 2 and Phase 7:
+- [ ] **BUILD** parallel hypotheses over `ctx.fork`. Needs Phase 2 and Phase 8:
       without a board there is nothing to fork on, and without the queries there
       is no way to show it helped.
 
-## Phase 9 -- the platform and the operating system
+## Phase 10 -- the platform and the operating system
 
 Nothing above depends on which lab is on the other end.
 
@@ -338,7 +417,7 @@ Nothing above depends on which lab is on the other end.
       never on a file
 - [ ] **PORT** retention, and what we left on their machines
 
-## Phase 10 -- egress
+## Phase 11 -- egress
 
 Ranked last of the real work, not ranked out: a lab does not need it, everything
 above makes it checkable, and it is the one remaining gap that makes this unusable

@@ -217,6 +217,11 @@ is read, which is the fail-closed reading of an unknown shape.
   |               already enforces. state.debate is read and       |
   |               never opened.                                    |
   |                                                                |
+  |  THE MAP      more than one machine. Coverage has no host axis,|
+  |               every fact is keyed on an ADDRESS, and no        |
+  |               reachability fact carries the vantage it was seen|
+  |               from -- so a pivot silently invalidates the lot. |
+  |                                                                |
   |  THE GATE     know the asset before you attack it. "Enumerate  |
   |               maximally before you commit" is prose and nothing|
   |               enforces it, so the third call can be an exploit.|
