@@ -1,0 +1,4 @@
+var/
+ext/trace.jsonl
+node_modules/
+.env
