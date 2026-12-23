@@ -202,7 +202,10 @@ whole system is built to avoid, and no amount of local indexing changes that.
                                 `code=1` returns the source, and says plainly
                                 when the code tier was not fetched rather than
                                 answering "nothing found".
-  /stats                        what is indexed
+  /stats                        what is indexed, and how big
+  /version                      WHEN it was indexed, and each source's own HEAD
+                                date. A finding that cites an exploit cites a
+                                SNAPSHOT, so a report prints this.
   /healthz
 ```
 
@@ -210,11 +213,51 @@ The container runs read-only, drops every capability, sets
 `no-new-privileges`, mounts the data volume read-only and keeps a 16 MB tmpfs
 for `/tmp`. It is a query service over a local file; it needs nothing else.
 
+## Which tool answers which question
+
+Routed by the QUESTION and never by the service in front of you -- a reference
+organised by service becomes a playbook, and a playbook gets followed instead of
+understood. The agent gets this routing from the `redcat-knowledge` skill
+(`knowledge/SKILL.md`); this is the same table for a human reader.
+
+```
+  "what is POSSIBLE with what is installed here?"
+      kb_binary        name=tar when you found one, function=suid when you know
+                       what you need and not what is available. A fact table.
+
+  "does a public exploit exist for this version?"
+      kb_exploit       by CVE, platform, type or id. Without code=1 you get the
+                       metadata, which is usually the whole answer.
+      kb_poc           the PoC index. A REPOSITORY IS NOT EVIDENCE.
+
+  "the mechanics of quoting, encoding, a reverse shell"
+      kb_payload       placeholders left in: {ip}, {port}, {shell}.
+
+  "this Windows host loads a third-party driver"
+      kb_driver        by name or SHA256. Also a REPORT finding in its own
+                       right: a vulnerable signed driver on a client's estate
+                       is one whether or not it was used.
+
+  "I have an error string / a protocol behaviour / a version"
+      kb_search        then kb_doc on an id it returns.
+```
+
+And one ordering rule that matters more than the table. `knowledge/` answers
+**what the thing in front of you MEANS** -- is this error transport, a refusal, or
+ambiguous -- and this answers **what the world knows about it**. Ask the second
+before the first and an ambiguous result gets recorded as a verdict and then
+researched as if it were one.
+
 ## In pi
 
-`ext/kb.ts` registers `kb_search`, `kb_doc`, `kb_binary`, `kb_poc`,
-`kb_payload` and `kb_driver`, plus a `/kb` command that prints the stats. Point
-it elsewhere with `REDCAT_KB=http://host:port`.
+`ext/kb.ts` registers seven tools -- `kb_search`, `kb_doc`, `kb_binary`,
+`kb_poc`, `kb_exploit`, `kb_payload` and `kb_driver` -- plus a `/kb` command that
+prints the stats. Point it elsewhere with `REDCAT_KB=http://host:port`.
+
+`src/kb.ts` is the other direction: the HARNESS asking it a question the agent
+should not have to remember to ask. When an enumeration finds a SUID binary,
+what that binary can be made to do is a fact about THAT ASSET and goes in
+`recon/`, next to the other things the asset can do.
 
 ```sh
 pi --agent-dir .pi/agent -e ./ext/redcat.ts -e ./ext/kb.ts --model redcat/pinned
