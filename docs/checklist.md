@@ -369,20 +369,20 @@ only path to done).
 
 ### 4a. Lands now -- references no machinery
 
-- [ ] **PORT** MAP THE GAP: the privilege map is the orienting artifact, and an
+- [x] **PORT** MAP THE GAP: the privilege map is the orienting artifact, and an
       action that does not shrink it is collecting trivia
-- [ ] **PORT** EXPERIMENT: say what you expect if TRUE and if FALSE before running
+- [x] **PORT** EXPERIMENT: say what you expect if TRUE and if FALSE before running
       it; if both read the same the test is worthless
-- [ ] **PORT** "enumerate maximally before you commit", including the rule that a
+- [x] **PORT** "enumerate maximally before you commit", including the rule that a
       difficulty label tells you how LONG the chain is and never WHERE the path is
-- [ ] **PORT** "a thin result is itself a finding -- re-classify the surface"
-- [ ] **PORT** the reasoning obligations, and the two limits that were the only
+- [x] **PORT** "a thin result is itself a finding -- re-classify the surface"
+- [x] **PORT** the reasoning obligations, and the two limits that were the only
       limits: under 20 KB, and no attack procedure. An earlier, tighter size rule
       cost the prompt its strategic reasoning.
-- [ ] **PORT** OBSERVE: "did the mechanism speak?" This one lands now because its
+- [x] **PORT** OBSERVE: "did the mechanism speak?" This one lands now because its
       harness half is already ported -- `classify.reached` IS this question.
-- [ ] **IMPROVE** install it by REPLACING pi's `preamble` section, not by
-      appending to it. Three facts settle the mechanism, each checked:
+- [x] installed by REPLACING pi's prompt rather than appending to it, via
+      `.pi/SYSTEM.md`. Three facts settle the mechanism, each checked:
 
       - pi's base preamble is "You are a coding assistant running inside pi, a
         coding agent harness. Help users inspect files, run commands, and modify
@@ -397,7 +397,7 @@ only path to done).
         anyway: `pi-claude-code` passes `--system-prompt-file`, which REPLACES,
         and there is no append flag in it (`src/claude-cli.ts:1158`). redcat5
         recorded separately that the default is not retrievable locally.
-- [ ] a test that the prompt is present, within the size limit, and carries no
+- [x] a test that the prompt is present, within the size limit, and carries no
       attack procedure
 
 ### 4b. Waits for its machinery
