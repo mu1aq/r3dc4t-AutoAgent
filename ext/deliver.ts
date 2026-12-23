@@ -92,6 +92,26 @@ export default function (pi: ExtensionAPI, host: Host) {
           "that observed it — it is in the session tree and can be read back.",
         );
       }
+      // ...and the id has to point at something. `evidence.length > 0` is
+      // satisfied by any string, and on a live run this tool accepted
+      // `harness-check` -- so the guarantee the whole deliverable rests on, that
+      // a claim can be CHECKED, held only as far as the agent's honesty. An id is
+      // evidence because it names a recorded exchange.
+      const known = q.evidenceIds(q.readRun(host.rundir()));
+      const unknown = ev.filter((x: string) => !known.has(x));
+      if (unknown.length > 0 && known.size > 0) {
+        return bad([
+          `These evidence ids name nothing in this run: ${unknown.join(", ")}.`,
+          "",
+          "An id is evidence because it points at a recorded exchange. A string",
+          "that points at nothing is a citation to nothing, and a reviewer who",
+          "follows it finds an empty hole where the proof should be — which is",
+          "worse for the report than no finding at all.",
+          "",
+          "Use the tool call id of the call that OBSERVED the thing. It is in the",
+          "session tree, so a reader can go and look.",
+        ].join("\n"));
+      }
       const f: report.Finding = {
         id: String(params.id).trim(), title: String(params.title).trim(), evidence: ev,
         asset: params.asset, surface: params.surface, severity: params.severity,
@@ -117,8 +137,14 @@ export default function (pi: ExtensionAPI, host: Host) {
       evidence: Type.String({ description: "the tool call id that read it" }),
     }),
     async execute(_id: string, params: any) {
-      if (!String(params.evidence ?? "").trim()) {
-        return bad("No evidence id, not captured.");
+      const fev = String(params.evidence ?? "").trim();
+      if (!fev) return bad("No evidence id, not captured.");
+      const seen = q.evidenceIds(q.readRun(host.rundir()));
+      if (seen.size > 0 && !seen.has(fev)) {
+        return bad(
+          `"${fev}" names nothing in this run. A flag is captured when a recorded ` +
+          `call READ it; an id that points at nothing proves nothing.`,
+        );
       }
       pi.appendEntry("redcat_flag", { name: params.name, evidence: String(params.evidence) });
       return text(`flag ${params.name ?? "(unnamed)"} recorded.`);

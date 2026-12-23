@@ -63,6 +63,20 @@ def rows(sql: str, args=()) -> list[dict]:
         return [dict(r) for r in con.execute(sql, args)]
 
 
+def want(p: dict, default: int, cap: int = MAX_LIMIT) -> int:
+    """How many rows the caller asked for.
+
+    `/binary`, `/poc`, `/payload`, `/driver` and `/exploit` each took `limit` and
+    appended MAX_LIMIT regardless, so a caller asking for two got fifty and
+    nothing said otherwise -- a parameter accepted and ignored is worse than one
+    refused. One helper, so a route added later cannot forget it.
+    """
+    try:
+        return max(1, min(int((p.get("limit") or [str(default)])[0]), cap))
+    except ValueError:
+        return default
+
+
 def fts_query(q: str) -> str:
     """FTS5 syntax is a query language, and a user string is not one. Quote every
     token so a colon, a hyphen or a quote in a CVE id or an error message cannot
@@ -154,7 +168,7 @@ def poc(p: dict) -> dict:
     if not cve.startswith("CVE-"):
         return {"error": "cve must look like CVE-2024-1234"}
     repos = rows("SELECT repo, url, stars, pushed, descr FROM poc WHERE cve = ? "
-                 "ORDER BY stars DESC LIMIT ?", (cve, MAX_LIMIT))
+                 "ORDER BY stars DESC LIMIT ?", (cve, want(p, MAX_LIMIT)))
     return {
         "cve": cve,
         "index": freshness(),
@@ -193,7 +207,7 @@ def binary(p: dict) -> dict:
     if not args:
         return {"error": "name or function is required"}
     sql += "LIMIT ?"
-    args.append(MAX_LIMIT)
+    args.append(want(p, 20))
     return {"capabilities": rows(sql, tuple(args))}
 
 
@@ -213,7 +227,7 @@ def payload(p: dict) -> dict:
         sql += f"AND lower({col}) {'=' if op == '=' else 'LIKE'} lower(?) "
         args.append(val if op == "=" else f"%{val}%")
     sql += "LIMIT ?"
-    args.append(MAX_LIMIT)
+    args.append(want(p, 20))
     return {"payloads": rows(sql, tuple(args))}
 
 
@@ -226,7 +240,7 @@ def driver(p: dict) -> dict:
         # a driver row actually says -- what is known about it -- was unreachable.
         "SELECT name, category, sha256, detail, doc_id FROM driver "
         "WHERE lower(name) LIKE lower(?) OR lower(sha256) LIKE lower(?) LIMIT ?",
-        (f"%{name}%", f"%{name}%", MAX_LIMIT))}
+        (f"%{name}%", f"%{name}%", want(p, 20)))}
 
 
 def exploit(p: dict) -> dict:
@@ -290,7 +304,7 @@ def exploit(p: dict) -> dict:
     if not args:
         return {"error": "one of cve, id, platform, type or q is required"}
     sql += "ORDER BY verified DESC, published DESC LIMIT ?"
-    args.append(MAX_LIMIT)
+    args.append(want(p, 20))
     return {"exploits": rows(sql, tuple(args))}
 
 

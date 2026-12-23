@@ -78,6 +78,33 @@ export function results(entries: Entry[]): any[] {
   return custom(entries, "redcat_result");
 }
 
+/** Every tool call id the session actually recorded.
+ *
+ * "A finding without an evidence id is not a finding" was enforced as
+ * `evidence.length > 0`, which a made-up string satisfies. Measured on a live
+ * run: `finding` accepted `harness-check`, and the one guarantee the deliverable
+ * rests on -- that a claim can be CHECKED -- held only as far as the agent's
+ * honesty. An id is evidence because it points at a recorded exchange; a string
+ * that points at nothing is a citation to nothing.
+ */
+export function evidenceIds(entries: Entry[]): Set<string> {
+  const out = new Set<string>();
+  for (const e of entries) {
+    // pi's own tool results, which is where a tool call id comes from
+    const id = (e as any).toolCallId ?? (e as any).message?.toolCallId;
+    if (typeof id === "string" && id) out.add(id);
+    if (e.type !== "custom") continue;
+    // ...and the ids the harness records itself: a captured exchange, a flag, a
+    // channel-resolved intent.
+    for (const k of ["id", "evidence", "toolCallId"]) {
+      const v = (e.data ?? {})[k];
+      if (typeof v === "string" && v) out.add(v);
+      if (Array.isArray(v)) for (const x of v) if (typeof x === "string") out.add(x);
+    }
+  }
+  return out;
+}
+
 // ── coverage ────────────────────────────────────────────────────────────────
 
 export interface SurfaceRow {

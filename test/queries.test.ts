@@ -180,3 +180,26 @@ test("sessions are read in order, because an engagement spans them", () => {
   // a run directory with no sessions is empty, not an error
   assert.deepEqual(q.sessions(mkdtempSync(join(tmpdir(), "redcat-q-"))), []);
 });
+
+test("an evidence id has to point at something", () => {
+  // "A finding without an evidence id is not a finding" was enforced as
+  // `evidence.length > 0`, which any string satisfies. Measured on a live run:
+  // `finding` accepted `harness-check`, so the guarantee the whole deliverable
+  // rests on -- that a claim can be CHECKED -- held only as far as the agent's
+  // honesty. An id is evidence because it names a recorded exchange.
+  t = 0;
+  const entries: q.Entry[] = [
+    { type: "message", timestamp: at(1), id: "m1", toolCallId: "call_real" } as any,
+    entry("redcat_exchange", { id: "ex_7f3a" }, 2),
+    entry("redcat_flag", { name: "user", evidence: "call_flag" }, 3),
+    entry("redcat_finding", { id: "F1", evidence: ["call_a", "call_b"] }, 4),
+  ];
+  const ids = q.evidenceIds(entries);
+  for (const real of ["call_real", "ex_7f3a", "call_flag", "call_a", "call_b"]) {
+    assert.ok(ids.has(real), real);
+  }
+  assert.equal(ids.has("harness-check"), false, "a made-up id is not in the set");
+  // an empty run has an empty set, and the caller must not refuse everything on
+  // that basis -- a run with no recorded calls has no ids to cite yet
+  assert.equal(q.evidenceIds([]).size, 0);
+});

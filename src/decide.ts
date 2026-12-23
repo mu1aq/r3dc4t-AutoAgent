@@ -21,7 +21,7 @@ import { inside, otherRuns, writeTargets } from "./rundir.ts";
 import type { State } from "./state.ts";
 import { pace, type Decision } from "./pacing.ts";
 import {
-  ALLOW, BLOCK, DEBATE_SAFE, HARNESS_TOOLS, WARN, msg, reachesNetwork,
+  ALLOW, BLOCK, DEBATE_SAFE, HARNESS_TOOLS, WARN, isResearch, msg, reachesNetwork,
 } from "./verdicts.ts";
 
 // ── destructive on the ATTACK HOST. Never relaxed by a profile. ─────────────
@@ -534,7 +534,43 @@ export function decide(
   // The test is on tools that are NOT local. redcat5 named the four tools it
   // checked and skipped every other, so an MCP tool reached the network
   // unexamined; see verdicts.reachesNetwork for why the test is inverted.
-  if ((sf.enforce_scope ?? true) && reachesNetwork(tool)) {
+  // A tool whose arguments are not a DESTINATION.
+  //
+  // The gate reads every string in an unknown tool's input, which is the
+  // fail-closed reading and the right one: a host hidden in a field this harness
+  // has never seen is still a host. But three tools carry text that is a
+  // QUESTION, a WALL OF OUTPUT or a CLAIM, and reading an address in one of
+  // those as a destination is the mistake `describing.strip` exists for, one
+  // layer out.
+  //
+  // Measured, every one of these, on a live run:
+  //
+  //   kb_facets of=capability.function  blocked -- a DOT read as a hostname,
+  //                                     which made the tool wholly unusable
+  //   kb_search q="connection to 10.0.0.1 refused"
+  //                                     blocked -- researching an error that
+  //                                     quotes the address it is about
+  //   distill text=<nmap output>        blocked on `10.129.1.5`, `8.9p1`,
+  //                                     `3ubuntu0.10` and `0.00031s`. THREE OF
+  //                                     THOSE FOUR ARE NOT ADDRESSES: a version
+  //                                     string, a package revision and a LATENCY
+  //                                     MEASUREMENT, all dotted-numeric. So the
+  //                                     tool refused exactly its own purpose,
+  //                                     and the workaround -- mangling the
+  //                                     addresses before pasting -- is the
+  //                                     hidden-destination behaviour the gate
+  //                                     exists to prevent.
+  //   verify claim="root on 10.129.1.5" blocked -- the claim names the asset
+  //
+  // Safe because of WHERE they reach and not because of what they contain: the
+  // research tools reach the knowledge base on loopback, and the two sub-agents
+  // reach the model. Neither opens a socket to anything an engagement names, so
+  // there is no destination for the gate to check. `web_fetch` is NOT here: it
+  // reaches the public internet, and `isResearchFetch` governs it below.
+  const noDestination = (isResearch(lower) && lower !== "web_fetch") ||
+    lower === "distill" || lower === "verify";
+
+  if ((sf.enforce_scope ?? true) && reachesNetwork(tool) && !noDestination) {
     const url = String(toolInput?.url ?? "");
     // OUR OWN address on the link is not a remote target. Binding a listener to it
     // is the correct thing to do, and without this the scope gate blocked every
@@ -543,7 +579,18 @@ export function decide(
     if (ctx.tunIp) sc = new Scope([...sc.allow, ctx.tunIp], [...sc.deny], sc.pivot);
     let verdict: string;
     let bad: string[];
-    if (url && !cmd && isResearchFetch(url, sc)) {
+    // `!cmd` was the test for "this is a fetch and not a shell command", and it
+    // stopped being true the moment a tool carried its url in its own field:
+    // `commandOf` concatenates every string of an unknown tool, so `cmd` IS the
+    // url and this branch was unreachable. Measured: `web_fetch` against an
+    // Apache advisory came back OUT OF SCOPE -- the one obligation the prompt
+    // insists on was the one the gate refused.
+    //
+    // The real test is WHICH TOOL. Only `bash` and `bg_start` carry a shell
+    // command; for anything else a url field IS the destination rather than one
+    // address inside a pipeline.
+    const shellLike = lower === "bash" || lower === "bg_start";
+    if (url && !shellLike && isResearchFetch(url, sc)) {
       // reading the public internet; the spoiler gate above already decided whether
       // this particular lookup may be made at all
       verdict = "untargeted";

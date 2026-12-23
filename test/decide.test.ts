@@ -305,3 +305,71 @@ test("nothing is written outside the run directory", () => {
   // reading outside the run is untouched -- the repository is readable
   assert.equal(decide("read", "", { path: "/repo/config/defaults.toml" }, c)[0], ALLOW);
 });
+
+test("a tool whose arguments are not a DESTINATION is not scope-checked", () => {
+  // The gate reads every string in an unknown tool's input, which is the
+  // fail-closed reading and the right one. But three tools carry a QUESTION, a
+  // WALL OF OUTPUT or a CLAIM, and an address inside one of those is not a
+  // destination -- the same mistake `describing.strip` exists for, one layer out.
+  //
+  // Every case below was measured on a live run, blocked.
+  const c = ctx();
+  const nmap = "22/tcp open ssh OpenSSH 8.9p1 Ubuntu 3ubuntu0.10 on 10.129.1.5, " +
+    "latency 0.00031s";
+  // `capability.function` -- a DOT read as a hostname, which made the tool
+  // wholly unusable
+  assert.equal(decide("kb_facets", "capability.function", { of: "capability.function" }, c)[0],
+    ALLOW);
+  // researching an error that quotes the address it is about
+  assert.equal(decide("kb_search", "connection to 10.0.0.1 refused",
+    { q: "connection to 10.0.0.1 refused" }, c)[0], ALLOW);
+  // THREE of the four tokens this blocked on are not addresses: a version
+  // string, a package revision, and a LATENCY MEASUREMENT. So `distill` refused
+  // exactly its own purpose, and the workaround -- mangling the addresses before
+  // pasting -- is the hidden-destination behaviour the gate exists to prevent.
+  assert.equal(decide("distill", nmap, { text: nmap }, c)[0], ALLOW);
+  assert.equal(decide("verify", "root on 10.129.1.5", { claim: "root on 10.129.1.5" }, c)[0],
+    ALLOW);
+
+  // ...and the exemption is narrow. A shell command is still a shell command,
+  // and an unknown tool is still checked.
+  assert.equal(decide("bash", "nmap -p- 1.2.3.4", { command: "nmap -p- 1.2.3.4" }, c)[0], BLOCK);
+  assert.equal(decide("mcp__something", "1.2.3.4", { host: "1.2.3.4" }, c)[0], BLOCK);
+});
+
+test("web_fetch can reach research, which it could not", () => {
+  // `!cmd` was the test for "a fetch and not a shell command", and it stopped
+  // being true the moment a tool carried its url in its own field: `commandOf`
+  // concatenates every string of an unknown tool, so `cmd` IS the url and the
+  // research branch was unreachable. Measured: an Apache advisory came back OUT
+  // OF SCOPE, which is the one obligation the prompt insists on.
+  const c = ctx();
+  const fetch_ = (url: string) => decide("web_fetch", url, { url }, c)[0];
+  assert.equal(fetch_("https://httpd.apache.org/security/"), ALLOW);
+  assert.equal(fetch_("https://datatracker.ietf.org/doc/html/rfc4120"), ALLOW);
+  // an IP literal is NEVER research: that is how a fetch would reach the target
+  assert.equal(fetch_("https://10.9.9.9/"), ALLOW, "...but it IS in scope here");
+  assert.equal(fetch_("https://1.2.3.4/"), BLOCK, "out of scope, and not research");
+  // a host the engagement names, allowed or denied, is engagement traffic
+  assert.equal(fetch_("https://prod.client.com/"), BLOCK);
+  // TWO DIFFERENT RESEARCH TESTS, and this is where they part. `web_fetch` is
+  // judged by `isResearchFetch`: any public NAME the engagement does not name is
+  // reading, which is the permissive reading and right for a tool that only
+  // fetches. A shell command is judged by `scope.OFFSITE`, a fixed floor that
+  // config extends -- so `curl` to the same advisory is blocked unless the host
+  // is on that list.
+  //
+  // That is not an inconsistency to paper over: a shell can do more than fetch,
+  // and the narrower test is the right one there. It IS a thing to know, because
+  // the same URL behaves differently through the two tools.
+  assert.equal(
+    decide("bash", "curl https://httpd.apache.org/security/",
+      { command: "curl https://httpd.apache.org/security/" }, c)[0],
+    BLOCK, "a shell is judged by the OFFSITE floor, which this host is not on",
+  );
+  assert.equal(
+    decide("bash", "curl https://datatracker.ietf.org/doc/html/rfc4120",
+      { command: "curl https://datatracker.ietf.org/doc/html/rfc4120" }, c)[0],
+    ALLOW, "...and this one is",
+  );
+});
