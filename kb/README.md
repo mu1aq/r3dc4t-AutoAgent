@@ -72,7 +72,7 @@ Two reasons, and the second is the one that matters on a client.
 ```
   pi SHIPS NO WEB TOOLS.  There is no WebSearch and no WebFetch, so an agent on
   pi has no research capability at all unless one is built. See
-  docs/from-claude-code.md.
+  docs/elsewhere.md.
 
   RESEARCH IS TELEMETRY.  An engagement that looks up a technique against
   github.com tells github.com, and anyone watching that traffic, what is being

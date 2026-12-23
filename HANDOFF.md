@@ -8,11 +8,13 @@ Last updated 2026-12-23, at the commit that added it.
 ```
 Pick up r3dc4t-AutoAgent (redcat6). Read in this order:
 
-  docs/goal.md            what it is for, the bar, what the goal FORBIDS
-  docs/checklist.md       "The build order" at the top -- it is not the phase order
+  docs/goal.md            the bar, what the goal FORBIDS, and where it stands
+  docs/checklist.md       "The build order" at the top -- NOT the phase order
   docs/gotchas.md         read before editing src/, config/ or ext/
   docs/pipeline.md        the architecture, as diagrams
-  docs/vs-artex.md        what a comparable system built that we have not
+  docs/solving-loop.md    how the agent is meant to think
+  docs/generalise.md      what "any target" requires
+  docs/elsewhere.md       redcat5, Claude Code and ARTEX: what is missing here
 
 Then say what you would do first and why, before changing anything.
 ```

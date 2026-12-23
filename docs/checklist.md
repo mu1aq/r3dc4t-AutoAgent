@@ -8,7 +8,7 @@ Markers: **PORT** carry it over. **BUILD** it never existed. **IMPROVE** it
 existed and was wrong in a way worth fixing while rebuilding.
 
 Context: [goal.md](goal.md) for why, [gotchas.md](gotchas.md) for the traps,
-[from-redcat5.md](from-redcat5.md) and [from-claude-code.md](from-claude-code.md)
+[elsewhere.md](elsewhere.md) and [elsewhere.md](elsewhere.md)
 for what is missing and where it came from.
 
 ## The build order, which is not the phase order
@@ -48,7 +48,7 @@ what. Build in this order and read the phase for the detail.
      open items at once -- the declared way out, findings bound to captured
      evidence, and the hole a text-reading scope gate cannot close, because
      src/scope.ts reads a command's text and cannot see a name that resolves
-     elsewhere when the socket opens. See vs-artex.md.
+     elsewhere when the socket opens. See elsewhere.md.
 
   5  THE CHANNEL                  Phase 4, with Phase 5 and Phase 14
      Three phases share one prerequisite: a target-side command needs a channel
@@ -246,7 +246,7 @@ thorough enumeration, and the work is combining it.
 
 ## Phase 4 -- the map, because more than one machine is the normal case
 
-[multi-host.md](multi-host.md) is the design. The prompt already assumes no
+[generalise.md](generalise.md) is the design. The prompt already assumes no
 single host; the DATA MODEL does not, in four checkable places: coverage has no
 host axis (`GROUP BY s.surface` with no target in it), everything is keyed on an
 address, no reachability fact carries a vantage point, and the run directory was
@@ -321,7 +321,7 @@ per target.
 
 ## Phase 5 -- shells other than bash
 
-[dialects.md](dialects.md) is the design. Two shells are in play and the harness
+[generalise.md](generalise.md) is the design. Two shells are in play and the harness
 conflates them: pi's `bash` tool on the attack host, which is assumed Linux and
 never says so, and whatever the TARGET answers -- PowerShell 5.1 or 7, cmd, bash,
 sh, zsh over a BSD userland, busybox on an appliance.
@@ -339,7 +339,7 @@ counterparts returned `unverifiable`, which is blocked. The rest is open.
 - [ ] **PORT** the channel record is penelope's, not ours. Its socket
       (`~/.penelope/mcp.sock`, so it follows `HOME`) answers `list_sessions` with
       id, name, ip, port, type, source, hostname, system, arch and cwd, and
-      `exec` runs a command IN a named session. See multi-host.md section 3a.
+      `exec` runs a command IN a named session. See generalise.md section 5.
       Build a client for that socket, not a session manager.
 - [ ] **BUILD** `rc_exec(session, command)` as a tool over that socket, so every
       target-side command carries a channel id and therefore a vantage. It passes
@@ -355,7 +355,7 @@ counterparts returned `unverifiable`, which is blocked. The rest is open.
       the wrong dialect produces a wrong number, which is worse than no number.
 ### An intent vocabulary, so the process survives a target with no tooling
 
-dialects.md section 2a. A table of dialects is not enough: busybox has no python
+generalise.md section 7. A table of dialects is not enough: busybox has no python
 and usually no `ss`, AIX has BSD `ps` flags and `oslevel`, macOS has no `/proc`,
 and a distroless container may have no shell beyond what the exploit brought.
 
@@ -674,7 +674,7 @@ target. These queries leave the attack host not at all.
 
 ## Phase 12 -- the capabilities the host used to supply
 
-See [from-claude-code.md](from-claude-code.md). All three are buildable with pi's
+See [elsewhere.md](elsewhere.md). All three are buildable with pi's
 own primitives and all three are on the path to "fast", not just "governed".
 
 - [ ] **BUILD** web research: an MCP server, or a custom tool. Wire it to
@@ -694,7 +694,7 @@ own primitives and all three are on the path to "fast", not just "governed".
 
 ## Phase 13 -- cloud, where there is no host
 
-[multi-host.md](multi-host.md) section 4a is the design and the measurement.
+[generalise.md](generalise.md) section 8 is the design and the measurement.
 Destruction in a tenancy is blocked already; the rest is unbuilt. Four of the
 asset-map assumptions do not extend to cloud, they break.
 
@@ -712,7 +712,7 @@ asset-map assumptions do not extend to cloud, they break.
       cloud equivalent of the hole the host scope closed.
 - [ ] **BUILD** the principal as an asset. An ARN, a resource id, a tenant plus
       subscription plus object id; `aws sts get-caller-identity` is this world's
-      `id`. The strong identifiers in multi-host.md section 2 -- host key, machine
+      `id`. The strong identifiers in generalise.md section 3 -- host key, machine
       SID -- identify nothing here.
 - [ ] **BUILD** role assumption as a vantage change. sts:AssumeRole,
       `az login --identity`, workload identity federation: the vantage is a
@@ -760,7 +760,7 @@ Nothing above depends on which lab is on the other end.
 ## Phase 15 -- egress, which is also the evidence substrate
 
 RANKED LAST AND THAT RANKING IS WRONG. ARTEX built this and it answers three of
-our open items with one component -- see [vs-artex.md](vs-artex.md). A recording
+our open items with one component -- see [elsewhere.md](elsewhere.md). A recording
 proxy is the same process as an egress proxy: one component, two jobs, and the
 second one makes "a finding needs evidence" mechanical instead of a convention.
 

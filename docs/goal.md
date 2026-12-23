@@ -2,7 +2,7 @@
 
 Read this before changing anything. The architecture is in
 [pipeline.md](pipeline.md), the comparison with the previous generation is in
-[from-redcat5.md](from-redcat5.md), the traps are in [gotchas.md](gotchas.md),
+[elsewhere.md](elsewhere.md), the traps are in [gotchas.md](gotchas.md),
 and the ordered work is in [checklist.md](checklist.md).
 
 ## The bar
@@ -90,6 +90,55 @@ between a lab and the real thing is not difficulty:
 
 The pipeline has to work in the right-hand column. Anything that only works in
 the left-hand column is a lab trick.
+
+## Where it actually stands, scored against that bar
+
+Written down because a goal without a current reading is a slogan. Scored on
+2026-12-23, against the three load-bearing words above.
+
+```
+  ANY TARGET       PARTLY. The GATE generalised: lists became classes, product
+                   names became verb positions, and the goal now forbids the
+                   shapes that got it wrong. But the PROCESS still names
+                   commands, the intent layer is design only, and the knowledge
+                   base and the classification rules both lean Linux and
+                   Windows. The direction is right and most of the distance is
+                   unwalked.
+
+  WELL-DIRECTED    NO. Nothing in the repository chooses the next action. There
+                   is no board, the gap is not measured, the map is not built.
+                   "Which host next" is answered by whatever the model thought of
+                   last, which is the failure this requirement names. Everything
+                   built so far constrains what MAY happen; nothing shapes what
+                   happens NEXT.
+
+  FAST             UNKNOWN, and unmeasured. Worse: nothing built so far makes
+                   anything faster. The one item that buys wall clock -- parallel
+                   work on independent questions -- needs machinery that does not
+                   exist, and the metric that would prove it does not exist
+                   either.
+```
+
+And the uncomfortable count. Of everything built here, one piece raises capability
+(the prompt) and one is authorisation correctness (the engagement window). The
+rest is gate-hardening and documentation. Brakes make this safe to hand to
+someone; they do not make it find a path. This document said the plan was
+brake-heavy and then the work went on being brake-heavy.
+
+```
+  171 open items of plan.        0 contacts with a target.
+```
+
+Every priority in [checklist.md](checklist.md) is therefore an argument rather
+than a measurement -- which is this project's own rule ("a run measured by a
+dishonest instrument is not a measurement") applied to the plan instead of to a
+run. One thing changes that and it needs no code: a baseline run, first in the
+build order, against the harness as it stands.
+
+One thing built so far does sit on the axis. Replacing enumerations with classes
+is not capability, but it is the precondition for capability that generalises:
+"any target" has to be reachable rather than enumerable, and that is a property
+of how the rules are written.
 
 ## The thesis
 
@@ -244,7 +293,7 @@ so "any OS" today means "Linux or Windows" and should be said that way.
 And it includes CLOUD, where there is no host to be an OS of. An account is not an
 address range, a principal is not a machine, lateral movement is role assumption
 rather than pivoting, and reachability is a permission rather than a route --
-four assumptions in docs/multi-host.md that cloud breaks rather than extends. See
+four assumptions in docs/generalise.md that cloud breaks rather than extends. See
 section 4a there. Destruction in a tenancy is blocked already, and the rest of it
 is unbuilt.
 
@@ -320,7 +369,7 @@ model reads; `appendEntry` writes harness records into the session tree. The
 brake can now reach the model, the harness writes its own state, and there is no
 second process to lose.
 
-What that costs is in [from-claude-code.md](from-claude-code.md): pi has no web
+What that costs is in [elsewhere.md](elsewhere.md): pi has no web
 tools, no sub-agents and no background shell, and redcat5 used all three.
 
 One thing it does NOT cost, because it was never available: Claude Code's own

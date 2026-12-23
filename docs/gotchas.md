@@ -220,7 +220,7 @@ outlive the engagement in the operator's home directory.
 
 **Do not rebuild what pi supplies.** The hook, the curses board, the stream
 reader, the attach feed, root discovery, the loop: 1,233 lines of the previous
-generation. See [from-redcat5.md](from-redcat5.md).
+generation. See [elsewhere.md](elsewhere.md).
 
 **A dialog or a prompt that waits for input stops the session.** Nothing reads or
 acts on that tab until it is answered.

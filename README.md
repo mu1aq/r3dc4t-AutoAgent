@@ -3,35 +3,25 @@
 A red-team harness built as a [pi](https://pi.dev) extension, so the brakes run
 inside the agent process.
 
-Lineage: redcat1-5 (branch `redcat5` of this repository). redcat5's defect was
-not its reasoning layer but where its control lived. `claude -p` is a black box,
-so observation and enforcement were pushed outside the loop: a hook subprocess
-ran twice per tool call, the board was state the model updated by hand through
-CLI subcommands, and a brake could only refuse. The model's own spend figure for
-one hypothesis read 2/14 while the guard counted 137/36.
-
-pi's `tool_call` fires before every tool runs -- built-in, custom and MCP alike --
-and can block it or rewrite its arguments. `tool_result` can rewrite what the
-model reads. `appendEntry` writes harness records into the session tree. That is
-the loop ownership redcat5 never had.
+**Status: never run against a target.** The gate, the evidence axis, the model
+pin, the prompt and an offline knowledge base work and are tested. The board, the
+map, the critic, the objective and the report do not exist. See
+[docs/goal.md](docs/goal.md) for the honest reading.
 
 `HANDOFF.md` is the pointer for a new session; the durable record is `docs/`.
 
-## Read these first
+## Read these first, in this order
 
-| Document | What it answers |
+| Document | The one question it answers |
 |---|---|
-| [docs/goal.md](docs/goal.md) | what this is for, the thesis, how success is judged, the standing decisions |
-| [docs/pipeline.md](docs/pipeline.md) | the architecture, as diagrams |
-| [docs/solving-loop.md](docs/solving-loop.md) | how the agent is supposed to WORK: the loop, the inventory gate, the kill-chain mapping, the knowledge base |
-| [docs/multi-host.md](docs/multi-host.md) | more than one machine: the asset map, identity that is not an address, and what a pivot changes |
-| [kb/README.md](kb/README.md) | the offline knowledge base: six sources in one container, and why local |
-| [docs/dialects.md](docs/dialects.md) | not every shell is bash: PowerShell, cmd, zsh over BSD, and where the gate failed open |
-| [docs/gotchas.md](docs/gotchas.md) | the traps, each with the live failure that earned it |
-| [docs/checklist.md](docs/checklist.md) | the ordered work, with PORT / BUILD / IMPROVE on each item |
-| [docs/from-redcat5.md](docs/from-redcat5.md) | module by module: ported, missing, and what pi already supplies |
-| [docs/vs-artex.md](docs/vs-artex.md) | ARTEX read from its repository: what it built that we have not, and what we have that it does not |
-| [docs/from-claude-code.md](docs/from-claude-code.md) | what the previous host gave that pi does not, and must be built |
+| [docs/goal.md](docs/goal.md) | what this is for, what the goal FORBIDS, and where it actually stands |
+| [docs/pipeline.md](docs/pipeline.md) | how it works today, as diagrams |
+| [docs/solving-loop.md](docs/solving-loop.md) | how the agent is meant to THINK: the loop, the inventory gate, the knowledge base |
+| [docs/generalise.md](docs/generalise.md) | what "any target" requires: the asset, the channel, the dialect, the tenancy |
+| [docs/elsewhere.md](docs/elsewhere.md) | what exists elsewhere that this does not: redcat5, Claude Code, ARTEX |
+| [docs/gotchas.md](docs/gotchas.md) | the traps, each with the live failure that earned it. Read before editing `src/` |
+| [docs/checklist.md](docs/checklist.md) | the work, in BUILD order, which is not the phase order |
+| [kb/README.md](kb/README.md) | the offline knowledge base: seven sources in one container, and why local |
 
 ## What is here
 
