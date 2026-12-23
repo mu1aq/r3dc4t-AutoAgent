@@ -289,6 +289,33 @@ counterparts returned `unverifiable`, which is blocked. The rest is open.
       unrecognised dialect is a gap in the only control between the model and the
       network. Breadth for safety, precision for measurement -- a rule firing in
       the wrong dialect produces a wrong number, which is worse than no number.
+### An intent vocabulary, so the process survives a target with no tooling
+
+dialects.md section 2a. A table of dialects is not enough: busybox has no python
+and usually no `ss`, AIX has BSD `ps` flags and `oslevel`, macOS has no `/proc`,
+and a distroless container may have no shell beyond what the exploit brought.
+
+- [ ] **BUILD** the process names an INTENT, not a command. "List the listening
+      sockets", and the channel resolves it. Same rule the knowledge base already
+      follows -- route by the question, never by the service -- one layer down.
+- [ ] **BUILD** a capability probe at channel open, cached on the channel and
+      re-run after a shell upgrade: shell, userland (GNU / BSD / busybox /
+      Windows), interpreters present, privilege, and whether `/proc` exists --
+      which decides half the fallbacks.
+- [ ] **BUILD** resolutions ordered by the quality of the evidence they produce,
+      not by preference. Eight intents cover the foothold work; each has three to
+      six resolutions.
+- [ ] **BUILD** a resolution emits a NORMALISED fact, not text to be pattern
+      matched. `/proc/net/tcp` is hexadecimal and will never match a regex written
+      for `LISTEN`, and the harness knows which resolution it ran.
+- [ ] **IMPROVE** this supersedes part of the foothold rules added earlier: the
+      `listening-socket` and `host-identified` classify rules match the output of
+      particular commands, which is the same overfitting one layer down. Keep them
+      as a FLOOR for a command typed without a declared intent.
+- [ ] **BUILD** "nothing here can answer that" is a FACT about the asset, not a
+      failure: inconclusive with the missing capability named, which is what
+      parking a hypothesis needs. A distroless container is not a dead end; it is
+      a described one.
 - [ ] **IMPROVE** the tokenizer. `src/shlex.ts` is POSIX word splitting, right for
       the attack host and wrong for target-side text: PowerShell escapes with a
       backtick, takes `''` as an escaped quote inside a literal string, and has

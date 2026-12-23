@@ -115,6 +115,83 @@ document is not.
       folded into this one.
 ```
 
+## 2a. The process has to survive a target with no tooling
+
+A dialect table is not enough, because the spread is not only in syntax. busybox
+has no python and usually no `ss`; AIX has `oslevel` and BSD `ps` flags; macOS has
+`sw_vers` and no `/proc`; a distroless container may have no shell at all beyond
+what the exploit brought; PowerShell in Constrained Language Mode runs cmdlets and
+refuses .NET type access. A process that names commands cannot generalise across
+those, however many dialects its table has.
+
+```
+  WRONG                               RIGHT
+  -----                               -----
+  "run ss -tlnup"                     "list the listening sockets"
+  the process names a COMMAND         the process names an INTENT
+  one target type works               the channel resolves it to whatever
+  everything else is a gap            works here, or says it cannot
+```
+
+That is the same rule the knowledge base already follows -- route by the QUESTION,
+never by the service in front of you -- applied one layer down, to the commands
+instead of the references.
+
+### Probe, do not assume
+
+One cheap probe when a channel opens, cached on the channel, re-run after a shell
+upgrade because a PTY changes what works:
+
+```
+  shell          sh, ash, bash, ksh, zsh, PowerShell, cmd
+  userland       GNU, BSD, busybox, Windows -- the flags differ more than the
+                 commands do, and `ps aux` against `ps -ef` is the usual first
+                 casualty
+  interpreters   python3, python, perl, awk, or sh alone
+  privilege      who we are and what we can read
+  /proc          present or absent, which decides half the fallbacks
+```
+
+### An intent vocabulary, resolved per channel
+
+The resolutions are ordered by the quality of the evidence they produce, not by
+preference, and the list is short because it is keyed by QUESTION:
+
+```
+  listening sockets   ss -tlnup | netstat -tulpn | netstat -an |
+                      lsof -nP -iTCP -sTCP:LISTEN | cat /proc/net/tcp |
+                      Get-NetTCPConnection
+  processes           ps -eo pid,user,args | ps aux | ps -ef |
+                      cat /proc/*/cmdline | Get-Process | tasklist /v
+  our identity        id | whoami /all | cat /proc/self/status | $env:USERNAME
+  host identity       uname -a | cat /etc/os-release | sw_vers | oslevel |
+                      systeminfo | ver
+  interfaces          ip -o a | ifconfig -a | cat /proc/net/fib_trie |
+                      Get-NetIPAddress | ipconfig /all
+  routes              ip route | netstat -rn | route print
+  neighbours          ip neigh | arp -an | Get-NetNeighbor | arp -a
+  setuid binaries     find / -perm -4000 -type f | find / -perm -u+s -type f
+```
+
+### Canonical facts, not canonical text
+
+`/proc/net/tcp` is hexadecimal and will never match a regex written for `LISTEN`.
+So a resolution emits a NORMALISED fact rather than text to be pattern-matched,
+and the harness can do that because it knows which resolution it ran.
+
+This supersedes part of what was added for foothold enumeration: the
+`listening-socket` and `host-identified` classification rules match the output of
+particular commands, which is the same overfitting one layer down. They stay as a
+FLOOR for a command the agent typed without declaring an intent, and the intent
+layer is what covers the rest.
+
+### "Nothing here can answer that" is a fact, not a failure
+
+When no resolution works on a channel, that is a property of the ASSET and it is
+exactly what parking a hypothesis needs: the result is inconclusive with the
+missing capability named, rather than a false negative about the target. A
+distroless container with no shell is not a dead end; it is a described one.
+
 ## 3. The shape of the fix
 
 Not a dialect flag. A target does not have one shell: a Windows host reached
