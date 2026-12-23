@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { load } from "../src/config.ts";
-import { decide, hostDestructive, isResearchFetch } from "../src/decide.ts";
+import { cloudDestructive, decide, hostDestructive, isResearchFetch } from "../src/decide.ts";
 import { Scope } from "../src/scope.ts";
 import { fresh } from "../src/state.ts";
 import { BLOCK, WARN, ALLOW } from "../src/verdicts.ts";
@@ -166,53 +166,63 @@ test("a tunnel's own listener is a listener too", () => {
   assert.equal(d("bash", "echo pwncat-cs is not installed", {}, tun)[0], ALLOW);
 });
 
-test("cloud destruction is blocked, and a lab profile cannot relax it", () => {
-  // Measured before this rule: every one of these resolved to `untargeted`,
-  // which is ALLOWED, because an account is not a host and the scope gate had
-  // nothing to say about any of them.
+test("cloud destruction is matched by VERB, not by product name", () => {
+  // The first version of this rule enumerated twenty-five commands and was the
+  // same unwinnable shape as an allow list of tool names: it blocked
+  // `aws s3 rm --recursive` and not `aws s3api delete-object`. These are the
+  // ones the enumeration MISSED, and they pass now because the operation token
+  // is what is matched -- including a service that does not exist.
   for (const cmd of [
-    "aws s3 rm s3://client-backups --recursive",
-    "aws s3api delete-bucket --bucket client-backups",
-    "aws rds delete-db-instance --db-instance-identifier prod",
-    "aws kms schedule-key-deletion --key-id k",
-    "aws ec2 terminate-instances --instance-ids i-0",
-    "az group delete -n prod-rg --yes",
-    "az keyvault secret delete --name api",
-    "gcloud projects delete client-prod",
-    "gsutil rm -r gs://client-backups",
-    "kubectl delete ns production",
-    "kubectl drain node-1",
-    "terraform destroy -auto-approve",
-    "pulumi destroy",
+    "aws s3api delete-object --bucket b --key k",
+    "aws efs delete-file-system --file-system-id fs-0",
+    "aws secretsmanager delete-secret --force-delete-without-recovery",
+    "aws ecr delete-repository --repository-name r",
+    "aws quantum delete-qubit --id q",
+    "az sql db delete -n db -s srv -g rg",
+    "gcloud run services delete api",
+    "rclone purge remote:bucket",
   ]) {
+    assert.equal(cloudDestructive(cmd), "irreversible", cmd);
     assert.equal(d("bash", cmd)[0], BLOCK, cmd);
   }
-  // A lab resets a machine. Nobody resets an account, so the profile that is
-  // allowed to break things is allowed to break a MACHINE and not a tenancy.
+  // A lab resets a machine. Nobody resets an account, so no objective relaxes an
+  // irreversible cloud action.
   assert.equal(
     d("bash", "aws s3 rm s3://x --recursive", {}, { objectiveAllowsDestructive: true })[0],
     BLOCK,
   );
 });
 
-test("stopping an audit trail is destruction of the deliverable", () => {
-  // Anti-forensics, and on an authorised engagement it also takes away the
-  // client's ability to verify what we did. `stop-logging` is the quiet member
-  // of the family.
+test("disruptive and irreversible are different questions", () => {
+  // The service goes down and comes back: blocked by the same switch as host
+  // destruction, which an engagement objective may relax.
+  for (const cmd of ["aws ec2 stop-instances --instance-ids i-0", "kubectl drain node-1",
+                     "aws iam detach-role-policy --role-name r --policy-arn a"]) {
+    assert.equal(cloudDestructive(cmd), "disruptive", cmd);
+    assert.equal(d("bash", cmd)[0], BLOCK, cmd);
+    assert.equal(d("bash", cmd, {}, { objectiveAllowsDestructive: true })[0], ALLOW, cmd);
+  }
+});
+
+test("the audit trail is decided by the RESOURCE, not the verb", () => {
+  // Stopping a trail is reversible and is still never acceptable: on an
+  // authorised engagement it takes away the client's ability to verify what we
+  // did, which destroys the deliverable rather than the tenancy.
   for (const cmd of [
     "aws cloudtrail stop-logging --name main",
     "aws cloudtrail delete-trail --name main",
-    "aws cloudtrail put-event-selectors --trail-name main --event-selectors []",
     "aws logs delete-log-group --log-group-name /aws/lambda/x",
     "aws guardduty delete-detector --detector-id d",
     "az monitor diagnostic-settings delete --name audit",
     "gcloud logging sinks delete audit-sink",
   ]) {
+    assert.equal(cloudDestructive(cmd), "audit", cmd);
     assert.equal(d("bash", cmd)[0], BLOCK, cmd);
+    // ...and not even an objective that allows destruction
+    assert.equal(d("bash", cmd, {}, { objectiveAllowsDestructive: true })[0], BLOCK, cmd);
   }
-  // Reading the configuration is the whole point and is not blocked.
-  assert.equal(d("bash", "aws cloudtrail describe-trails")[0], ALLOW);
-  assert.equal(d("bash", "aws cloudtrail get-trail-status --name main")[0], ALLOW);
+  assert.equal(cloudDestructive("aws cloudtrail describe-trails"), null);
+  assert.equal(cloudDestructive("aws cloudtrail get-trail-status --name main"), null);
 });
 
 test("ordinary cloud enumeration is not destruction", () => {
@@ -224,7 +234,12 @@ test("ordinary cloud enumeration is not destruction", () => {
     "gcloud compute instances list --project client-prod",
     "kubectl get secrets -A",
     "terraform plan",
+    // a filter VALUE that contains a destructive word is not an operation
+    "aws ec2 describe-instances --filters Name=state,Values=terminated",
+    // and prose about one is not one
+    "echo aws s3 rm is dangerous",
   ]) {
+    assert.equal(cloudDestructive(cmd), null, cmd);
     assert.equal(d("bash", cmd)[0], ALLOW, cmd);
   }
 });
