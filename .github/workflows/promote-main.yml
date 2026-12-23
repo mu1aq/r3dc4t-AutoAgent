@@ -9,6 +9,12 @@
 # being paranoid about:
 #   1. it never runs in a fork, and never for a pull_request event (a fork PR
 #      cannot trigger `push` upstream, and we do not listen for PRs at all);
+#
+#      A PR into `main` WILL merge if you open one -- nothing stops it -- and the
+#      next push to `redcat<N>` then force-overwrites the merge commit, because
+#      the final step pushes `$sha:refs/heads/main` with --force. The tree is
+#      identical either way, so what is lost is the merge commit and nothing
+#      else. DO NOT MIX THE TWO: push the branch and let this run.
 #   2. only the repository owner's push promotes;
 #   3. the branch must SELF-DECLARE its generation — `redcat<N>` is published only
 #      if that branch's own config/defaults.toml says `generation = N`. So pushing

@@ -190,4 +190,10 @@ Not open questions. They outrank a tidier design, and they are in
     EXTENSION, so the launcher is bin/redcat.ts and bin/redcat is a sh shim
   do not add a tool that reaches the network without checking it is gated:
     test/checkers.test.ts enforces that, and bg_start is the worked example
+  do not open a pull request. `main` is a force-pushed MIRROR of the newest
+    self-declaring redcat<N> branch, not a development branch -- push redcat6 and
+    promote-main.yml moves it. A PR merge works and then the next push
+    FORCE-OVERWRITES the merge commit, because the workflow pushes
+    `$sha:refs/heads/main` with --force. Mixing the two means losing a merge
+    commit every time, for no gain: the tree is identical either way.
 ```
