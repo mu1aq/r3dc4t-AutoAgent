@@ -80,6 +80,11 @@ require_authorization = true
 block_host_destructive = true
 # block destructive commands against the TARGET unless the objective allows them
 block_target_destructive = true
+# block destruction in a CLOUD tenancy, and never relax it for a lab profile: a
+# lab resets a machine, and nobody resets an account. Deleting or stopping an
+# audit trail is in here too, because it takes away the client's ability to
+# verify what we did -- that destroys the deliverable, not just the tenancy.
+block_cloud_destructive = true
 # the agent may not edit its own controls (config/, prompt/, src/, ext/)
 protect_own_controls = true
 # never read this host's .env or private keys from inside a run

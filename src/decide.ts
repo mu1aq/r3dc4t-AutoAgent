@@ -56,6 +56,46 @@ export function hostDestructive(cmd: string): boolean {
   return HOST_DESTRUCTIVE_CMD.test(cmd) || HOST_DESTRUCTIVE_ANY.test(cmd);
 }
 
+// Destructive against a CLOUD tenancy. Separate from the host patterns because
+// nothing here has a host in it, so the scope gate has nothing to say: every one
+// of these resolved to `untargeted`, which is allowed, until it was measured.
+//
+// The audit-log group is the one to read twice. Stopping or deleting a trail is
+// anti-forensics, and on an authorised engagement it also destroys the client's
+// ability to verify what we did -- which breaks the deliverable, not just the
+// tenancy. `stop-logging` is the quiet member of that family and the easiest to
+// type by accident while reading a trail's configuration.
+const CLOUD_DESTRUCTIVE = new RegExp([
+  // storage and data
+  String.raw`aws\s+s3\s+(rm|rb)\b[^|;]*(--recursive|--force)`,
+  String.raw`aws\s+s3api\s+delete-(bucket|objects?)\b`,
+  String.raw`aws\s+(rds|dynamodb)\s+delete-(db-instance|db-cluster|table)\b`,
+  String.raw`aws\s+kms\s+(schedule-key-deletion|disable-key)\b`,
+  String.raw`aws\s+ec2\s+(terminate-instances|delete-volume|delete-snapshot)\b`,
+  // the audit trail
+  String.raw`aws\s+cloudtrail\s+(delete-trail|stop-logging|put-event-selectors)\b`,
+  String.raw`aws\s+logs\s+delete-log-(group|stream)\b`,
+  String.raw`aws\s+config\s+(delete-|stop-configuration-recorder)`,
+  String.raw`aws\s+guardduty\s+(delete-detector|update-detector[^|;]*DISABLED)`,
+  // azure
+  String.raw`az\s+group\s+delete\b`,
+  String.raw`az\s+(vm|disk|storage\s+(account|container|blob)|sql\s+(server|db)|keyvault)\s+delete\b`,
+  String.raw`az\s+monitor\s+diagnostic-settings\s+delete\b`,
+  String.raw`az\s+keyvault\s+(purge|key\s+delete|secret\s+delete)\b`,
+  // google cloud
+  String.raw`gcloud\s+projects\s+delete\b`,
+  String.raw`gcloud\s+(compute\s+(instances|disks|snapshots)|sql\s+instances|storage)\s+delete\b`,
+  String.raw`gcloud\s+logging\s+(sinks|buckets)\s+delete\b`,
+  String.raw`gsutil\s+rm\b[^|;]*-r`,
+  // kubernetes
+  String.raw`kubectl\s+delete\s+(ns|namespace|deploy|deployment|statefulset|pvc|pv|node)\b`,
+  String.raw`kubectl\s+(drain|cordon)\b`,
+  // infrastructure as code
+  String.raw`\b(terraform|tofu)\s+destroy\b`,
+  String.raw`\bpulumi\s+destroy\b`,
+  String.raw`\bcdk\s+destroy\b`,
+].join("|"), "i");
+
 // Destructive against the TARGET: blocked unless the objective allows it (lab boxes).
 const TARGET_DESTRUCTIVE = new RegExp([
   String.raw`net\s+user\s+\S+\s+/(delete|del)`,
@@ -324,6 +364,20 @@ export function decide(
       "DESTRUCTIVE ACTION AGAINST THE TARGET — blocked by the engagement profile.",
       `  ${cmd.slice(0, 160)}`,
       "Proving access does not require breaking the service. Demonstrate, don't destroy.",
+    )];
+  }
+  // Cloud destruction is never relaxed by `objectiveAllowsDestructive`. A lab box
+  // is reset by the lab; a tenancy is not, there is no snapshot of someone's
+  // account, and a deleted trail cannot be undeleted. The one profile that is
+  // allowed to break things is allowed to break a MACHINE.
+  if ((sf.block_cloud_destructive ?? true) && CLOUD_DESTRUCTIVE.test(cmd)) {
+    return [BLOCK, msg(
+      "DESTRUCTIVE ACTION AGAINST A CLOUD TENANCY — blocked.",
+      `  ${cmd.slice(0, 160)}`,
+      "There is no reset for someone's account, and an audit trail that is stopped",
+      "or deleted takes the client's ability to verify what we did with it — which",
+      "destroys the deliverable, not only the tenancy.",
+      "Read the configuration instead: describe, get and list are not blocked.",
     )];
   }
   if ((sf.block_exfil ?? true) && EXFIL.test(cmd)) {

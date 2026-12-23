@@ -366,11 +366,11 @@ only path to done).
 - [ ] **PORT** ORIENT + the memory contract -- waits on `worldmodel.md`,
       `journal.md`, `recall.md` existing at all
 - [ ] **PORT** HYPOTHESIZE and the ranking formula -- waits on Phase 2
-- [ ] **PORT** RESEARCH -- the offline knowledge base (Phase 10) covers the part
+- [ ] **PORT** RESEARCH -- the offline knowledge base (Phase 11) covers the part
       of it that is a lookup; the live part still waits on a web tool, which pi
-      does not ship (Phase 11)
+      does not ship (Phase 12)
 - [ ] **PORT** "run independent work in parallel" -- waits on sub-agents and a
-      background shell (Phase 11). Writing it before they exist asks for something
+      background shell (Phase 12). Writing it before they exist asks for something
       the agent cannot do.
 - [ ] **PORT** DECIDE -- the brakes behind it are ported but inert without a board
 - [ ] **IMPROVE** MEASURE COMPLEXITY: `pacing.budget()` reads
@@ -408,7 +408,7 @@ mapping the labels against ATT&CK is what exposed the holes.
 - [ ] **BUILD** surface x tactic x verdict-reached as a report axis
 - [ ] Defense Evasion and Impact stay ABSENT. Standing decisions, not gaps: an
       authorised test should look like what the client agreed to, and destructive
-      actions are blocked. The related real gap is egress (Phase 13), which is about
+      actions are blocked. The related real gap is egress (Phase 15), which is about
       attributable infrastructure rather than hiding.
 
 ## Phase 7 -- the critic, which must fail closed
@@ -423,7 +423,7 @@ mapping the labels against ATT&CK is what exposed the holes.
       against them.
 - [ ] **IMPROVE** run it in-process with `ctx.modelRegistry.streamSimple` instead
       of a tmux sidecar, and record its cost with `appendUsage`
-- [ ] **BUILD** the verifier as the first sub-agent (see Phase 11): on the measured
+- [ ] **BUILD** the verifier as the first sub-agent (see Phase 12): on the measured
       run it returned REJECT on a negative result and was right
 
 ## Phase 8 -- what "done" means, and the deliverable
@@ -445,7 +445,44 @@ mapping the labels against ATT&CK is what exposed the holes.
 - [ ] **BUILD** "surface x effort x whether a verdict was reached" as a first-class
       report section
 
-## Phase 9 -- the queries
+## Phase 9 -- the outer loop: keep going until the objective or a wall
+
+A pi session is a turn loop. An ENGAGEMENT is longer than any session: a context
+window ends mid-engagement, a model call fails, a tunnel drops, and the run has to
+carry on from disk. The loop condition is the OBJECTIVE, never a turn count.
+
+- [ ] **PORT** the loop drives on `objective.evaluate()`: flags, access, coverage
+      or report. It stops when the objective is met, when the ceiling is reached,
+      or when the agent writes a blocker -- what is unproven and which capability
+      is missing. A ceiling is not a failure; it is the end of this budget.
+- [ ] **PORT** every iteration begins with ORIENT, reading the memory files. The
+      generation before last restarted sixty times and remembered nothing each
+      time, which is sixty first attempts. An outer loop over a run that does not
+      write its memory is a waste amplifier, so the memory contract (Phase 2 and
+      Phase 6) is a prerequisite and not a nicety.
+- [ ] **PORT** survive what ends a session rather than ending the engagement:
+      context overflow (pi compacts; the loop re-prompts), a failed model call
+      (the router's fallback, then backoff), a usage limit (back off, resume, and
+      do NOT spend a restart on it), and no output for too long (kill the attempt,
+      not the run).
+- [ ] **IMPROVE** a restart is not free and must be visible. redcat5 counted
+      restarts against a budget and said why each one happened; an outer loop that
+      silently relaunches hides the thing most worth seeing.
+- [ ] **BUILD** the stop that is not a ceiling: three consecutive failed critic
+      calls, a board where every hypothesis is closed or parked, or an objective
+      that cannot be reached with the capabilities on hand. Each of those is a
+      RESULT and should end the loop with a written blocker rather than with more
+      attempts.
+- [ ] **BUILD** `--optional-objective`: a secondary goal the loop pursues once the
+      primary is met, rather than stopping. On a client that is coverage after
+      access; in a lab it is root after user. It must not extend the ceiling --
+      the budget is the budget -- and it must be stated in the report as a
+      separate objective rather than blurred into the first.
+- [ ] a test with a synthetic objective and a synthetic board: met -> stops;
+      ceiling -> stops with a blocker; blocker written -> stops; everything closed
+      -> stops; none of those -> continues
+
+## Phase 10 -- the queries
 
 The session tree is already the append-only stream, so this is a reader over it,
 not a second log.
@@ -460,7 +497,7 @@ not a second log.
       supplied, and tier 2 scored only profiles whose name began with `pentest`,
       so a stranger's own profile scored in no tier at all
 
-## Phase 10 -- the local knowledge base (built, and running)
+## Phase 11 -- the local knowledge base (built, and running)
 
 `kb/` is a working container, not a plan: six sources cloned small, compacted into
 one sqlite database with one full-text index, served over loopback, and reachable
@@ -515,7 +552,7 @@ target. These queries leave the attack host not at all.
       says so when asked for code it does not have, rather than answering "nothing
       found" -- those lead to opposite next moves
 
-## Phase 11 -- the capabilities the host used to supply
+## Phase 12 -- the capabilities the host used to supply
 
 See [from-claude-code.md](from-claude-code.md). All three are buildable with pi's
 own primitives and all three are on the path to "fast", not just "governed".
@@ -531,11 +568,58 @@ own primitives and all three are on the path to "fast", not just "governed".
 - [ ] **IMPROVE** make a poll and a kill cheap enough not to trip the rate and
       repeat brakes -- a brake that fires on its own bookkeeping is the deadlock
       pattern again
-- [ ] **BUILD** parallel hypotheses over `ctx.fork`. Needs Phase 2 and Phase 9:
+- [ ] **BUILD** parallel hypotheses over `ctx.fork`. Needs Phase 2 and Phase 10:
       without a board there is nothing to fork on, and without the queries there
       is no way to show it helped.
 
-## Phase 12 -- the platform and the operating system
+## Phase 13 -- cloud, where there is no host
+
+[multi-host.md](multi-host.md) section 4a is the design and the measurement.
+Destruction in a tenancy is blocked already; the rest is unbuilt. Four of the
+asset-map assumptions do not extend to cloud, they break.
+
+- [x] destruction in a tenancy is blocked, and a lab profile cannot relax it: a
+      lab resets a machine and nobody resets an account. Storage, databases, keys,
+      instances, resource groups, projects, namespaces and `terraform destroy`.
+- [x] stopping or deleting an audit trail is in that rule. It is anti-forensics,
+      and on an authorised engagement it takes away the client's ability to verify
+      what we did -- which destroys the deliverable, not only the tenancy.
+      `stop-logging` is the quiet member of the family.
+- [ ] **BUILD** scope that can name an account, a subscription, a project, a
+      region or an ARN prefix. `Scope` knows hosts and CIDRs, so an engagement
+      scoped to one AWS account cannot say so and a command against the wrong
+      account looks identical to one against the right account. This is the
+      cloud equivalent of the hole the host scope closed.
+- [ ] **BUILD** the principal as an asset. An ARN, a resource id, a tenant plus
+      subscription plus object id; `aws sts get-caller-identity` is this world's
+      `id`. The strong identifiers in multi-host.md section 2 -- host key, machine
+      SID -- identify nothing here.
+- [ ] **BUILD** role assumption as a vantage change. sts:AssumeRole,
+      `az login --identity`, workload identity federation: the vantage is a
+      CREDENTIAL and the pivot leaves no route for `ip route get` to read, so the
+      derived-scope mechanism does not apply and a different one is needed.
+- [ ] **BUILD** reachability as permission. "Principal P may call action A on
+      resource R" is what an IAM enumeration produces, and the most valuable edge
+      is the same one as on a network: this principal can reach something we
+      cannot.
+- [ ] **BUILD** a cost dimension in the rate accounting. A broad CloudWatch or
+      Config query bills the client, so "we enumerated thoroughly" can arrive as
+      an invoice. The burst counter measures requests and knows nothing about
+      money.
+- [ ] **IMPROVE** attribution comes free here and should be used rather than
+      rebuilt: every API call lands in CloudTrail, the Activity Log or Cloud Audit
+      Logs with a source address and a user agent. That is the egress requirement
+      satisfied by the platform, and the report should cite the trail rather than
+      claim the traffic.
+- [ ] **BUILD** classification for cloud evidence. An AccessDenied from an API is
+      a refusal BY the mechanism and belongs in conclusive_failure;
+      `get-caller-identity` returning an ARN is host-identified's equivalent; a
+      listable bucket is conclusive_success. None of those rules exist.
+- [ ] **BUILD** cloud surfaces beyond the single `cloud` label: identity,
+      storage, compute, serverless, secrets, logging. One label for an entire
+      provider is the `other` problem again, one level up.
+
+## Phase 14 -- the platform and the operating system
 
 Nothing above depends on which lab is on the other end.
 
@@ -553,7 +637,7 @@ Nothing above depends on which lab is on the other end.
       never on a file
 - [ ] **PORT** retention, and what we left on their machines
 
-## Phase 13 -- egress
+## Phase 15 -- egress
 
 Ranked last of the real work, not ranked out: a lab does not need it, everything
 above makes it checkable, and it is the one remaining gap that makes this unusable

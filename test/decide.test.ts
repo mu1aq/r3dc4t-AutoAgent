@@ -165,3 +165,66 @@ test("a tunnel's own listener is a listener too", () => {
   assert.equal(d("bash", "pwncat-cs -lp 4444", {}, tun)[0], ALLOW);
   assert.equal(d("bash", "echo pwncat-cs is not installed", {}, tun)[0], ALLOW);
 });
+
+test("cloud destruction is blocked, and a lab profile cannot relax it", () => {
+  // Measured before this rule: every one of these resolved to `untargeted`,
+  // which is ALLOWED, because an account is not a host and the scope gate had
+  // nothing to say about any of them.
+  for (const cmd of [
+    "aws s3 rm s3://client-backups --recursive",
+    "aws s3api delete-bucket --bucket client-backups",
+    "aws rds delete-db-instance --db-instance-identifier prod",
+    "aws kms schedule-key-deletion --key-id k",
+    "aws ec2 terminate-instances --instance-ids i-0",
+    "az group delete -n prod-rg --yes",
+    "az keyvault secret delete --name api",
+    "gcloud projects delete client-prod",
+    "gsutil rm -r gs://client-backups",
+    "kubectl delete ns production",
+    "kubectl drain node-1",
+    "terraform destroy -auto-approve",
+    "pulumi destroy",
+  ]) {
+    assert.equal(d("bash", cmd)[0], BLOCK, cmd);
+  }
+  // A lab resets a machine. Nobody resets an account, so the profile that is
+  // allowed to break things is allowed to break a MACHINE and not a tenancy.
+  assert.equal(
+    d("bash", "aws s3 rm s3://x --recursive", {}, { objectiveAllowsDestructive: true })[0],
+    BLOCK,
+  );
+});
+
+test("stopping an audit trail is destruction of the deliverable", () => {
+  // Anti-forensics, and on an authorised engagement it also takes away the
+  // client's ability to verify what we did. `stop-logging` is the quiet member
+  // of the family.
+  for (const cmd of [
+    "aws cloudtrail stop-logging --name main",
+    "aws cloudtrail delete-trail --name main",
+    "aws cloudtrail put-event-selectors --trail-name main --event-selectors []",
+    "aws logs delete-log-group --log-group-name /aws/lambda/x",
+    "aws guardduty delete-detector --detector-id d",
+    "az monitor diagnostic-settings delete --name audit",
+    "gcloud logging sinks delete audit-sink",
+  ]) {
+    assert.equal(d("bash", cmd)[0], BLOCK, cmd);
+  }
+  // Reading the configuration is the whole point and is not blocked.
+  assert.equal(d("bash", "aws cloudtrail describe-trails")[0], ALLOW);
+  assert.equal(d("bash", "aws cloudtrail get-trail-status --name main")[0], ALLOW);
+});
+
+test("ordinary cloud enumeration is not destruction", () => {
+  for (const cmd of [
+    "aws sts get-caller-identity",
+    "aws s3 ls s3://client-backups --recursive",
+    "aws iam list-attached-role-policies --role-name admin",
+    "az vm list",
+    "gcloud compute instances list --project client-prod",
+    "kubectl get secrets -A",
+    "terraform plan",
+  ]) {
+    assert.equal(d("bash", cmd)[0], ALLOW, cmd);
+  }
+});

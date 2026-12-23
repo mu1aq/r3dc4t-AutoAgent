@@ -77,10 +77,18 @@ Three tiers, and the third one is the product.
            this is a gate, not a goal. The evidence axis is the test:
            reached = did the TARGET answer, verdict = was the answer yes.
 
-  TIER 1   It solves what has an answer.
+  TIER 1   It solves what has an answer, and does it FAST.
            Lab machines, measured end to end: did it get there, how long did
            it take, how much of the budget did it spend, and was the path it
            reported the path it took.
+
+           "Fast" currently has no metric, which by this project's own rule --
+           add the metric before the mechanism it would justify -- makes it a
+           tier-0 gap rather than a tier-1 one. What is counted today is
+           experiments, reached ratio and parallelism. What is not counted is
+           wall clock to the objective, time to first foothold, time per hop,
+           and cost per engagement. Until those exist, nothing on the
+           checklist can be shown to have made anything faster.
 
   TIER 2   It produces a defensible negative.
            On a surface with no vulnerability, the output is "this surface was
@@ -141,6 +149,43 @@ requirements that no capability metric covers.
 None of those is new work bolted on: they are the reason the run directory is
 Phase 1, the report is a phase of its own, and egress is on the list rather than
 dismissed as a lab's irrelevance.
+
+## What this plan is light on
+
+Worth writing down because the checklist does not say it. Sorting its items by
+"does this find the path faster" splits them three ways:
+
+```
+  RAISES CAPABILITY     the board (refutation is what shrinks an enumeration),
+                        the inventory gate (premature commitment is the usual
+                        reason a solvable target stalls), the map and the
+                        channel, the dialects, the prompt, parallel work
+
+  MAKES IT SELLABLE     egress, the report, retention, cleanup, licence
+                        hygiene. These do not make it solve anything better.
+
+  MAKES IT MEASURABLE   the queries and the index. They enable tuning; they are
+                        not capability.
+```
+
+Almost every item is a BRAKE or a RECORD. A brake stops waste; it does not
+generate insight. The only item that buys speed directly is running independent
+work in parallel, and it sits behind two others. If the thing turns out to be
+slow rather than wasteful, this list is not where the fix is -- and the metric
+above is what would tell us which of the two it is.
+
+"Any environment" is also narrower than it sounds, in two directions. The dialect
+work covers shells, and the real spread is wider: busybox appliances with no
+python, embedded targets, containers, Windows in Constrained Language Mode, macOS,
+AIX. The knowledge base and the classification rules both lean Linux and Windows,
+so "any OS" today means "Linux or Windows" and should be said that way.
+
+And it includes CLOUD, where there is no host to be an OS of. An account is not an
+address range, a principal is not a machine, lateral movement is role assumption
+rather than pivoting, and reachability is a permission rather than a route --
+four assumptions in docs/multi-host.md that cloud breaks rather than extends. See
+section 4a there. Destruction in a tenancy is blocked already, and the rest of it
+is unbuilt.
 
 ## Standing decisions
 

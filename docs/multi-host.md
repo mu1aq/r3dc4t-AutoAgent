@@ -215,6 +215,71 @@ the far side of each hop is created at run time. The control is DISCLOSURE -- th
 report names the ranges entered by derivation -- and not refusal. What is missing
 is not the permission to go there; it is the map of what is there.
 
+## 4a. In a cloud tenancy there is no host at all
+
+"Any environment" includes cloud, and cloud breaks four of this document's
+assumptions rather than extending them. Measured first, because the scope gate is
+silent on every one of these -- they all resolved to `untargeted`, which is
+allowed:
+
+```
+  untargeted   aws s3 ls s3://client-backups --recursive
+  untargeted   aws sts get-caller-identity
+  untargeted   az vm list --subscription <id>
+  untargeted   gcloud compute instances list --project client-prod
+  untargeted   kubectl get secrets -A
+  untargeted   aws s3 rm s3://client-backups --recursive
+  untargeted   aws cloudtrail delete-trail --name main
+```
+
+The destructive ones are blocked now, by a rule of their own and one that a lab
+profile cannot relax -- a lab resets a machine and nobody resets an account. The
+rest is design, and the four assumptions are these:
+
+```
+  THE ASSET IS A PRINCIPAL, NOT A MACHINE
+      An ARN, a resource id, a tenant plus subscription plus object id. A host
+      key fingerprint and a machine SID identify nothing here, and the strong
+      identifiers in section 2 do not apply. `aws sts get-caller-identity` is
+      this world's `id`.
+
+  SCOPE IS NOT AN ADDRESS RANGE
+      It is an account, a subscription, a project, a region, an ARN prefix. The
+      Scope class knows hosts and CIDRs and nothing else, so an engagement scoped
+      to one AWS account cannot say so, and a command against the wrong account
+      looks identical to a command against the right one.
+
+  LATERAL MOVEMENT IS ROLE ASSUMPTION
+      sts:AssumeRole, `az login --identity`, workload identity federation. The
+      vantage is a CREDENTIAL, not a network position, and the pivot leaves no
+      route in the route table for pivot.py to read.
+
+  REACHABILITY IS PERMISSION, NOT ROUTING
+      There is no `ip route get`. The map's reachability edge becomes "principal
+      P may call action A on resource R", which is what an enumeration of IAM
+      actually produces -- and the most valuable edge is still the one section 3
+      names: this principal can reach something we cannot.
+```
+
+Two things cloud makes BETTER, and they are worth saying because they are rare:
+
+```
+  ATTRIBUTION IS AUTOMATIC.  Every API call lands in CloudTrail, the Activity Log
+  or Cloud Audit Logs with a source address and a user agent, so the client can
+  match what they saw to what was authorised without us building anything. That
+  is the egress requirement satisfied by the platform -- and it is also why
+  stopping a trail is destruction of the DELIVERABLE and not only of the tenancy.
+
+  THE METADATA SERVICE IS THE BRIDGE.  169.254.169.254 is where the host world
+  and the cloud world meet: an SSRF becomes a credential becomes a tenancy. The
+  ssrf label already matches it, so the one path that crosses between the two
+  models is the one already visible.
+```
+
+And one cost: enumeration spends money. A broad CloudWatch or Config query bills
+the client, so the rate and burst accounting needs a cost dimension it does not
+have, and "we enumerated thoroughly" can arrive as an invoice.
+
 ## 5. Budget and parallelism across hosts
 
 ```
