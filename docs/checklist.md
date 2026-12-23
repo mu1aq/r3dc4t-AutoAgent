@@ -81,6 +81,12 @@ single-host assumption in directory form: state, board and budget per machine.
       change its own model pin.
 - [ ] **BUILD** `TMPDIR`, `TMP` and `TEMP` point at `<rundir>/tmp` before the first
       tool runs, so a tool that writes a scratch file writes it there.
+- [ ] **BUILD** penelope is launched with `HOME=<rundir>/channels`, which relocates
+      its socket and every session log into the run directory. Verified: the
+      default is `~/.penelope`, in the operator's home, where a client's session
+      transcripts would outlive the engagement. Do NOT sudo it --
+      `penelope.py:5666` reads `SUDO_USER` before `HOME` and ignores the
+      relocation; bind a port above 1024 instead.
       Most tools honour it; the ones that do not are found by the test below.
 - [ ] **BUILD** enforce it in `decide()`: a write whose resolved path is outside the
       run directory is BLOCKED, with the repository's own files readable and never
@@ -266,9 +272,14 @@ counterparts returned `unverifiable`, which is blocked. The rest is open.
 - [ ] **BUILD** detect, do not ask: the first command through a new channel
       establishes the dialect from its answer. `echo $0`, `$PSVersionTable` and
       `ver` are cheap and unambiguous.
-- [ ] **BUILD** a channel record: asset + how we reach it + which dialect it
-      answers + which vantage it is from. The asset map already needs the first
-      and the last; the dialect belongs on the same record.
+- [ ] **PORT** the channel record is penelope's, not ours. Its socket
+      (`~/.penelope/mcp.sock`, so it follows `HOME`) answers `list_sessions` with
+      id, name, ip, port, type, source, hostname, system, arch and cwd, and
+      `exec` runs a command IN a named session. See multi-host.md section 3a.
+      Build a client for that socket, not a session manager.
+- [ ] **BUILD** `rc_exec(session, command)` as a tool over that socket, so every
+      target-side command carries a channel id and therefore a vantage. It passes
+      `tool_call` like any other tool, so `decide()` governs it unchanged.
 - [ ] **BUILD** every classify rule, destructive pattern and indirection form
       carries the dialect it applies to. A rule with no dialect claims to be
       universal, and `permission denied` already proved what happens when a rule

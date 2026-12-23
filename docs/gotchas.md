@@ -202,6 +202,20 @@ under-matches silently.
 It is prepended to the tool result the model reads next. That channel is the
 reason for moving off a hook, so use it.
 
+## Tools
+
+**Never probe a tool by running it.** `penelope --help` with a pipe on stdin
+raises `termios.error: (25, 'Inappropriate ioctl for device')` from
+`penelope.py:5966`, which calls `termios.tcgetattr(sys.stdin)` at MODULE level --
+so the tool is reported absent while working perfectly. Resolve the name on PATH
+and never execute. Re-verified on this machine, years after it was first found.
+
+**`sudo` silently defeats a HOME relocation.** `penelope.py:5666` reads
+`SUDO_USER` before `HOME` and resolves the home directory from it, so
+`sudo penelope` writes its socket and session logs to the invoking user's home and
+ignores `HOME=<rundir>/channels` entirely. A client's session transcripts then
+outlive the engagement in the operator's home directory.
+
 ## pi itself
 
 **Do not rebuild what pi supplies.** The hook, the curses board, the stream

@@ -115,6 +115,63 @@ This is also what makes the direction good rather than merely parallel. Without
 the graph, "which host next" is answered by recency. With it, it is answered by
 which asset most shortens the path to the objective.
 
+## 3a. The channel object already exists: it is penelope
+
+The design above asks for a channel record -- asset, how we reach it, which
+dialect it answers, which vantage it is from. penelope 0.21.0 already keeps all of
+it, and exposes it over a unix socket, so this is a thing to READ rather than a
+thing to build.
+
+```
+  penelope.py:2122   self.ip = _socket.getpeername()[0]
+                     the remote address, bound AT CONNECTION TIME. Not parsed
+                     out of a prompt, which matters: a target's shell output is
+                     attacker-controlled text relative to us, and a compromised
+                     host can lie about where it is.
+  penelope.py:2345   hostname, OS, system, arch, user -- it runs its own identity
+      ..2386         probe, and the Windows branch parses `Host Name:` and
+                     `OS Name:`, the same strings the host-identified classify
+                     rule matches.
+  penelope.py:2215   self.name = f"{hostname}{ip}{system}"  -- a channel id
+  penelope.py:2235   self.directory = basedir/"sessions"/name -- per-session logs
+  penelope.py:6082   a JSON server on a unix socket, started as a daemon thread
+  penelope.py:6085   the socket path is ~/.penelope/mcp.sock, so it follows HOME
+```
+
+The socket's methods are the API this harness needs:
+
+```
+  list_sessions      id, name, ip, port, type, subtype, source,
+                     hostname, system, arch, cwd
+  get_session_info
+  exec               run a command IN a named session and get the result
+  upload / download
+  kill_session
+```
+
+`exec` is the one that collapses the problem. A target-side command sent through
+it runs on a channel whose id, address, hostname and OS are already known, so the
+vantage comes for free, the dialect detection has somewhere to put its answer, and
+nothing is inferred from shell banter. The command still passes `tool_call` like
+any other, so `decide()` governs it unchanged.
+
+Two operational facts, both verified rather than assumed:
+
+```
+  HOME RELOCATES IT.  `HOME=<rundir>/channels penelope -i tun0 -p 4444` puts the
+  socket and every session log inside the run directory, which Phase 1 requires
+  and which the default does not: the default is ~/.penelope, in the operator's
+  home, where a client's session transcripts would outlive the engagement.
+
+  DO NOT SUDO IT.  penelope.py:5666 reads SUDO_USER before HOME and resolves the
+  home directory from it, so `sudo penelope` writes to the invoking user's home
+  and ignores the relocation entirely. Bind a port above 1024, or grant
+  CAP_NET_BIND_SERVICE, rather than reaching for sudo.
+```
+
+The companion `mcp_penelope.py` is not installed on Kali, so the socket is spoken
+to directly with JSON. That is simpler than an MCP client, not harder.
+
 ## 4. What happens when the address changes
 
 Four distinct events, and they need different answers.
