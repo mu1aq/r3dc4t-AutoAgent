@@ -1,6 +1,6 @@
 # The pipeline, as it actually is
 
-Current at commit `7496006`. The diagrams are ASCII only. Emoji and Korean are
+Current at commit `d8b8e28`. The diagrams are ASCII only. Emoji and Korean are
 two columns wide in a terminal and one character in the source, so a border drawn
 past them lands in a different place for every reader; nothing inside a box here
 can shift a rule. Section 6 lists what does not exist yet, written down so the
@@ -9,59 +9,87 @@ gap is visible rather than implied.
 ## 1. One turn, end to end
 
 ```
-  OPERATOR                           FROZEN WHEN THE RUN STARTS
-  --------                           --------------------------
-  engagement.toml                    config/defaults.toml
-    client, authorized_by,             budget . guard . safety . model
-    window, scope.allow/deny         config/surfaces.toml
-        |                              labels . outcome rules
-        |                            .pi/agent/models.json
-        |                              the pinned model ids
+  WHAT YOU TYPE                        WHAT IS FROZEN WHEN THE RUN STARTS
+  -------------                        ----------------------------------
+  pi --agent-dir .pi/agent -a          engagement.toml
+     -e ./ext/redcat.ts                   client, authorized_by, window,
+     -e ./ext/kb.ts                       scope.allow / scope.deny
+     --model redcat/pinned             config/defaults.toml
+     "get me a foothold on 10.129.1.5"    budget . guard . safety . model
+        |                              config/surfaces.toml
+        |                                 labels . outcome rules
+        |                              .pi/agent/models.json
+        |                                 the pinned model ids
         v
-  pi --agent-dir .pi/agent -e ./ext/redcat.ts --model redcat/pinned
+  +---------------------------------------------------------------------+
+  |  pi ASSEMBLES ONE REQUEST                                           |
+  |                                                                     |
+  |   prompt/system.md   <- .pi/SYSTEM.md replaces pi's own preamble,   |
+  |                         which otherwise says "you are a coding      |
+  |                         assistant". 13.2 KB, two limits, tested.    |
+  |   + tool declarations   bash, read, write, edit, and ours:          |
+  |                         kb_search kb_doc kb_binary kb_poc           |
+  |                         kb_exploit kb_payload                       |
+  |   + pi's own rules                                                  |
+  |   + YOUR TEXT, as the user message                                  |
+  +---------------------------------------------------------------------+
         |
-        |   +--------------------------------------------------------------+
-        +-->| pi AGENT PROCESS -- the loop is HERE, not wrapped around it  |
-            |                                                              |
-            |   prompt --> src/route.ts --> claude-opus-5      primary     |
-            |                               claude-opus-4-8    after a fail|
-            |                    |                                         |
-            |                    v                                         |
-            |          model streams text and tool calls                   |
-            |                    |                                         |
-            |      +=============v==============================+          |
-            |      |  tool_call  --  BEFORE the tool runs       |          |
-            |      |  every tool: bash, read, write, MCP, ...   |          |
-            |      +=============+==============================+          |
-            |                    |                                         |
-            |          +---------+---------+                               |
-            |          v                   v                               |
-            |      BLOCK                ALLOW / WARN                       |
-            |      no packet leaves      the tool executes                 |
-            |      reason -> model             |                           |
-            |                                  v                           |
-            |                    +=============+====================+      |
-            |                    |  tool_result  --  AFTER it ran   |      |
-            |                    +=============+====================+      |
-            |                                  |                           |
-            |            +---------------------+--------------+            |
-            |            v                v                   v            |
-            |      classify once    bump counters       prepend the WARN   |
-            |      class, reason,   in state.json       to what the model  |
-            |      reached,                             reads next         |
-            |      surfaces              |                                 |
-            |            |               |                                 |
-            |            +-------+-------+                                 |
-            |                    v                                         |
-            |      appendEntry -> the session tree, which survives a resume|
-            |                    |                                         |
-            |                    +--> next turn, same loop                 |
-            +--------------------------------------------------------------+
+        v   src/route.ts: claude-opus-5 primary, claude-opus-4-8 on a
+        |                 failed request. A continuation stays put, so the
+        |                 prompt cache survives.
+        v
+  +---------------------------------------------------------------------+
+  |  pi AGENT PROCESS -- the loop is HERE, not wrapped around it        |
+  |                                                                     |
+  |   the model answers with text and tool calls                        |
+  |                    |                                                |
+  |      +=============v==============================+                 |
+  |      |  tool_call  --  BEFORE the tool runs       |                 |
+  |      |  every tool: bash, read, write, kb_*, MCP  |                 |
+  |      +=============+==============================+                 |
+  |                    |                                                |
+  |      +-------------+-------------+--------------+                   |
+  |      v             v             v              v                   |
+  |   BLOCK         REWRITE        WARN          ALLOW                  |
+  |   no packet     2>/dev/null    runs, and     runs                   |
+  |   leaves        appended to    the reason      |                    |
+  |   reason ->     a traversal    is prepended    |                    |
+  |   model         from /, and    to the result   |                    |
+  |      |          said so          |             |                    |
+  |      |              +------------+-------------+                    |
+  |      |              v                                               |
+  |      |   +==========+===================+                           |
+  |      |   |  tool_result -- AFTER it ran |                           |
+  |      |   +==========+===================+                           |
+  |      |              |                                               |
+  |      |   +----------+----------+-------------------+                |
+  |      |   v                     v                   v                |
+  |      |  classify once    bump counters       prepend the WARN       |
+  |      |  class, reason,   -- but NOT for a    to what the model      |
+  |      |  reached,         kb_* lookup, which  reads next             |
+  |      |  surfaces         is noise/research                          |
+  |      |          |                                                   |
+  |      +----------+                                                   |
+  |                 v                                                   |
+  |   appendEntry -> the session tree, which survives a resume          |
+  |                 |                                                   |
+  |                 +--> next turn, same loop                           |
+  +---------------------------------------------------------------------+
+                     |
+                     v  kb_* only
+  +---------------------------------------------------------------------+
+  |  127.0.0.1:8777  the knowledge base container                       |
+  |  seven sources, one sqlite index, no network leaves this host       |
+  +---------------------------------------------------------------------+
 ```
 
-The one thing to read off this diagram: nothing reaches the network without
-passing `tool_call` first, and the verdict is computed in the same process, in
-the same tick, before the tool function is entered.
+Three things to read off this. Your text is the LAST thing added, after a system
+prompt this project wrote and a tool list this project extended -- so what the
+model is, before it reads your sentence, is decided by files in this repository.
+Nothing reaches the network without passing `tool_call`, and the verdict is
+computed in the same process, in the same tick, before the tool function is
+entered. And a knowledge base lookup goes through the same gate as everything
+else, but is NOT counted as an experiment: it never touched the target.
 
 ## 2. Inside tool_call: two brakes, opposite failure directions
 
@@ -171,27 +199,34 @@ with a negative verdict; effort with `reached = false` is effort, not evidence.
 ## 5. Module map
 
 ```
-  ext/redcat.ts        the only wiring: three handlers, nothing decided here
+  ext/redcat.ts        the wiring: three handlers, nothing decided here
        |
        |--> src/config.ts ----> config/defaults.toml      frozen per run
+       |                        engagement.toml           window + scope
        |--> src/state.ts  ----> var/run/logs/state.json
-       |--> src/route.ts  ----> which model answers this request
+       |--> src/route.ts        which model answers this request
+       |--> src/hygiene.ts      the one rewrite: 2>/dev/null on a traversal
        |
-       |--> src/decide.ts --+-> src/scope.ts --+-> src/describing.ts
-       |                    |                  |      |
-       |                    |                  |      +-> src/nettools.ts
-       |                    |                  +-> src/ip.ts
-       |                    |                  +-> src/shlex.ts
-       |                    |
-       |                    +-> src/pacing.ts -+
-       |                                       |
-       |--> src/classify.ts -----------------+ |
-                   |                         | |
-                   v                         v v
-            config/surfaces.toml        src/verdicts.ts
-                                          the three verdicts, which tools are
-                                          LOCAL, and the actions no brake may
-                                          block
+       |--> src/decide.ts       AUTHORITY, fails closed
+       |        |
+       |        |--> src/scope.ts --> src/describing.ts --> src/nettools.ts
+       |        |         |       --> src/ip.ts
+       |        |         |       --> src/shlex.ts
+       |        |         |
+       |        |         +--> prose is stripped before a host is read
+       |        |
+       |        +--> src/pacing.ts   ACCOUNTING, fails open
+       |
+       +--> src/classify.ts --> config/surfaces.toml
+                |
+                +--> the evidence axis, and research is not an experiment
+
+  src/verdicts.ts      read by decide, pacing and classify alike:
+                       the three verdicts, which tools are LOCAL, which are
+                       RESEARCH, and the actions no brake may ever block
+
+  ext/kb.ts            six tools over 127.0.0.1:8777, governed by the same
+                       tool_call handler as everything else
 ```
 
 One rule about `verdicts.ts` is worth stating here. `LOCAL_TOOLS` names the tools
@@ -200,6 +235,11 @@ ancestor named the four tools it DID check and skipped the rest, so every MCP
 tool reached the network unexamined. Inverted, a tool this harness has never seen
 is checked rather than skipped, and for such a tool every string in its arguments
 is read, which is the fail-closed reading of an unknown shape.
+
+`isResearch` is the other half of that idea pointed at measurement rather than
+safety: a `kb_*` lookup is scope-checked like any tool and is classified
+`noise / research`, because counting it as an experiment would spend a budget
+measured in attempts against the target on something that never touched it.
 
 ## 6. What is not here yet
 
