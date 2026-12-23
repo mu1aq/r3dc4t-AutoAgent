@@ -381,10 +381,22 @@ only path to done).
       cost the prompt its strategic reasoning.
 - [ ] **PORT** OBSERVE: "did the mechanism speak?" This one lands now because its
       harness half is already ported -- `classify.reached` IS this question.
-- [ ] **IMPROVE** deliver as a pi context file or `--append-system-prompt` rather
-      than replacing the base prompt. redcat5 could not fork Claude Code's default
-      and had to restate the conventions it discarded; pi's base prompt is small
-      and known, so appending is honest here.
+- [ ] **IMPROVE** install it by REPLACING pi's `preamble` section, not by
+      appending to it. Three facts settle the mechanism, each checked:
+
+      - pi's base preamble is "You are a coding assistant running inside pi, a
+        coding agent harness. Help users inspect files, run commands, and modify
+        code" (`dist/core/system-prompt.js`). Appending leaves that in place, and
+        it is not merely unhelpful here -- it frames the work as coding.
+      - `before_agent_start` exposes a MUTABLE `systemPromptOptions.sections`, and
+        pi diffs the result and patches only the changed sections
+        (`extensions.md:657`). So the preamble can be replaced while pi's tool
+        declarations and rules stay, which `forceSystemPrompt` would throw away
+        along with the prompt cache.
+      - Claude Code's own prompt is not inherited and could not be borrowed
+        anyway: `pi-claude-code` passes `--system-prompt-file`, which REPLACES,
+        and there is no append flag in it (`src/claude-cli.ts:1158`). redcat5
+        recorded separately that the default is not retrievable locally.
 - [ ] a test that the prompt is present, within the size limit, and carries no
       attack procedure
 

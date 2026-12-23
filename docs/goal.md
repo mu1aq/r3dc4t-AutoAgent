@@ -322,3 +322,11 @@ second process to lose.
 
 What that costs is in [from-claude-code.md](from-claude-code.md): pi has no web
 tools, no sub-agents and no background shell, and redcat5 used all three.
+
+One thing it does NOT cost, because it was never available: Claude Code's own
+system prompt. It is not retrievable locally -- redcat5 recorded that, which is
+why its replace mode could not fork it -- and the subscription path here passes
+`--system-prompt-file`, which replaces rather than appends, so nothing of it
+reaches the model. What the model sees today is pi's own preamble, which says
+"You are a coding assistant". That is the gap, and it is filled by writing this
+project's prompt rather than by borrowing anyone's.
