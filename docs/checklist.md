@@ -676,15 +676,38 @@ Nothing above depends on which lab is on the other end.
       never on a file
 - [ ] **PORT** retention, and what we left on their machines
 
-## Phase 15 -- egress
+## Phase 15 -- egress, which is also the evidence substrate
 
-Ranked last of the real work, not ranked out: a lab does not need it, everything
-above makes it checkable, and it is the one remaining gap that makes this unusable
-on a client rather than merely imprecise.
+RANKED LAST AND THAT RANKING IS WRONG. ARTEX built this and it answers three of
+our open items with one component -- see [vs-artex.md](vs-artex.md). A recording
+proxy is the same process as an egress proxy: one component, two jobs, and the
+second one makes "a finding needs evidence" mechanical instead of a convention.
+
+It also closes a hole the scope gate cannot. `src/scope.ts` reads the TEXT of a
+command to find its destination, so a name that resolves somewhere else when the
+socket opens is invisible to it. Checking DNS AT DIAL TIME is the only way to see
+that, and it is a correctness fix to the control we rely on most, not only an
+OPSEC feature.
 
 - [ ] **BUILD** a declared way out -- proxy, redirector, jump host -- enforced
       mechanically, with BLOCK as the verdict, because an OPSEC failure cannot be
       undone after the packet
+- [ ] **BUILD** deny rules evaluated BEFORE the allowlists, and a never-list:
+      RFC1918, loopback, the metadata endpoints, and the management ranges. ARTEX
+      has exactly this and its own SECURITY.md records what happens without it --
+      "when a task has no allow-list, there is no allow rule to apply".
+- [ ] **BUILD** DNS resolved at DIAL TIME, not read out of the command. This is
+      the hole a text-reading gate cannot close.
+- [ ] **BUILD** the same proxy records the traffic, so a finding is bound to a
+      captured request and response and verbatim quotes rather than to a
+      convention about event ids. Evidence snapshots survive retention pruning.
+- [ ] **BUILD** an operator question that SUSPENDS the work until it is answered.
+      Our brakes can block and can warn; they cannot ask, so a run that needs a
+      decision either guesses or stops.
+- [ ] **BUILD** containment: a non-root worker, a read-only filesystem, no
+      capabilities, and a per-task network. This is the gap between "runs on my
+      Kali box" and "a firm can run it", and it is what the Claude containment
+      guidance asks for.
 - [ ] **BUILD** per-tool knowledge of how to honour it (`nmap --proxies`,
       `curl -x`, `proxychains` for what has no flag), and refusal for a tool that
       silently cannot

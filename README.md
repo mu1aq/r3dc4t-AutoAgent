@@ -28,6 +28,7 @@ the loop ownership redcat5 never had.
 | [docs/gotchas.md](docs/gotchas.md) | the traps, each with the live failure that earned it |
 | [docs/checklist.md](docs/checklist.md) | the ordered work, with PORT / BUILD / IMPROVE on each item |
 | [docs/from-redcat5.md](docs/from-redcat5.md) | module by module: ported, missing, and what pi already supplies |
+| [docs/vs-artex.md](docs/vs-artex.md) | ARTEX read from its repository: what it built that we have not, and what we have that it does not |
 | [docs/from-claude-code.md](docs/from-claude-code.md) | what the previous host gave that pi does not, and must be built |
 
 ## What is here
