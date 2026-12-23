@@ -11,6 +11,59 @@ Context: [goal.md](goal.md) for why, [gotchas.md](gotchas.md) for the traps,
 [from-redcat5.md](from-redcat5.md) and [from-claude-code.md](from-claude-code.md)
 for what is missing and where it came from.
 
+## The build order, which is not the phase order
+
+The phases below are grouped by TOPIC. The order to build in is different,
+because several decisions made while writing this list changed what depends on
+what. Build in this order and read the phase for the detail.
+
+```
+  0  MEASURE SPEED FIRST          Phase 16
+     Wall clock to the objective, time to first foothold, time per hop, cost per
+     engagement. The bar says FAST and nothing measures it, so every item below
+     that claims to make it faster is currently unfalsifiable. Cheapest item on
+     the list.
+
+  1  RUN IT ONCE, BY HAND         Phase 16
+     redcat6 has never met a target. Scope, classification, the prompt and the
+     knowledge base all work today, so a manual run is possible now and produces
+     the false-positive rate, the list of outputs the classifier cannot read, and
+     the wall clock -- three things this document currently guesses at.
+
+  2  THE RUN DIRECTORY            Phase 1
+     Everything below writes into it, and per-client deletion is a contractual
+     property rather than tidiness.
+
+  3  THE BOARD, WITH THE GAP      Phase 2
+     The brakes already read a board nothing writes, so the per-hypothesis
+     budget, the hard stop, the escape warning, the untestable park and the
+     serial-work nudge are dead code today. The GAP goes in with it: "did the gap
+     shrink" is the most important question in the loop and nothing measures it,
+     which is the same shape as the agent counting its own spend -- and that
+     number drifted 24x.
+
+  4  THE PROXY                    Phase 15
+     Ranked last on the grounds that a lab does not need it. That was wrong: a
+     recording proxy and an egress proxy are one component, and it answers three
+     open items at once -- the declared way out, findings bound to captured
+     evidence, and the hole a text-reading scope gate cannot close, because
+     src/scope.ts reads a command's text and cannot see a name that resolves
+     elsewhere when the socket opens. See vs-artex.md.
+
+  5  THE CHANNEL                  Phase 4, with Phase 5 and Phase 14
+     Three phases share one prerequisite: a target-side command needs a channel
+     with an id, an address, a dialect and a vantage. penelope already keeps all
+     of it and serves it on a socket, so this is a client, not a session manager.
+
+  6  THE CRITIC                   Phase 7, split
+     The timer half goes in alone and early: a signal-based trigger only fires
+     for a signal somebody modelled, and the way this work dies is the agent not
+     knowing it is stuck. Three of the four stuck signals need only the queries
+     (Phase 10); the fourth needs the gap from step 3.
+
+  7  EVERYTHING ELSE              in the order the phases read
+```
+
 ## Phase 0 -- done
 
 - [x] `tool_call` proves it sees every tool and can block before a packet leaves
@@ -20,7 +73,9 @@ for what is missing and where it came from.
 - [x] `describing`: prose about a host is not a reach
 - [x] `LOCAL_TOOLS` inverted, so an unknown tool is checked rather than skipped
 - [x] the model pin, with a fallback a failed request takes
-- [x] 51 tests with no model, no network, no target
+- [x] the prompt, replacing pi's own, with its two limits asserted
+- [x] the offline knowledge base: seven sources, one container, six tools
+- [x] 77 tests with no model, no network, no target
 
 ## Phase 1 -- the run directory, and nothing outside it
 
@@ -135,6 +190,15 @@ the serial-work nudge are dead code today.
       transcript rather than in a file nobody opens
 - [ ] a test that the hard stop fires, and that the transition clearing it is
       never blocked
+- [ ] **BUILD** the GAP is an object, not prose. Current position -> objective
+      with the hops between, recorded, so "did the gap shrink" is computable. It
+      is the most important question in the loop and nothing measures it today:
+      the prompt asks the agent to judge it, which is exactly the shape of the
+      agent counting its own spend -- and that number drifted 24x from the
+      enforced one.
+- [ ] **BUILD** "verified movement" as the thing stagnation is measured against.
+      redcat5's `gap-stagnation` signal counts experiments since the last
+      verified movement, and neither the movement nor the gap exists here yet.
 
 ## Phase 3 -- the inventory gate: know the asset before you attack it
 
@@ -462,6 +526,23 @@ mapping the labels against ATT&CK is what exposed the holes.
       against them.
 - [ ] **IMPROVE** run it in-process with `ctx.modelRegistry.streamSimple` instead
       of a tmux sidecar, and record its cost with `appendUsage`
+- [ ] **PORT** both triggers, and in this order. The TIMER first (redcat5 ran the
+      critic every 420s): a signal-based trigger only fires for a signal somebody
+      modelled, and the way this work dies is the agent not knowing it is stuck --
+      one hypothesis took 146 calls while every counter looked healthy, because
+      the commands differed each time. A timer is the only thing that fires for
+      an unmodelled stall.
+- [ ] **PORT** the four stuck signals as the prefilter, computed from the queries
+      rather than from hand-kept counters: gap-stagnation (experiments since the
+      last verified movement), surface-grinding (a surface absorbed N calls with
+      zero conclusive wins), research-drought (N actions since any research --
+      are you advancing on unverified prior knowledge?), and
+      inconclusive-negative (N of the last 30 actions never reached a mechanism).
+      Three need only Phase 10; gap-stagnation needs the gap from Phase 2.
+- [ ] **PORT** `claim_review_every`: on a quiet tick, review a recorded RESULT
+      rather than effort. All four stuck signals measure EFFORT, so until this
+      existed nothing ever asked whether a recorded success was true -- which is
+      how 282 unexamined wins reached a report.
 - [ ] **BUILD** the verifier as the first sub-agent (see Phase 12): on the measured
       run it returned REJECT on a negative result and was right
 
@@ -548,7 +629,7 @@ tells github.com, and anyone watching that traffic, what is suspected about the
 target. These queries leave the attack host not at all.
 
 - [x] six sources fetched at `--depth 1 --filter=blob:none --sparse`: 2.5 GB of
-      git becomes ~90 MB fetched and a ~50 MB index
+      git becomes ~90 MB fetched and a ~110 MB index
 - [x] one query service, standard library only, bound to 127.0.0.1, read-only
       container, all capabilities dropped
 - [x] `kb_search`, `kb_doc`, `kb_binary`, `kb_poc`, `kb_payload`, `kb_driver`,

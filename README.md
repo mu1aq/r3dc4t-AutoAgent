@@ -15,6 +15,8 @@ and can block it or rewrite its arguments. `tool_result` can rewrite what the
 model reads. `appendEntry` writes harness records into the session tree. That is
 the loop ownership redcat5 never had.
 
+`HANDOFF.md` is the pointer for a new session; the durable record is `docs/`.
+
 ## Read these first
 
 | Document | What it answers |
