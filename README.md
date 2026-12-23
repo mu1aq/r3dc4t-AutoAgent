@@ -23,6 +23,7 @@ engagement. See [docs/goal.md](docs/goal.md) for the honest reading.
 #    the gate exists for: the record names who agreed, for whom, and until when.
 cp engagement.example.toml engagement.toml
 $EDITOR engagement.toml          # client, authorized_by, window.start/end, scope.allow
+./bin/redcat --check             # and this says what is still wrong, by FIELD
 
 # 2. the suite. No model, no network, no target: thresholds are calibrated here
 #    rather than guessed.
@@ -41,9 +42,16 @@ docker compose -f kb/compose.yml up -d
 back to the repository, and starts pi with its **cwd inside the run**.
 
 ```sh
+./bin/redcat --help                # redcat's own flags; --help-pi for pi's
+./bin/redcat --check               # validate the record. Touches nothing
 ./bin/redcat                       # interactive
 ./bin/redcat --loop                # unattended, until the objective or a wall
 REDCAT_PROFILE=lab ./bin/redcat    # a lab: no authorization record, no pace cap
+
+# a LAB record, scaffolded. Refuses without the lab profile, refuses to
+# overwrite, and the `client` line says what the file is -- generating an
+# authorization record is, in any other context, forging one.
+REDCAT_PROFILE=lab ./bin/redcat --new-lab htb Handler 10.129.1.5
 ./bin/redcat -- --continue         # anything after `--` goes to pi
 ```
 
@@ -200,6 +208,7 @@ deleting that path leaves nothing behind.
 | `src/egress.ts` | the declared way out, deny before allow, and a never-list no allow list reaches |
 | `src/proxy.ts` | the recording proxy: the egress decision and the evidence are one process |
 | `src/retention.ts` | the run directory is the unit, and nothing a finding references is removed |
+| `src/engagement.ts` | is the record coherent, and what happens if it is not. Checks; never fills in |
 | `src/route.ts` | which model answers: the pin, and the fallback a failed request goes to |
 | `ext/redcat.ts` | the wiring: one `tool_call` handler, one `tool_result` handler |
 | `ext/board.ts` | the board, the gap, the inventory and the map as TOOLS, exempt from every brake by name |

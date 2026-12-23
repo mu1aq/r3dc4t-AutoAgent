@@ -28,11 +28,12 @@
  * Interactive by default. `--loop` runs the engagement unattended; everything
  * after `--` goes to pi.
  */
-import { existsSync, mkdirSync, symlinkSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { load as loadConfig, loadEngagement } from "../src/config.ts";
+import { clockSource, load as loadConfig, loadEngagement } from "../src/config.ts";
+import * as engagement from "../src/engagement.ts";
 import * as loop from "../src/loop.ts";
 import * as objective from "../src/objective.ts";
 import * as mapmod from "../src/map.ts";
@@ -42,7 +43,132 @@ import { load as loadState } from "../src/state.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const engPath = process.env.REDCAT_ENGAGEMENT ?? join(root, "engagement.toml");
+const argvRaw = process.argv.slice(2);
+const profile = process.env.REDCAT_PROFILE ?? "";
+
+// ── --help ─────────────────────────────────────────────────────────────────
+// Intercepted, because everything else is passed through to pi and pi would
+// answer this one with ITS flags -- so `--check` and `--new-lab` would exist and
+// be undiscoverable.
+//
+// pi's own help needs its own flag rather than `-- --help`: pi reads `--` as "end
+// option parsing, the rest is a MESSAGE", so `-- --help` starts an interactive
+// session whose first prompt is the string "--help". Found by writing that into
+// this help text and then running it.
+if (argvRaw[0] === "--help-pi") {
+  process.exit(spawnSync("pi", ["--help"], { stdio: "inherit", env: process.env }).status ?? 1);
+}
+if (argvRaw[0] === "--help" || argvRaw[0] === "-h") {
+  console.log(`redcat6 -- a red-team harness, as a pi extension
+
+  ./bin/redcat [redcat flags] [-- pi flags...]
+
+REDCAT'S OWN FLAGS, which do not reach pi:
+
+  --check              validate engagement.toml and say what is wrong, by FIELD.
+                       Touches no target and starts no model. Exits 1 when the
+                       record would block every tool call, so it is usable in a
+                       script.
+
+  --new-lab <provider> <name> <address> [<name> <address> ...]
+                       scaffold a LAB engagement record. Refuses unless
+                       REDCAT_PROFILE=lab, refuses to overwrite, and writes a
+                       \`client\` line that says what the file is -- generating an
+                       authorization record is, in any other context, forging
+                       one. For a client the record comes from the client.
+                       The provider is named, never defaulted:
+                         ./bin/redcat --new-lab htb Handler 10.129.1.5
+
+  --loop               run the engagement unattended until the objective, the
+                       ceiling, an exhausted board, an unreviewable run, or a
+                       written blocker. Needs an [objective] block.
+
+  --help, -h           this.
+
+  --help-pi            pi's own help. It needs its own flag: pi reads \`--\` as
+                       "the rest is a MESSAGE", so \`-- --help\` would start a
+                       session whose first prompt is the string "--help".
+
+EVERYTHING ELSE goes to pi unchanged, so \`--continue\`, \`--resume\`, \`--print\`
+and the rest work.
+
+ENVIRONMENT
+
+  REDCAT_PROFILE=lab   the lab posture: no authorization record required, no
+                       pace cap, and the one thing only a lab needs -- refusing
+                       the published walkthrough. The DEFAULT is the real
+                       engagement; a profile turns things OFF.
+  REDCAT_RUNDIR        where the run writes. Default var/runs/<client>/.
+  REDCAT_ENGAGEMENT    the record. Default ./engagement.toml.
+  REDCAT_KB            the knowledge base. Default http://127.0.0.1:8777.
+
+WHAT IT DOES BEFORE pi STARTS
+
+  creates var/runs/<client>/ with its whole layout, points TMPDIR into it, links
+  .pi back to this repository, and starts pi with its CWD INSIDE THE RUN -- which
+  is what makes a relative write land in the run directory rather than here.`);
+  process.exit(0);
+}
+
+// ── --new-lab, which GENERATES AN AUTHORIZATION RECORD ─────────────────────
+// Only for a lab, only when there is no file to overwrite, and the record says
+// what it is in the field an operator reads first. See src/engagement.ts.
+if (argvRaw[0] === "--new-lab") {
+  // The PROVIDER is named first and is not defaulted: src/engagement.ts does not
+  // know which lab you are on, and a generic layer that knows one by name is the
+  // platform leak the provider contract exists to prevent.
+  const provider = argvRaw[1] ?? "";
+  const rest = argvRaw.slice(2);
+  const targets: engagement.LabTarget[] = [];
+  for (let i = 0; i < rest.length; i += 2) {
+    if (!rest[i + 1]) {
+      console.error(
+        "usage: bin/redcat --new-lab <provider> <name> <address> [<name> <address> ...]\n" +
+        "       e.g. bin/redcat --new-lab htb Handler 10.129.1.5",
+      );
+      process.exit(2);
+    }
+    targets.push({ name: rest[i], address: rest[i + 1] });
+  }
+  try {
+    const body = engagement.scaffoldLab(targets, {
+      profile,
+      provider,
+      exists: existsSync(engPath),
+    });
+    writeFileSync(engPath, body);
+    console.error(
+      `wrote ${engPath}\n\n` +
+      `It declares client = "${engagement.LAB_CLIENT}". That line is the whole\n` +
+      `defence against this file being used as a client record, so do not edit it\n` +
+      `into something that reads like one.\n\n` +
+      `Check it:  REDCAT_PROFILE=lab ./bin/redcat --check`,
+    );
+    process.exit(0);
+  } catch (e) {
+    console.error(`${(e as Error).message}`);
+    process.exit(2);
+  }
+}
+
 const eng = loadEngagement(engPath);
+
+// ── --check, which touches nothing ─────────────────────────────────────────
+if (argvRaw[0] === "--check") {
+  const cfg0 = loadConfig(root, profile);
+  try {
+    cfg0.__clock = clockSource((c, a) => execFileSync(c, a, {
+      encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"],
+    }));
+  } catch {
+    /* no timedatectl and no chronyc is not a wrong clock */
+  }
+  const problems = engagement.check(eng, cfg0, root);
+  console.log(engagement.render(problems, engPath));
+  // Non-zero when the run would not act, so this is usable in a script.
+  process.exit(engagement.blocking(problems) ? 1 : 0);
+}
+
 if (!eng) {
   console.error(
     `no engagement record at ${engPath}\n` +
@@ -53,7 +179,7 @@ if (!eng) {
   process.exit(2);
 }
 
-const cfg = loadConfig(root, process.env.REDCAT_PROFILE ?? "");
+const cfg = loadConfig(root, profile);
 const dir = process.env.REDCAT_RUNDIR ??
   pathOf(root, eng.client || eng.target?.name || "unnamed");
 for (const d of DIRS) mkdirSync(join(dir, d), { recursive: true });
@@ -63,9 +189,21 @@ useTmp(dir);
 const link = join(dir, ".pi");
 if (!existsSync(link)) symlinkSync(relative(dir, join(root, ".pi")), link, "dir");
 
-const argv = process.argv.slice(2);
-const unattended = argv.includes("--loop");
-const passthrough = argv.filter((a) => a !== "--loop");
+const unattended = argvRaw.includes("--loop");
+const passthrough = argvRaw.filter((a) => a !== "--loop");
+
+// A record that BLOCKS is worth saying before pi starts rather than one tool call
+// at a time. Not a refusal: the gate is the enforcement and this is the warning.
+{
+  const problems = engagement.check(eng, cfg, root);
+  if (engagement.blocking(problems)) {
+    console.error(
+      engagement.render(problems.filter((p) => p.severity === "blocks"), engPath) +
+      "\n\nStarting anyway -- the gate is the enforcement, not this. " +
+      "`--check` shows everything.",
+    );
+  }
+}
 
 const baseArgs = [
   "--agent-dir", ".pi/agent",

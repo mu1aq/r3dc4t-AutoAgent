@@ -362,6 +362,7 @@ recipes because almost nothing passes it.
 | a board transition or the gap | `src/board.ts` + a case in `test/board.test.ts` |
 | what the inventory gate reads | `src/inventory.ts` + a case in `test/inventory.test.ts` |
 | where a run writes | `src/rundir.ts` + a case in `test/rundir.test.ts` |
+| what an engagement record must say | `src/engagement.ts` + a case in `test/engagement.test.ts` |
 | what the critic asks, or when | `src/critic.ts` + a case in `test/critic.test.ts` |
 | what DONE means | `src/objective.ts` + a case in `test/objective.test.ts` |
 | what the report says | `src/report.ts` + a case in `test/objective.test.ts` |

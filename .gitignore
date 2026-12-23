@@ -5,3 +5,12 @@ engagement.toml
 .pi/agent/auth.json
 .pi/agent/models-store.json
 .pi/agent/git/
+# pi downloads its own tool binaries here: fd and rg, 9.2 MB, which `git add -A`
+# staged once before this line existed. Artifacts of the machine, not of the
+# harness.
+#
+# NOT settings.json: that is tracked on purpose, because its `packages` line is
+# what installs the model provider. pi also writes `lastChangelogVersion` into it,
+# so it shows as modified after a pi upgrade -- that churn is the price of keeping
+# the declaration in the repository.
+.pi/agent/bin/

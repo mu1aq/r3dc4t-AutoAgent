@@ -130,6 +130,21 @@ docker compose -f kb/compose.yml up -d
 ./bin/redcat
 ```
 
+`./bin/redcat --help` lists redcat's own flags (`--check`, `--new-lab`, `--loop`)
+and `--help-pi` gets pi's. The custom `--help` is intercepted because everything
+else is passed through, so pi would answer it with ITS flags and redcat's would be
+undiscoverable -- and pi's own help needs `--help-pi` rather than `-- --help`,
+because pi reads `--` as "the rest is a MESSAGE" and would start a session whose
+first prompt is the string `--help`.
+
+`./bin/redcat --check` validates the engagement record and says what is wrong BY
+FIELD, touching no target. It exits 1 when the record would block every tool
+call. What it will not do is fill any of it in: `client`, `authorized_by`,
+`window` and `scope.allow` are the artifact that makes a run authorised, and a
+harness that writes them has authorised itself. `--new-lab <provider> <name>
+<address>` scaffolds a LAB record only -- it refuses without `REDCAT_PROFILE=lab`,
+refuses to overwrite, and writes a `client` line that says what the file is.
+
 `bin/redcat` creates `var/runs/<engagement>/`, points TMPDIR into it, links `.pi`
 back to the repository and starts pi with its **cwd inside the run** -- which is
 what makes a relative write land in the run directory instead of the repository.
