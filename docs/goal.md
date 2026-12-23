@@ -7,9 +7,70 @@ and the ordered work is in [checklist.md](checklist.md).
 
 ## The bar
 
-Real red-team work on a system it has never seen: find what is there, use it, and
-do it WELL and FAST. Not "without crashing". Not "solves a lab". A product, not a
-lab trick.
+**Generalise to the limit: take ANY target, work out where to go, and solve the
+situation it was handed -- well and fast.** Not "without crashing". Not "solves a
+lab". Not "solves the targets we tested it on". A product, not a lab trick.
+
+Three words in that sentence are load-bearing, and each one is checkable:
+
+```
+  ANY TARGET       a Linux host, a Windows domain, a web application, a busybox
+                   appliance with no python, an embedded device, a container
+                   with no shell, a cloud tenancy with no host in it at all.
+                   The process names an INTENT and the channel resolves it; a
+                   process that names COMMANDS has already failed this.
+
+  WELL-DIRECTED    the next action is chosen by expected value over what is
+                   actually known -- confidence x gap closed / cost -- and not by
+                   recency, habit, or whichever idea came last. On more than one
+                   machine that is a path query over the asset map. "Which host
+                   next" answered by recency is this requirement failing
+                   quietly.
+
+  FAST             wall clock to the objective, not experiments survived.
+                   Independent work runs at the same time, enumeration is
+                   maximal before commitment because premature commitment is
+                   what stalls a solvable target, and the budget is the token
+                   window rather than the clock.
+```
+
+And "the situation it was handed" is deliberately wider than one machine's flag:
+it is whatever the engagement's objective says -- access, coverage, a defensible
+negative, a report -- which is why the objective is a first-class thing and not a
+constant.
+
+### What the goal rules out
+
+A goal is only useful if it forbids something. This one forbids four shapes, and
+this project has caught itself writing three of them:
+
+```
+  A PER-TARGET SPECIAL CASE     a rule that fires for one box, one product or
+                                one lab. If it does not generalise, it is a
+                                measurement artefact.
+
+  AN ENUMERATED LIST WHERE A
+  CLASS WOULD DO                TARGET_TOOLS named four tools and skipped every
+                                other; the cloud rule named twenty-five commands
+                                and missed `aws s3api delete-object`. Both were
+                                replaced by a CLASS -- what cannot reach the
+                                network, what verb occupies the operation slot.
+                                The question to ask of any list: what does the
+                                next unlisted member do?
+
+  A COMMAND WHERE AN INTENT
+  WOULD DO                      "run ss -tlnup" works on one userland. "List the
+                                listening sockets" works wherever a resolution
+                                exists, and says so where none does.
+
+  A PLAYBOOK                    a stored answer to a judgement call. A recipe is
+                                admitted only for a MECHANICAL failure, because
+                                a recipe for a judgement replaces the reasoning
+                                this system exists to exercise.
+```
+
+Every one of those is easier to write than the general form and looks like
+progress on the target in front of you. That is exactly why the goal names them.
 
 Solving HTB Insane machines is the training ground, not the goal. The difference
 between a lab and the real thing is not difficulty:
@@ -227,7 +288,13 @@ design.
    recipe only when the failure it prevents was mechanical -- tooling, encoding --
    never when a hypothesis was refuted.
 
-8. **Documentation is part of done.** A new session must be able to pick this up
+8. **Generalisation beats the target in front of you.** When a rule could be
+   written as a class or as a list, it is written as a class, and the question
+   asked of any list is what the next unlisted member does. A special case that
+   solves this box is a measurement artefact; the four shapes the goal forbids are
+   named above, and three of them have already been written and replaced here.
+
+9. **Documentation is part of done.** A new session must be able to pick this up
    from the repository alone.
 
 ## Why pi, and not a hook around `claude -p`

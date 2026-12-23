@@ -694,6 +694,14 @@ passed a green suite.
       grepping, so `open("/home/kali/x")` passed -- and a path is ALWAYS a string
       literal, which is the one thing the rule exists to catch
 - [ ] **BUILD** a knob check: every knob in the config has a reader
+- [ ] **BUILD** a generalisation check, because the goal forbids four shapes and
+      nothing can see them: a rule naming a product rather than a class, an
+      enumerated list where a class would do, a command where an intent would do,
+      and a playbook. The first three have each been written here and replaced --
+      TARGET_TOOLS named four tools, the cloud rule named twenty-five commands,
+      and the foothold rules match the output of particular commands. A check
+      cannot settle the judgement, but it can count the lists and name the files
+      that grew one.
 - [ ] **BUILD** a docs check: the line counts and claims in `docs/` are verified
       against the tree, not quoted from memory
 
