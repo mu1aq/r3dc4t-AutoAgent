@@ -200,6 +200,82 @@ observation?" has no answer to read. That is the same schema hole the ATT&CK
 mapping below exposes, and this gate is the reason it is worth closing rather
 than noting.
 
+## 3b. How many agents, and split on what
+
+Multi-agent is neither good nor bad. It buys two specific things and costs one,
+and this lineage has evidence for all three.
+
+```
+  redcat4   five model-driven sidecars -- oversee, auditor, sameness judge,
+            surrender gate, tier-2 labeller -- across two tmux sessions, four
+            prompt files and two jsonl streams. The sentence critic.py left
+            behind when it collapsed them into one:
+
+              "a losing solver could ride through all of their one-way notes."
+
+            The count was not the defect. ONE-WAY was. An observer that cannot
+            block is an observer a losing run walks past, however many of them
+            there are. What replaced five was not fewer opinions but a different
+            channel: one critic that speaks only in questions and holds exactly
+            one BLOCKING channel.
+
+  redcat5   five sub-agents and a critic. Exactly one has recorded evidence of
+            value: the verifier returned REJECT on a negative result and the
+            solver accepted the substance and invalidated its own finding.
+
+  ARTEX     goals, planner, worker, mainagent, retester, three workers per task.
+            A December 2026 review calls it research-grade.
+```
+
+### What it buys
+
+```
+  CONTEXT ISOLATION       the real product, and it is compression rather than
+                          parallelism. A distiller that reads nine thousand
+                          lines of scan output and returns twenty facts keeps
+                          the orchestrator's window clean. Decompilation is the
+                          same case.
+
+  INDEPENDENCE OF
+  JUDGEMENT               a verifier that shares the solver's context shares its
+                          assumptions. The value in that REJECT came from NOT
+                          having seen the reasoning that produced the claim, and
+                          no amount of self-reflection in one context
+                          reproduces it.
+```
+
+### What it costs
+
+Coordination becomes the system: the harness turns into a thing about keeping
+agents in step rather than a thing about the engagement. And every agent that
+keeps its own truth diverges from the others -- redcat5 proved that failure with
+ONE agent, where the model's own spend figure read 2/14 while the guard counted
+137/36 for the same hypothesis.
+
+### The rule
+
+**Split on CONTEXT and on INDEPENDENCE OF JUDGEMENT. Never split on task type.**
+
+An agent per phase -- a recon agent, an exploitation agent, a reporting agent --
+is the bad shape. Phases are not independent: they are the same gap being
+narrowed, so splitting them means handing the gap across a context boundary. A
+planner/worker split is the same mistake with better names, and it would force
+the board and the gap to be re-derived in two places.
+
+So: two, and both earn their place from the list above.
+
+```
+  verifier    independence of judgement, and the only one with recorded
+              evidence. It must BLOCK, like the critic, because a one-way note
+              is what a losing run rides through.
+  distiller   context isolation: scan output, decompilation, any wall of text.
+```
+
+The other three redcat5 had are not roles, they are tools wearing role costumes.
+A researcher is the knowledge base plus a web tool; an exploit developer is
+writing code, which the agent already does; a reverser is the distiller applied
+to a binary.
+
 ## 4. Where this sits in a kill chain
 
 Worth mapping, for two concrete reasons rather than as decoration: a coverage

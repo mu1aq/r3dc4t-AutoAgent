@@ -216,6 +216,25 @@ and never execute. Re-verified on this machine, years after it was first found.
 ignores `HOME=<rundir>/channels` entirely. A client's session transcripts then
 outlive the engagement in the operator's home directory.
 
+## Agents
+
+**An observer that cannot block is one a losing run walks past.** redcat4 ran five
+model-driven sidecars -- oversee, auditor, sameness judge, surrender gate,
+tier-2 labeller -- across two tmux sessions, four prompt files and two jsonl
+streams, and `critic.py` recorded why one replaced them: "a losing solver could
+ride through all of their one-way notes." The count was not the defect. One-way
+was. Anything added as a reviewer gets a blocking channel or it is decoration.
+
+**Split on context and on independence of judgement, never on task type.** An
+agent per phase hands the gap across a context boundary, because phases are the
+same gap being narrowed. A planner/worker split is the same mistake with better
+names: the board and the gap would have to be re-derived in two places.
+
+**Every agent that keeps its own truth diverges.** redcat5 proved it with ONE
+agent -- the model's own spend read 2/14 while the guard counted 137/36 for the
+same hypothesis. Shared state lives in the session tree and in `state.json`, not
+in an agent's head.
+
 ## pi itself
 
 **Do not rebuild what pi supplies.** The hook, the curses board, the stream

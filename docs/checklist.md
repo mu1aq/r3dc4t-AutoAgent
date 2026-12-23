@@ -543,8 +543,9 @@ mapping the labels against ATT&CK is what exposed the holes.
       rather than effort. All four stuck signals measure EFFORT, so until this
       existed nothing ever asked whether a recorded success was true -- which is
       how 282 unexamined wins reached a report.
-- [ ] **BUILD** the verifier as the first sub-agent (see Phase 12): on the measured
-      run it returned REJECT on a negative result and was right
+- [ ] **BUILD** the verifier as the first sub-agent (see Phase 12), and as a
+      BLOCKING channel: on the measured run it returned REJECT on a negative
+      result and was right, and a one-way note is what a losing run rides through
 
 ## Phase 8 -- what "done" means, and the deliverable
 
@@ -679,9 +680,26 @@ own primitives and all three are on the path to "fast", not just "governed".
 
 - [ ] **BUILD** web research: an MCP server, or a custom tool. Wire it to
       `isResearchFetch` so the research/engagement split still holds.
-- [ ] **BUILD** sub-agents over `ctx.newSession` + `registerTool`, with
-      `appendUsage({kind: "subagent"})` for the cost. Verifier first, then
-      recon-analyst and researcher for context isolation.
+- [ ] **BUILD** exactly TWO sub-agents, over `ctx.newSession` + `registerTool`,
+      with `appendUsage({kind: "subagent"})` for the cost. solving-loop.md
+      section 3b is the argument; the short form is that multi-agent buys
+      context isolation and independence of judgement, and splitting on task
+      type buys neither.
+      - [ ] the VERIFIER, and it must BLOCK. redcat4 ran five one-way sidecars
+            and the sentence that replaced them is "a losing solver could ride
+            through all of their one-way notes" -- the count was not the defect,
+            one-way was. The verifier is also the only sub-agent in this lineage
+            with recorded evidence of value.
+      - [ ] the DISTILLER, for scan output, decompilation and any wall of text.
+            This is compression, not parallelism: its product is a clean
+            orchestrator window.
+- [ ] do NOT build an agent per phase, and do not build a planner/worker split.
+      Phases are the same gap being narrowed, so splitting them hands the gap
+      across a context boundary, and a planner/worker split would force the board
+      and the gap to be re-derived in two places.
+- [ ] the other three roles redcat5 had are tools in costume: a researcher is the
+      knowledge base plus a web tool, an exploit developer is writing code, and a
+      reverser is the distiller applied to a binary.
 - [ ] **BUILD** a background shell: tmux, or a spawn/poll/kill tool triple. A
       handler must be listening before the payload fires, and a PTY-requiring tool
       needs a terminal at all.
