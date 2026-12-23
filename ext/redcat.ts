@@ -79,6 +79,7 @@ export default function (pi: ExtensionAPI) {
       rundir,
       root,
       authorized: cfgmod.isAuthorized(eng),
+      authState: cfgmod.authState(eng),
       targetName: eng?.target?.name ?? "",
     };
   };

@@ -681,6 +681,93 @@ on a client rather than merely imprecise.
 - [ ] **BUILD** the report states the egress path used, so the client can check it
       against their own logs
 
+## Phase 16 -- the gaps a reading of this list found
+
+Items that were missing rather than deferred. Each was found by searching this
+file for the thing and finding nothing.
+
+### Measurement of the thing the bar actually claims
+
+- [ ] **BUILD** wall clock to the objective, time to first foothold, time per hop
+      and cost per engagement. The bar says FAST and nothing measures it, which by
+      this project's own rule -- add the metric before the mechanism it would
+      justify -- makes every speed claim below unfalsifiable. Cheapest item here
+      and the one the most other items depend on.
+- [ ] **BUILD** a baseline run BEFORE building more. redcat6 has never met a
+      target. The gate at the end of this list is a measured engagement; what is
+      missing is the one at the START, against the harness as it is, which costs
+      no code and tells us which of the 150 items below is actually load-bearing.
+      Scope enforcement, classification and the knowledge base all work today, so
+      a manual run -- connect the VPN, write engagement.toml, launch pi -- is
+      possible now and produces the false-positive rate, the list of outputs the
+      classifier cannot read, and the wall clock, all of which are currently
+      guesses.
+
+### Authorization, beyond the record existing
+
+- [x] now must be inside the engagement window. It was checked for PRESENCE only,
+      so an engagement that ended in 2020 authorised a run today and one starting
+      in 2099 authorised it too. Past the window everything else about the run
+      still looks correct, which is why it is checked: it is the line between
+      authorised testing and unauthorised testing.
+- [ ] **BUILD** the window closing MID-RUN is handled as a state, not a crash: the
+      gate blocks, the report is written from what is already recorded, and the
+      target is not touched again. Blocking is implemented; the orderly stop is
+      not.
+- [ ] **BUILD** clock trust. The window is enforced against this host's clock, and
+      a wrong clock either blocks a legitimate run or authorises an illegitimate
+      one. At minimum, record the clock source with the run.
+
+### A credential is an object with a lifetime
+
+- [ ] **BUILD** a credential store as a first-class thing: what we hold, where it
+      came from, what it authenticates to, and WHEN IT EXPIRES. Kerberos tickets
+      expire, STS tokens default to an hour, a session dies. The map's trust edges
+      currently cannot go stale, so the agent will walk a path that stopped
+      existing and read the failure as the target refusing it.
+- [ ] **BUILD** credential reuse across assets is the usual chain, and it is also
+      the usual way to lock an account out. Count attempts PER PRINCIPAL, not per
+      host, because a lockout policy counts that way and the burst counter does
+      not.
+- [ ] **BUILD** a credential is loot: it belongs in the run directory, it is
+      covered by per-client deletion, and the report says which ones were obtained
+      without printing them.
+
+### Data the engagement touches
+
+- [ ] **BUILD** handling for sensitive data. A test that dumps a database holds
+      personal data, and a firm selling this inherits obligations about it.
+      Minimum: pull a sample rather than the table to prove the finding, record
+      which CATEGORIES were touched rather than the contents, and make per-client
+      deletion cover it. Nothing in this list mentions it today.
+- [ ] **IMPROVE** "demonstrate, do not destroy" has a sibling: demonstrate, do not
+      HOARD. The evidence for a finding is the smallest thing that proves it.
+
+### What we broke
+
+- [ ] **BUILD** availability impact is detected and reported immediately, not
+      found later. Destructive actions are blocked, and a target can still fall
+      over because of us -- a service that stops answering mid-run is the single
+      most important thing to notice on a client, and nothing watches for it.
+      redcat5's target-health watcher is the nearest thing and it watched for
+      reachability only.
+- [ ] **BUILD** a finding for it. "We caused an outage at 14:12 and it recovered
+      at 14:19" is part of a defensible report, and omitting it is worse than
+      causing it.
+
+### Running it for a firm rather than for one operator
+
+- [ ] **BUILD** more than one engagement on one machine at the same time, without
+      cross-contamination. The run directory makes it possible; nothing enforces
+      that two runs cannot see each other, and `--fresh` already proved a run will
+      walk into another run's directory if it can.
+- [ ] **BUILD** a capability inventory at run start, generated from the machine
+      rather than written by hand: which tools are present, which are absent, and
+      what is lost by each absence. A tool that is LISTED and missing is worse
+      than one that is unlisted, which is why this is generated and not a prompt
+      list. `config/toolchain.toml` and the handoff gate are the declaration half;
+      this is the run half.
+
 ## Running alongside -- the checkers
 
 redcat5's suite could not see a platform leak, a provider that did not satisfy its

@@ -48,11 +48,31 @@ export function loadEngagement(path: string): Engagement | null {
   return readToml(path) as Engagement;
 }
 
-/** An engagement is authorized when it names who agreed, for whom, and until when.
- * Absent file -> NOT authorized: the gate exists to make this safe to hand to
- * someone else, and "no record" is the case it is there for. */
-export function isAuthorized(eng: Engagement | null): boolean {
-  return Boolean(
-    eng?.client && eng?.authorized_by && eng?.window?.start && eng?.window?.end,
-  );
+export type AuthState = "ok" | "no-record" | "not-yet" | "expired" | "unreadable";
+
+/** An engagement is authorized when it names who agreed, for whom, and until
+ * when -- AND when now is inside that window.
+ *
+ * The window used to be checked for PRESENCE only, so an engagement that ended in
+ * 2020 authorised a run today and one starting in 2099 authorised it as well. A
+ * date nobody reads is a date that is not a control, and this one is the
+ * difference between authorised testing and unauthorised testing.
+ *
+ * Fails closed on a date it cannot parse: an unreadable window is not a window.
+ */
+export function authState(eng: Engagement | null, now: Date = new Date()): AuthState {
+  if (!eng?.client || !eng?.authorized_by || !eng?.window?.start || !eng?.window?.end) {
+    return "no-record";
+  }
+  const start = Date.parse(String(eng.window.start));
+  const end = Date.parse(String(eng.window.end));
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return "unreadable";
+  const t = now.getTime();
+  if (t < start) return "not-yet";
+  if (t > end) return "expired";
+  return "ok";
+}
+
+export function isAuthorized(eng: Engagement | null, now: Date = new Date()): boolean {
+  return authState(eng, now) === "ok";
 }

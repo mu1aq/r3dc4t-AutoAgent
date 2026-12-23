@@ -243,3 +243,29 @@ test("ordinary cloud enumeration is not destruction", () => {
     assert.equal(d("bash", cmd)[0], ALLOW, cmd);
   }
 });
+
+test("the engagement window is a control, not a field that exists", () => {
+  // It was checked for PRESENCE only, so an engagement that ended in 2020
+  // authorised a run today and one starting in 2099 authorised it too. Past the
+  // window everything else about the run still looks correct, which is exactly
+  // why this is checked: it is the difference between authorised testing and
+  // unauthorised testing.
+  const states: Array<["ok" | "no-record" | "not-yet" | "expired" | "unreadable", string]> = [
+    ["expired", "the window has closed"],
+    ["not-yet", "the window has not opened"],
+    ["unreadable", "the window cannot be read"],
+    ["no-record", "there is no record"],
+  ];
+  for (const [state] of states) {
+    const [v, m] = d("bash", "nmap 10.9.9.9", {}, { authState: state });
+    assert.equal(v, BLOCK, state);
+    assert.ok(m.length > 0, state);
+  }
+  assert.equal(d("bash", "nmap 10.9.9.9", {}, { authState: "ok" })[0], ALLOW);
+  // ...and the messages differ, because the operator's next move does
+  const expired = d("bash", "nmap 10.9.9.9", {}, { authState: "expired" })[1];
+  const notYet = d("bash", "nmap 10.9.9.9", {}, { authState: "not-yet" })[1];
+  assert.notEqual(expired, notYet);
+  assert.ok(expired.includes("CLOSED"));
+  assert.ok(notYet.includes("NOT OPENED"));
+});

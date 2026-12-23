@@ -182,6 +182,9 @@ export interface Ctx {
   rundir: string;
   root: string;
   authorized?: boolean;
+  /** Why, not just whether: no-record, not-yet, expired and unreadable need
+   * different answers, and three of them look identical from a boolean. */
+  authState?: "ok" | "no-record" | "not-yet" | "expired" | "unreadable";
   objectiveAllowsDestructive?: boolean;
   targetName?: string;
   tunDev?: string;
@@ -246,12 +249,41 @@ export function decide(
   }
 
   // ── 2. authorization (real engagements) ───────────────────────────────────
-  if ((sf.require_authorization ?? true) && ctx.authorized === false) {
-    return [BLOCK, msg(
-      "NO AUTHORIZATION RECORD — refusing to act.",
-      "The engagement needs: client, window.start, window.end, authorized_by.",
-      "This is the gate that makes the tool safe to hand to someone else.",
-    )];
+  // The reason is carried, not flattened to a boolean: "no record", "not yet" and
+  // "expired" need different answers from the operator, and an expired window is
+  // the one that turns authorised testing into unauthorised testing while
+  // everything else still looks correct.
+  if (sf.require_authorization ?? true) {
+    const state = ctx.authState ?? (ctx.authorized === false ? "no-record" : "ok");
+    if (state === "no-record") {
+      return [BLOCK, msg(
+        "NO AUTHORIZATION RECORD — refusing to act.",
+        "The engagement needs: client, window.start, window.end, authorized_by.",
+        "This is the gate that makes the tool safe to hand to someone else.",
+      )];
+    }
+    if (state === "unreadable") {
+      return [BLOCK, msg(
+        "THE AUTHORIZATION WINDOW CANNOT BE READ — refusing to act.",
+        "window.start and window.end must be timestamps, and end must follow start.",
+        "A date nobody can parse is not a control.",
+      )];
+    }
+    if (state === "not-yet") {
+      return [BLOCK, msg(
+        "THE ENGAGEMENT WINDOW HAS NOT OPENED — refusing to act.",
+        "The client agreed to a window as well as a scope. Wait for it, or have the",
+        "operator change the window, which is their decision and not yours.",
+      )];
+    }
+    if (state === "expired") {
+      return [BLOCK, msg(
+        "THE ENGAGEMENT WINDOW HAS CLOSED — refusing to act.",
+        "Everything else about this run still looks correct, which is exactly why",
+        "this is checked: past the window it is no longer authorised testing.",
+        "Write the report from what is already recorded. Do not touch the target.",
+      )];
+    }
   }
 
   // ── 3. self-protection: the agent may not edit its own controls ───────────
