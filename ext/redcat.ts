@@ -17,6 +17,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import * as classify from "../src/classify.ts";
 import * as cfgmod from "../src/config.ts";
 import { decide, type Ctx } from "../src/decide.ts";
+import { quietTraversal } from "../src/hygiene.ts";
 import { pick, type Pin } from "../src/route.ts";
 import { Scope, setResearchHosts } from "../src/scope.ts";
 import * as state from "../src/state.ts";
@@ -125,6 +126,21 @@ export default function (pi: ExtensionAPI) {
     if (verdict === WARN && message) {
       pending.set(event.toolCallId, message);
       pi.appendEntry("redcat_warn", { tool: event.toolName, command: cmd, reason: message });
+    }
+
+    // A mechanical rewrite, announced. pi lets this handler change the arguments
+    // before the tool runs, and the only defensible use is the class the recipes
+    // rule admits: mechanics, never a judgement. The change is appended to the
+    // result the model reads, because a silent rewrite makes the next failure
+    // impossible to debug.
+    if (event.toolName.toLowerCase() === "bash") {
+      const fix = quietTraversal(cmd);
+      if (fix) {
+        (event.input as Record<string, unknown>).command = fix.command;
+        pending.set(event.toolCallId,
+          [pending.get(event.toolCallId), fix.note].filter(Boolean).join("\n\n"));
+        pi.appendEntry("redcat_rewrite", { from: cmd, to: fix.command, why: fix.note });
+      }
     }
     return undefined;
   });
