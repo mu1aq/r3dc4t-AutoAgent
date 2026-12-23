@@ -58,6 +58,20 @@ So: find your question below, read that file, and nothing else.
 
   "the mechanics of quoting, encoding or a payload template"
       kb_payload               placeholders left in. Mechanics, never a plan.
+
+  "what is this class of bug called, and what must a payload contain?"
+      kb_search source=payloads   PayloadsAllTheThings, 67 vulnerability
+                               classes. PLAYBOOK-SHAPED, like HackTricks: the
+                               classes are a vocabulary and the pages are
+                               strings to paste. Read it for why the payload has
+                               the shape it has; a technique you cannot explain
+                               is one you cannot debug when it fails.
+
+  "what can I even filter on?"
+      kb_facets                the vocabulary each filter takes, with counts.
+                               Ask before guessing: a filter that misses returns
+                               an empty answer that reads exactly like "nothing
+                               is known about that".
 ```
 
 Those two sets overlap on purpose and the order matters. `reference/errors.md`
@@ -74,7 +88,8 @@ different answers, and a finding that cites one cites a SNAPSHOT.
 ## What this is not
 
 It is not a source of technique. For technique there are the `kb_*` tools: an
-offline HackTricks, GTFOBins, LOLBAS, LOLDrivers, Exploit-DB and the PoC index.
+offline HackTricks, PayloadsAllTheThings, GTFOBins, LOLBAS, LOLDrivers,
+Exploit-DB and the PoC index.
 Those answer "what is possible with this"; the files here answer "what does what
 I am looking at MEAN".
 

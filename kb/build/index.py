@@ -133,6 +133,34 @@ def load_hacktricks(con, root: Path) -> int:
     return n
 
 
+def load_payloads(con, root: Path) -> int:
+    """PayloadsAllTheThings: one directory per vulnerability class.
+
+    The directory NAME is the classification and the file is rarely titled, so
+    the title is built from both -- `XSS Injection / DOM based XSS` reads as a
+    search result and `README` does not. 67 classes, which is the vocabulary this
+    corpus is actually organised by.
+    """
+    n = 0
+    for p in sorted(root.rglob("*.md")):
+        rel = str(p.relative_to(root))
+        parts = rel.split("/")
+        # Repository furniture, not content.
+        if parts[0] in {".github", "_template_vuln"} or rel in {
+            "README.md", "CONTRIBUTING.md", "DISCLAIMER.md",
+        }:
+            continue
+        text = p.read_text("utf-8", "replace")
+        heading = next((l.lstrip("# ").strip() for l in text.split("\n")
+                        if l.startswith("# ")), "")
+        cls = parts[0]
+        leaf = p.stem
+        title = f"{cls} / {heading or leaf}" if cls != leaf else (heading or cls)
+        add_doc(con, f"payloads:{rel}", "payloads", title, rel, text)
+        n += 1
+    return n
+
+
 def load_gtfobins(con, root: Path) -> int:
     # The entry files carry NO extension -- _gtfobins/tar, _gtfobins/nmap -- so a
     # pattern asking for *.md matched all 478 of them and indexed none.
@@ -317,6 +345,7 @@ LOADERS = {
     "lolbas": load_lolbas,
     "loldrivers": load_loldrivers,
     "pocingithub": load_poc,
+    "payloads": load_payloads,
     "revshells": load_revshells,
     "exploitdb": load_exploitdb,
 }

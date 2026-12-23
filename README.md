@@ -103,7 +103,7 @@ happened, and `OPERATOR-QUESTION.md` means it is waiting for you — answer unde
 | [docs/elsewhere.md](docs/elsewhere.md) | what exists elsewhere that this does not: redcat5, Claude Code, ARTEX |
 | [docs/gotchas.md](docs/gotchas.md) | the traps, each with the live failure that earned it. Read before editing `src/` |
 | [docs/checklist.md](docs/checklist.md) | the work, in BUILD order, which is not the phase order |
-| [kb/README.md](kb/README.md) | the offline knowledge base: seven sources in one container, and why local |
+| [kb/README.md](kb/README.md) | the offline knowledge base: eight sources in one container, and why local |
 | [deploy/README.md](deploy/README.md) | containment: the gap between "runs on my Kali box" and "a firm can run it" |
 
 `HANDOFF.md` is the pointer for a new session; the durable record is `docs/`.
@@ -125,7 +125,7 @@ this harness, and none of them can be mistyped the way a CLI subcommand could.
 | `verify` `distill` | the two sub-agents: one BLOCKS a claim it cannot confirm, one compresses a wall of text |
 | `bg_start` `bg_poll` `bg_kill` | a handler must be listening before the payload fires |
 | `web_fetch` | the research fetch pi does not ship |
-| `kb_search` `kb_doc` `kb_binary` `kb_poc` `kb_exploit` `kb_payload` `kb_driver` | the offline knowledge base, which leaves this host not at all |
+| `kb_search` `kb_doc` `kb_facets` `kb_binary` `kb_poc` `kb_exploit` `kb_payload` `kb_driver` | the offline knowledge base, which leaves this host not at all |
 | `credential` `credentials` | what we hold, what it authenticates to, and WHEN IT EXPIRES |
 | `impact` | every service that stopped answering, recovered or not |
 | `finding` `flag` | evidence-backed, or refused |

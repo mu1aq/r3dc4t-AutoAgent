@@ -1,8 +1,9 @@
 # id	repo (owner/name on github, or a full clone URL)	branch	sparse patterns, space separated	what it is	licence (checked, not remembered)
-hacktricks	HackTricks-wiki/hacktricks	master	/**/*.md	prose wiki; the only playbook-shaped source here	NO LICENSE FILE (see kb/README.md)
+hacktricks	HackTricks-wiki/hacktricks	master	/**/*.md	prose wiki; one of the two playbook-shaped sources	NO LICENSE FILE (see kb/README.md)
 gtfobins	GTFOBins/GTFOBins.github.io	master	/_gtfobins/*	what a unix binary can be made to do	GPL-3.0
 lolbas	LOLBAS-Project/LOLBAS	master	/yml/**/*.yml	the same for signed windows binaries	GPL-3.0
 loldrivers	magicsword-io/LOLDrivers	main	/yaml/*.yaml	vulnerable and malicious drivers, metadata only	Apache-2.0
 pocingithub	nomi-sec/PoC-in-GitHub	master	/**/*.json	CVE -> public proof-of-concept repositories	CC0-1.0
 revshells	0dayCTF/reverse-shell-generator	main	/js/data.js	reverse, bind and msfvenom payload templates	MIT
+payloads	swisskyrepo/PayloadsAllTheThings	master	/**/*.md	payload and technique notes per vulnerability class; the SECOND playbook-shaped source	MIT
 exploitdb	https://gitlab.com/exploit-database/exploitdb.git	main	/files_exploits.csv /files_shellcodes.csv	47k exploits with their CVE ids; the CODE is a second tier, see KB_EXPLOIT_CODE	GPL-2.0

@@ -70,30 +70,44 @@ function tool(
 export default function (pi: ExtensionAPI) {
   tool(pi, "kb_search", "KB search",
     "Full-text search across the local offline knowledge base: HackTricks, " +
-    "GTFOBins, LOLBAS, LOLDrivers, PoC-in-GitHub and the payload templates. " +
+    "PayloadsAllTheThings, GTFOBins, LOLBAS, LOLDrivers, PoC-in-GitHub, " +
+    "Exploit-DB and the payload templates. " +
     "Search by the QUESTION you have -- an error string, a protocol behaviour, a " +
     "version -- not by the service in front of you. Returns ids; read one with " +
     "kb_doc. Prefer the specific tools below when the question fits them.",
     Type.Object({
       q: Type.String({ description: "words to search for; an error message works well" }),
       source: Type.Optional(Type.String({
-        description: "restrict to hacktricks | gtfobins | lolbas | loldrivers | pocingithub | revshells",
+        description: "restrict to hacktricks | payloads | gtfobins | lolbas | " +
+          "loldrivers | pocingithub | exploitdb | revshells",
       })),
       limit: Type.Optional(Type.Number({ description: "results, default 8, max 50" })),
+      width: Type.Optional(Type.Number({
+        description: "snippet width in TOKENS, 8-64, default 24. Raise it when " +
+          "the title did not settle whether this is the right page",
+      })),
     }),
-    "/search", ["q", "source", "limit"]);
+    "/search", ["q", "source", "limit", "width"]);
 
   tool(pi, "kb_doc", "KB document",
-    "Read one knowledge base document by id, in line ranges. HackTricks pages are " +
-    "long and playbook-shaped: read them for the MECHANISM -- what the protocol " +
-    "permits, what a response proves -- and not as a list of steps to execute. A " +
-    "technique you cannot explain is one you cannot debug when it fails.",
+    "Read one knowledge base document by id, in line ranges. HackTricks and " +
+    "PayloadsAllTheThings are both long and PLAYBOOK-SHAPED: read them for the " +
+    "MECHANISM -- what the protocol permits, what a response proves, why the " +
+    "payload has the shape it has -- and not as a list of steps to execute. A " +
+    "technique you cannot explain is one you cannot debug when it fails, and " +
+    "both of these will hand you one you cannot explain.\n" +
+    "Pass the same `q` you searched with and the answer names the LINES the " +
+    "words are on, so the next call is offset=<line> rather than a scroll " +
+    "through a 400-line page.",
     Type.Object({
       id: Type.String({ description: "document id from kb_search, e.g. gtfobins:tar" }),
+      q: Type.Optional(Type.String({
+        description: "the words you searched for; returns the lines they appear on",
+      })),
       offset: Type.Optional(Type.Number({ description: "first line, default 0" })),
       limit: Type.Optional(Type.Number({ description: "lines, default 400, max 2000" })),
     }),
-    "/doc", ["id", "offset", "limit"]);
+    "/doc", ["id", "q", "offset", "limit"]);
 
   tool(pi, "kb_binary", "Binary capabilities",
     "What a binary can be made to do: GTFOBins for unix, LOLBAS for signed " +
@@ -162,6 +176,22 @@ export default function (pi: ExtensionAPI) {
     "whether or not it was used.",
     Type.Object({ name: Type.String({ description: "driver name or SHA256" }) }),
     "/driver", ["name"]);
+
+  tool(pi, "kb_facets", "What a filter can be given",
+    "What VALUES a knowledge base column actually holds, with a row count each. " +
+    "Ask it before guessing a filter: `kb_binary` takes function=suid, and " +
+    "nothing told you that `suid` is a word this corpus uses -- a guess that " +
+    "misses returns an empty answer that reads exactly like \"nothing is known " +
+    "about that\", which is the wrong conclusion and an expensive one.\n" +
+    "With no `of`, lists the facets themselves.",
+    Type.Object({
+      of: Type.Optional(Type.String({
+        description: "e.g. capability.function, driver.category, exploit.platform, doc.source",
+      })),
+      contains: Type.Optional(Type.String({ description: "only values containing this" })),
+      limit: Type.Optional(Type.Number({ description: "values, default 80, max 500" })),
+    }),
+    "/facets", ["of", "contains", "limit"]);
 
   pi.registerCommand("kb", {
     description: "knowledge base status: what is indexed and how big it is",

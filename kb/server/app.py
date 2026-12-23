@@ -75,10 +75,15 @@ def search(p: dict) -> dict:
     q = (p.get("q") or [""])[0].strip()
     source = (p.get("source") or [""])[0].strip()
     limit = min(int((p.get("limit") or ["8"])[0]), MAX_LIMIT)
+    # Snippet width, in TOKENS. 24 is enough to recognise a hit and too few to
+    # judge one, which is the point: `search` returns ids and `doc` returns the
+    # document. Raise it when the question is "is this the right page" and the
+    # title did not settle it. FTS5 caps it at 64.
+    width = max(8, min(int((p.get("width") or ["24"])[0]), 64))
     if not q:
         return {"error": "q is required"}
     sql = ("SELECT d.id, d.source, d.title, d.path, "
-           "       snippet(doc_fts, 1, '>>', '<<', ' ... ', 24) AS snippet "
+           f"       snippet(doc_fts, 1, '>>', '<<', ' ... ', {width}) AS snippet "
            "FROM doc_fts JOIN doc d ON d.rowid = doc_fts.rowid "
            "WHERE doc_fts MATCH ? ")
     args: list = [fts_query(q)]
@@ -94,7 +99,17 @@ def search(p: dict) -> dict:
 
 
 def doc(p: dict) -> dict:
+    """One document, in line ranges -- and WHERE the match is.
+
+    `search` returns a 24-token snippet, which is enough to recognise a hit and
+    too few to judge one. The way to see more was this route, and until `q` existed
+    it did not say which LINE the match was on: a 97-line page came back from line
+    0 and the reader had to find the thing themselves. Pass the same `q` and
+    `matches` names the lines, so the next call is `offset=<line>` rather than a
+    scroll.
+    """
     doc_id = (p.get("id") or [""])[0]
+    q = (p.get("q") or [""])[0].strip()
     offset = int((p.get("offset") or ["0"])[0])
     limit = min(int((p.get("limit") or ["400"])[0]), 2000)
     r = rows("SELECT id, source, title, path, body FROM doc WHERE id = ?", (doc_id,))
@@ -108,6 +123,28 @@ def doc(p: dict) -> dict:
     lines = (d.pop("body") or "").split("\n")
     d["total_lines"] = len(lines)
     d["offset"] = offset
+    # Which lines a term appears on. Plain substring, case-folded, and
+    # deliberately NOT the FTS tokenizer: a reader asking "where is this" wants
+    # the literal string they typed, and stemming would send them to a line that
+    # does not contain it. The cost is that a stemmed hit from `search` can have
+    # no `matches` here, which is itself worth knowing -- it means the hit was on
+    # a different form of the word.
+    if q:
+        terms = [t for t in q.replace('"', " ").lower().split() if t]
+        hits = []
+        for i, line in enumerate(lines):
+            low = line.lower()
+            if any(t in low for t in terms):
+                hits.append({"line": i, "text": line.strip()[:300]})
+            if len(hits) >= 40:
+                break
+        d["matches"] = hits
+        if not hits:
+            d["matches_note"] = (
+                "none of those words appears literally. The search hit was on a "
+                "STEMMED form -- FTS5 matches `requirements` for `required` -- so "
+                "read around the title instead."
+            )
     d["body"] = "\n".join(lines[offset:offset + limit])
     return d
 
@@ -185,7 +222,9 @@ def driver(p: dict) -> dict:
     if not name:
         return {"error": "name is required"}
     return {"drivers": rows(
-        "SELECT name, category, sha256, doc_id FROM driver "
+        # `detail` was in the schema and no route returned it, so the one thing
+        # a driver row actually says -- what is known about it -- was unreachable.
+        "SELECT name, category, sha256, detail, doc_id FROM driver "
         "WHERE lower(name) LIKE lower(?) OR lower(sha256) LIKE lower(?) LIMIT ?",
         (f"%{name}%", f"%{name}%", MAX_LIMIT))}
 
@@ -230,8 +269,8 @@ def exploit(p: dict) -> dict:
             body = fh.read(400_000)
         return {"id": eid, "path": rel, "description": r[0]["description"], "code": body}
 
-    sql = ("SELECT id, path, description, published, platform, type, port, "
-           "       verified, codes, has_code FROM exploit WHERE 1=1 ")
+    sql = ("SELECT id, path, description, published, author, type, platform, "
+           "       port, verified, codes, tags, has_code FROM exploit WHERE 1=1 ")
     args: list = []
     if cve:
         sql += "AND id IN (SELECT exploit_id FROM exploit_code WHERE code = ?) "
@@ -255,6 +294,63 @@ def exploit(p: dict) -> dict:
     return {"exploits": rows(sql, tuple(args))}
 
 
+# What may be listed, and from where. A closed map rather than a table name and a
+# column name off the query string: this is a read-only service over a client's
+# research data, and "pass me a column name" is how a read-only service grows an
+# injection. The cost is that a new facet has to be named here, which is the right
+# cost.
+FACETS = {
+    "capability.function": ("capability", "function"),
+    "capability.context": ("capability", "context"),
+    "capability.binary": ("capability", "binary"),
+    "capability.source": ("capability", "source"),
+    "driver.category": ("driver", "category"),
+    "driver.name": ("driver", "name"),
+    "payload.kind": ("payload", "kind"),
+    "payload.name": ("payload", "name"),
+    "payload.meta": ("payload", "meta"),
+    "exploit.platform": ("exploit", "platform"),
+    "exploit.type": ("exploit", "type"),
+    "exploit.author": ("exploit", "author"),
+    "exploit.port": ("exploit", "port"),
+    "doc.source": ("doc", "source"),
+}
+
+
+def facets(p: dict) -> dict:
+    """What VALUES a column holds, with how many rows each.
+
+    Asking `kb_binary` for `function=suid` requires knowing that `suid` is a word
+    this corpus uses. Nothing said what the vocabulary was, so the only way to
+    find out was to guess -- and a guess that misses returns an empty answer that
+    reads exactly like "nothing is known about that".
+
+    With no `of`, it lists the facets themselves.
+    """
+    of = (p.get("of") or [""])[0].strip()
+    if not of:
+        return {
+            "facets": sorted(FACETS),
+            "note": "ask for one with ?of=capability.function. These are the "
+                    "vocabularies the other routes filter on, so this is how you "
+                    "find out what a filter can be given.",
+        }
+    if of not in FACETS:
+        return {"error": f"no such facet: {of}", "facets": sorted(FACETS)}
+    table, column = FACETS[of]
+    limit = min(int((p.get("limit") or ["80"])[0]), 500)
+    contains = (p.get("contains") or [""])[0].strip()
+    sql = (f"SELECT {column} AS value, count(*) AS rows FROM {table} "
+           f"WHERE {column} IS NOT NULL AND {column} != '' ")
+    args: list = []
+    if contains:
+        sql += f"AND lower({column}) LIKE lower(?) "
+        args.append(f"%{contains}%")
+    sql += f"GROUP BY {column} ORDER BY rows DESC, value LIMIT ?"
+    args.append(limit)
+    return {"of": of, "values": rows(sql, tuple(args))}
+
+
 def stats(_p: dict) -> dict:
     out = {"sources": rows("SELECT source, count(*) AS documents FROM doc "
                            "GROUP BY source ORDER BY documents DESC")}
@@ -274,7 +370,7 @@ def version(_p: dict) -> dict:
     return freshness()
 
 
-ROUTES = {"/version": version, "/search": search, "/doc": doc, "/poc": poc, "/binary": binary,
+ROUTES = {"/version": version, "/facets": facets, "/search": search, "/doc": doc, "/poc": poc, "/binary": binary,
           "/payload": payload, "/driver": driver, "/exploit": exploit,
           "/stats": stats}
 
