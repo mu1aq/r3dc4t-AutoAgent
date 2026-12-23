@@ -97,10 +97,15 @@ test("enumeration from a foothold is labelled, because `other` shrinks the budge
   // `ss -tlnup`, `env`, `ps`, `ip a` and `ls /` all landed in `other`, and
   // `other` is SUBTRACTED before complexity is scored -- so the deeper a run got
   // into a network, the SMALLER its per-hypothesis budget became.
+  // A surface is multi-dimensional, so the assertion is that `hostenum` is
+  // THERE and `other` is not -- `arp -a` is also inside-out discovery, and both
+  // labels are true of it.
   for (const c of ["ss -tlnup", "netstat -tulpn", "ps auxww", "env", "ls /",
                    "ls -la /", "id", "ip a", "ip route", "arp -a", "mount",
                    "cat /proc/net/tcp"]) {
-    assert.deepEqual(surfaces(c, ROOT, "bash"), ["hostenum"], c);
+    const got = surfaces(c, ROOT, "bash");
+    assert.ok(got.includes("hostenum"), `${c} -> ${got.join(",")}`);
+    assert.ok(!got.includes("other"), c);
   }
   // the privilege-shaped ones stay privesc, including the form without the dash
   assert.deepEqual(surfaces("find / -perm 4000 -type f", ROOT, "bash"), ["privesc"]);

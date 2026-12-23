@@ -49,6 +49,18 @@ per_hypothesis = 8
 per_hypothesis_hard = 1.5  # multiplier on the cap; past this the brake BLOCKS
 complexity_scale = { low = 0.6, medium = 1.0, high = 1.8, extreme = 2.6 }
 untestable_max = 4         # materially-different INCONCLUSIVE tries before PARK (not refute)
+# The inventory gate: while new facts are still arriving, an ATTACK is braked and
+# the brake names what is still unexplored. Keyed on SATURATION, never on a count
+# -- "enumerate for N calls before attacking" is the arbitrary threshold this
+# project exists to avoid. This is the window, in experiments, that must pass with
+# nothing new in it: not a quota, a silence.
+saturation_window = 6
+inventory_gate = true
+# Billed cloud queries, in RELATIVE units -- the real price depends on a tenancy
+# nobody here can see, so this is a threshold and a line in the report rather than
+# a currency. A broad log or Athena scan is billed per byte, so "we enumerated
+# thoroughly" can arrive as an invoice.
+cloud_spend_cap = 400
 
 [guard]
 mode = "block"             # off | warn | block   (operator FLOOR; live level may raise it)
@@ -61,9 +73,95 @@ burst_window_s = 60
 burst_max = 25             # varying-payload flood to one endpoint -> warn
 burst_hard = 60            # -> block
 
+# ── the critic, which must fail CLOSED ──────────────────────────────────────
+# An observer that cannot block is one a losing run walks past: redcat4's own
+# notes recorded that "a losing solver could ride through all of their one-way
+# notes". The debate this opens is enforced by decide().
+# ── the outer loop: an ENGAGEMENT is longer than any session ────────────────
+# A context window ends mid-engagement, a model call fails, a tunnel drops. The
+# loop condition is the OBJECTIVE, never a turn count.
+[loop]
+# Relaunches per engagement. A restart that fixes nothing spends the budget twice,
+# and an outer loop that silently relaunches hides the thing most worth seeing.
+max_restarts = 6
+# Consecutive iterations with no journal write before the loop REFUSES to
+# continue. An outer loop over a run that does not write its memory is a waste
+# amplifier: the generation before last restarted sixty times and remembered
+# nothing each time.
+memory_stall_limit = 2
+
+# ── a credential is an object with a LIFETIME ───────────────────────────────
+[credentials]
+# Failed authentications as ONE PRINCIPAL before the brake blocks. A lockout
+# policy counts per principal, so one password sprayed across twenty hosts is
+# twenty attempts on one account -- and the per-asset burst counter sees twenty
+# hosts with one each. A lockout is an INCIDENT on a client, not a result.
+lockout_limit = 3
+# The window the policy counts over, in seconds. 0 = never resets, which is what
+# many policies do without an administrator.
+lockout_window_s = 0
+
+# ── what we broke, noticed NOW rather than found later ──────────────────────
+[impact]
+# Consecutive failures to REACH a surface that was answering, before it is called
+# an outage. One timeout is a timeout; three in a row on a surface that answered
+# is a service that stopped. Low on purpose: noticing late is the expensive
+# mistake and a false alarm costs one sentence.
+outage_after = 3
+
+# ── the data the engagement touches ─────────────────────────────────────────
+[privacy]
+# Record-shaped lines, and bytes, past which a result is hoarding rather than
+# proving. Demonstrate, do not HOARD: one row proves the injection, and the table
+# proves the same thing while making this run a breach of its own.
+max_rows = 50
+max_bytes = 100000
+
+[critic]
+enabled = true
+# The TIMER is what makes it fire at all. A signal-based trigger only fires for a
+# signal somebody modelled, and the way this work dies is the agent not knowing it
+# is stuck -- one hypothesis took 146 calls while every counter looked healthy,
+# because the commands differed each time.
+every_s = 420
+# On a tick where no signal fired, re-examine a recorded SUCCESS instead. All four
+# stuck signals measure EFFORT, so without this nothing ever asks whether a
+# recorded win was true -- which is how 282 unexamined wins reached a report.
+claim_review_every = 3
+# Consecutive failed model calls before the run is marked `unreviewed`, which
+# prints at the TOP of the report. redcat5's critic died on a 401 and the run
+# continued unreviewed for ~45 minutes.
+fail_limit = 3
+# ...and whether that also HALTS the solver. The strict reading, and the right one
+# on a client engagement where an unreviewed claim becomes a sentence in a
+# document. Off by default because a lab is not a client.
+halt_on_fail = false
+
+# ── egress, which is also the evidence substrate ────────────────────────────
+# The harness enforces WHERE you may go and knows nothing about where you appear
+# to come from. On a real engagement that traffic goes through a redirector, and
+# an OPSEC failure cannot be undone after the packet -- so when a way out is
+# declared, a command that cannot honour it is BLOCKED rather than warned about.
+[egress]
+# direct | proxy | redirector | jump. `direct` is honest and is the default: it
+# means the source address in the client's logs is this host's, and the report
+# says so.
+route = "direct"
+# where to, when it is not direct. Empty with the recording proxy running means
+# the proxy's own URL.
+via = ""
+# whether a tool that cannot be proxied may still run. With a declared route and
+# this false, such a tool is refused: letting it run puts this host's address in
+# the client's logs while the report claims otherwise.
+allow_unproxied = true
+
 [safety]
 # scope: a command whose target is not in engagement scope is BLOCKED, not warned.
 enforce_scope = true
+# ...and the same for a TENANCY. A cloud CLI reaches an account, not a host, so
+# the host scope resolves it to `untargeted` and lets it past. Only enforced when
+# the engagement declares a [scope.cloud] block; with none, the host scope governs.
+enforce_cloud_scope = true
 # allow actions with no resolvable target (local tooling, file edits, research)
 allow_untargeted = true
 # Extra hosts that are RESEARCH, never engagement targets. src/scope.ts ships a
@@ -89,8 +187,19 @@ block_cloud_destructive = true
 protect_own_controls = true
 # never read this host's .env or private keys from inside a run
 block_secret_reads = true
+# one engagement may not read another's run directory, even to compare. More than
+# one engagement on one machine is what a firm does, and one client's data in
+# another client's report is not a tidiness problem.
+isolate_runs = true
+# every byte this run writes stays inside the run directory, so the engagement is
+# one path an operator can hand over or delete. Reading outside it is unaffected.
+contain_writes = true
 # refuse outbound pushes of engagement data
 block_exfil = true
+# minutes before the engagement window closes at which the agent is told. Past
+# the window every target action is BLOCKED, and finding that out one tool call at
+# a time leaves no chance to write the report from what is already recorded.
+window_warn_min = 30
 # operator kill switch: touch <rundir>/HALT -> every tool call blocks
 halt_file = "HALT"
 # per-target request pacing, 0 = off. Real engagements need this; labs usually don't.

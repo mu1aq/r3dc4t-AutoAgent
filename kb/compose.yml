@@ -21,6 +21,15 @@ services:
     security_opt: ["no-new-privileges:true"]
     tmpfs: ["/tmp:size=16m"]
     networks: ["kb"]
+    environment:
+      # Sources this engagement runs WITHOUT, comma separated. HackTricks is the
+      # one playbook-shaped source here, and a client engagement that wants the
+      # fact tables without the wiki says so here rather than by not asking.
+      KB_DISABLE: "${KB_DISABLE:-}"
+      # Whether the exploit CODE tier was indexed. The service has to know, so it
+      # can say "the code tier is not present" instead of "nothing found" -- those
+      # lead to opposite next moves.
+      KB_EXPLOIT_CODE: "${KB_EXPLOIT_CODE:-0}"
 
   # One-shot. Clones each source as small as it can be cloned, then compacts the
   # six formats into one sqlite database with one full-text index.

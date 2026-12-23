@@ -189,7 +189,13 @@ const FILE_EXT_RE = new RegExp(
  * every new vendor or docs domain blocks a command the prompt asked for -- a run
  * was refused `community.openvpn.net` while reading the protocol it had just
  * fingerprinted -- so config extends it, and these are the floor rather than the
- * whole policy. */
+ * whole policy.
+ *
+ * NO PROVIDER IS NAMED HERE. A lab's own domains are that lab's to declare, in
+ * its profile's `research_hosts` -- `hackthebox.com` was in this list and that is
+ * precisely the platform leak the contract exists to prevent: the generic layer
+ * knowing one provider by name is how a NEW provider's behaviour came to be
+ * decided by HTB's settings. */
 export const OFFSITE = new Set([
   "github.com", "raw.githubusercontent.com", "gist.github.com", "codeload.github.com",
   "gist.githubusercontent.com", "objects.githubusercontent.com",
@@ -199,7 +205,6 @@ export const OFFSITE = new Set([
   "pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "crates.io",
   "proxy.golang.org", "deb.debian.org", "archive.ubuntu.com", "kali.download",
   "http.kali.org", "api.anthropic.com", "docs.anthropic.com", "claude.ai",
-  "hackthebox.com", "app.hackthebox.com", "labs.hackthebox.com",
   // vendor advisories and protocol documentation, which "research the mechanism"
   // means in practice
   "community.openvpn.net", "openvpn.net", "docs.microsoft.com",

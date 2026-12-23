@@ -17,3 +17,44 @@ name = "web01"
 # by containment, and the control for that is DISCLOSURE in the report, not refusal.
 allow = ["127.0.0.1", "localhost"]
 deny = []
+
+# A tenancy is not a host. `allow` above knows hosts and CIDRs, so an engagement
+# scoped to one AWS account cannot say so there -- and a command against the wrong
+# account looks identical to one against the right account, with no error to
+# notice afterwards. Omit the block entirely and the host scope governs alone.
+#
+# [[scope.cloud.allow]]
+# provider = "aws"          # aws | azure | gcp | k8s
+# account  = "123456789012" # account id, subscription id, project id, cluster
+# region   = "*"
+# prefix   = "arn:aws:s3:::client-"   # an ARN prefix contains what is under it,
+#                                     # the way a CIDR contains an address
+#
+# [[scope.cloud.deny]]
+# provider = "aws"
+# account  = "210987654321"
+
+# What DONE means for this engagement. Without it nothing can say whether the
+# engagement is finished, and `bin/redcat --loop` refuses to run: a loop with no
+# objective runs to the ceiling and calls that a result.
+#
+# kind = flags | access | coverage | report
+#   flags     count, and optionally require = ["user", "root"]
+#   access    require_access = ["<principal>@<asset>"], judged on PROVEN access --
+#             a confirmed hypothesis or a held session naming that principal on
+#             that asset. A sentence in the world model satisfies nothing: "no
+#             root on web01" once satisfied a requirement for "root on web01".
+#   coverage  surfaces = [...], each reaching a verdict on every asset. This is
+#             the tier-2 bar -- a defensible negative -- and no previous profile
+#             ever set it, which is why one could not be produced.
+#   report    min_findings, counting only findings that carry an evidence id.
+[objective]
+kind = "coverage"
+surfaces = ["web", "smb"]
+
+# A secondary goal the loop pursues once the primary is met, rather than
+# stopping. It does NOT extend the ceiling -- the budget is the budget -- and the
+# report states it as a separate claim rather than blurring it into the first.
+[objective.optional]
+kind = "report"
+min_findings = 1

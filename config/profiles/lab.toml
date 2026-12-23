@@ -1,0 +1,24 @@
+# A LAB profile turns things OFF. The default is the real engagement: nobody signs
+# off on a box HTB rents you, and no client agreed to a pace -- so authorization
+# and the rate cap go, and the one thing only a lab needs goes ON, which is
+# refusing to look up the published walkthrough.
+#
+# It used to be inverted, and an operator who forgot the profile flag got the lab
+# posture against a client.
+[safety]
+require_authorization = false
+rate_limit_per_min = 0
+block_spoilers = true
+# A lab's own domains are the LAB's to declare. They were in src/scope.ts's
+# generic research floor, which is the platform leak the provider contract exists
+# to prevent. The spoiler gate still refuses the walkthrough ROUTES on them.
+research_hosts = [
+  "hackthebox.com", "app.hackthebox.com", "labs.hackthebox.com",
+  "tryhackme.com", "vulnhub.com",
+]
+
+[critic]
+# A lab is where the critic gets exercised, so it reviews on every tick rather
+# than every seven minutes.
+every_s = 0
+claim_review_every = 2

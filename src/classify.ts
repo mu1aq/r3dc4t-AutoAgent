@@ -8,8 +8,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseToml } from "smol-toml";
+import { applies, type Dialect } from "./dialect.ts";
 import { extractTargets } from "./scope.ts";
-import { isResearch, LOCAL_TOOLS } from "./verdicts.ts";
+import { HARNESS_TOOLS, isResearch, LOCAL_TOOLS } from "./verdicts.ts";
 
 export const CLASSES = [
   "conclusive_success",
@@ -36,10 +37,14 @@ export function reached(cls: string): boolean {
   return REACHED[cls] ?? false;
 }
 
+export const TACTICS = ["observe", "attack", "post"] as const;
+export type Tactic = (typeof TACTICS)[number];
+
 interface Rules {
   labels: Set<string>;
   match: Array<[RegExp, string]>;
-  classify: Array<[RegExp, Class, string]>;
+  classify: Array<[RegExp, Class, string, string[] | undefined]>;
+  tactic: Record<string, Tactic>;
 }
 
 const cache = new Map<string, Rules>();
@@ -52,12 +57,26 @@ function rules(root: string): Rules {
   const match: Array<[RegExp, string]> = Object.entries(d.match as Record<string, string>)
     .filter(([, lab]) => labels.has(lab))
     .map(([pat, lab]) => [new RegExp(pat, "i"), lab]);
-  const classify: Array<[RegExp, Class, string]> = (d.classify as any[]).map((c) => [
-    new RegExp(c.re, "im"),
-    c.class as Class,
-    c.reason as string,
-  ]);
-  const r = { labels, match, classify };
+  const classify: Array<[RegExp, Class, string, string[] | undefined]> =
+    (d.classify as any[]).map((c) => [
+      new RegExp(c.re, "im"),
+      c.class as Class,
+      c.reason as string,
+      // Which dialects the rule applies to. Untagged means universal, and a
+      // rule claiming to be universal had better be -- `permission denied` was
+      // untagged once and read one denied line inside a `find /` dump as the
+      // mechanism refusing us.
+      Array.isArray(c.dialects) ? (c.dialects as string[]) : undefined,
+    ]);
+  const tactic: Record<string, Tactic> = {};
+  for (const [lab, t] of Object.entries((d.tactic ?? {}) as Record<string, string>)) {
+    // A tactic for a label that is not on the whitelist is a typo, and a silent
+    // one: the gate would simply never fire for it.
+    if (labels.has(lab) && (TACTICS as readonly string[]).includes(t)) {
+      tactic[lab] = t as Tactic;
+    }
+  }
+  const r = { labels, match, classify, tactic };
   cache.set(root, r);
   return r;
 }
@@ -66,9 +85,13 @@ function rules(root: string): Rules {
 export function surfaces(command: string, root: string, tool = ""): string[] {
   const { match } = rules(root);
   if (isResearch(tool)) return ["research"];
+  const t0 = tool.toLowerCase();
+  // The harness's own bookkeeping reaches nothing and is not a surface. It landed
+  // in `other`, which is SUBTRACTED before complexity is scored -- so recording
+  // the board shrank the budget for working the target.
+  if (HARNESS_TOOLS.has(t0)) return ["local"];
   if (!command) {
-    const t = tool.toLowerCase();
-    if (LOCAL_TOOLS.has(t)) return ["local"];
+    if (LOCAL_TOOLS.has(t0)) return ["local"];
     return ["other"];
   }
   const out: string[] = [];
@@ -76,6 +99,21 @@ export function surfaces(command: string, root: string, tool = ""): string[] {
     if (rx.test(command) && !out.includes(lab)) out.push(lab);
   }
   return out.length > 0 ? out : ["other"];
+}
+
+/** Is this action an attack, post-exploitation, or an observation?
+ *
+ * The field the inventory gate reads. An action whose labels name no tactic is an
+ * OBSERVATION: the gate brakes only what it can positively recognise as an
+ * attack, which is the fail-open reading and the only safe one for a rule that
+ * can be wrong about whether enumeration is finished.
+ */
+export function tactic(labels: string[], root: string): Tactic {
+  const t = rules(root).tactic;
+  const got = labels.map((l) => t[l]).filter(Boolean);
+  if (got.includes("attack")) return "attack";
+  if (got.includes("post")) return "post";
+  return "observe";
 }
 
 /** host:port / host / '' -- the second half of a surface key (surface@target). */
@@ -90,10 +128,17 @@ export function outcome(
   exitCode: number | null,
   root: string,
   tool = "",
+  dialect: Dialect = "unknown",
 ): [Class, string] {
   const { classify } = rules(root);
   const text = result ?? "";
-  if (LOCAL_TOOLS.has(tool.toLowerCase())) return ["noise", "local-io"];
+  const t = tool.toLowerCase();
+  // Bookkeeping is not an experiment. Measured live: `answer_critic` was
+  // classified `inconclusive / ran-clean` and counted against the ceiling, which
+  // is the same defect `isResearch` fixed for a knowledge-base lookup --
+  // spending a budget measured in attempts against the target on something that
+  // never touched it, and inflating the inconclusive ratio while doing it.
+  if (LOCAL_TOOLS.has(t) || HARNESS_TOOLS.has(t)) return ["noise", "local-io"];
   // A lookup is not an attempt against the target, however it turned out. It is
   // classified before the rules run, because a HackTricks page about
   // STATUS_ACCESS_DENIED would otherwise match the refusal rule and be recorded
@@ -102,8 +147,13 @@ export function outcome(
   // Emptiness is a code test, never a regex: `^\s*$` under re.M matches any blank
   // line and read a perfectly good multi-line scan as "empty".
   if (!text.trim()) return ["inconclusive", "empty"];
-  for (const [rx, c, reason] of classify) {
-    if (rx.test(text.slice(0, 20000))) return [c, reason];
+  const head = text.slice(0, 20000);
+  for (const [rx, c, reason, dialects] of classify) {
+    // Breadth when the dialect is unknown, precision when it is known. A rule
+    // that fires in the wrong dialect produces a wrong NUMBER, which is worse
+    // than no number.
+    if (!applies(dialects, dialect)) continue;
+    if (rx.test(head)) return [c, reason];
   }
   if (exitCode !== 0 && exitCode !== null && exitCode !== undefined) {
     // A non-zero exit is the TOOL failing, not the target answering. Only a rule

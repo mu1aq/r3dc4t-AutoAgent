@@ -38,11 +38,36 @@ export function reachesNetwork(tool: string): boolean {
  * Matched by prefix, because the set grows: an MCP research server added next
  * week should not have to be named here to be counted correctly. */
 const RESEARCH_PREFIXES = ["kb_", "web", "search", "research", "mcp__kb"];
+// `web_fetch` matches on the `web` prefix above, which is the point of matching by
+// prefix: a research tool added later is counted correctly without being named.
 
 export function isResearch(tool: string): boolean {
   const t = tool.toLowerCase();
   return RESEARCH_PREFIXES.some((p) => t.startsWith(p));
 }
+
+/** The harness's own bookkeeping tools: the board transition, the gap, the
+ * inventory row. Every one of them is an action a brake ASKS FOR, and none of
+ * them reaches anything. Named here rather than in DEBATE_SAFE because that set
+ * is about what a tool can reach, and these are about what a brake demands.
+ *
+ * The board moved from a file the model edits to a TOOL it calls, and the
+ * exemption has to follow it this time: the first time it did not, the hard stop
+ * blocked the board transition -- the one action that clears it -- and deadlocked
+ * a live run. */
+export const HARNESS_TOOLS = new Set([
+  "hypothesis", "gap", "inventory", "map", "answer_critic",
+  // Findings, flags and the report are records of work, not work.
+  "finding", "flag", "objective", "report", "blocker",
+  // Polling and killing a background job are its bookkeeping. `bg_start` is
+  // deliberately NOT here: it runs a command that reaches the target and is
+  // gated exactly like `bash`.
+  "bg_poll", "bg_kill",
+  // The sub-agents reach the model, never the target. `verify` is the one tool
+  // a brake must never block, because blocking the check makes the unchecked
+  // claim the cheaper path.
+  "verify", "distill",
+]);
 
 /** Tools that can only read, think or write MEMORY. No brake may block these:
  * every block in this system is cleared by doing the thing it asks for, and
@@ -65,7 +90,8 @@ const MEMORY = /(>>?|tee\s+(-a\s+)?)\s*\S*\b(journal|worldmodel|hypotheses|recal
 
 /** Is this the action a brake is ASKING for? Those are never blocked. */
 export function clearsABrake(tool: string, cmd: string): boolean {
-  if (DEBATE_SAFE.has(tool.toLowerCase())) return true;
+  const t = tool.toLowerCase();
+  if (DEBATE_SAFE.has(t) || HARNESS_TOOLS.has(t)) return true;
   if (!cmd) return false;
   return BOARD.test(cmd) || MEMORY.test(cmd);
 }

@@ -150,6 +150,9 @@ document is not.
 
 ## 3. The asset is not a machine
 
+BUILT: `src/asset.ts` (the three identifier classes and the merge/split/multi-homed
+decision) and `src/map.ts` (the graph, and the re-keying a merge performs).
+
 
 An asset is identified by evidence that survives renumbering. An address is one
 more observation ABOUT it, scoped to a vantage point.
@@ -187,6 +190,9 @@ without noticing.
 
 ## 4. The map is a graph, and the gap is a path in it
 
+BUILT: `map.path()` is Dijkstra over the trust edges, weighted `cost / gain`, so
+the loop's own ranking is computed rather than judged.
+
 
 The privilege map the loop already asks for -- current position to objective, every
 hop between -- is a path query the moment there is more than one machine.
@@ -221,6 +227,10 @@ the graph, "which host next" is answered by recency. With it, it is answered by
 which asset most shortens the path to the objective.
 
 ## 5. The channel, which penelope already keeps
+
+BUILT: `src/channel.ts` is a client for that socket and nothing more, and
+`ext/channel.ts` exposes it as `rc_sessions`, `rc_exec`, `rc_intent` and
+`rc_vantage`.
 
 
 The design above asks for a channel record -- asset, how we reach it, which
@@ -280,6 +290,11 @@ to directly with JSON. That is simpler than an MCP client, not harder.
 
 ## 6. What happens when the address changes
 
+BUILT, three of four: a pivot keeps every old edge and demands re-enumeration
+(`map.pivot`), a known asset at a new address merges and re-keys
+(`map.identify` -> merge), and a reused address splits (`map.identify` -> split).
+Our own address is resolved by `src/vantage.ts` per pivot rather than cached.
+
 
 Four distinct events, and they need different answers.
 
@@ -323,6 +338,10 @@ report names the ranges entered by derivation -- and not refusal. What is missin
 is not the permission to go there; it is the map of what is there.
 
 ## 7. The process names an intent, not a command
+
+BUILT: `src/intent.ts`. Eight intents, 32 resolutions, each with the dialect it
+belongs to, a predicate over the channel's capabilities, a quality rank and a
+parser that emits a normalised fact.
 
 
 A dialect table is not enough, because the spread is not only in syntax. busybox
@@ -403,6 +422,8 @@ distroless container with no shell is not a dead end; it is a described one.
 ### The shape of the fix
 
 
+BUILT: `src/dialect.ts` and `src/intent.ts`.
+
 Not a dialect flag. A target does not have one shell: a Windows host reached
 over WinRM answers PowerShell, the same host through an SMB exec answers cmd,
 and a web shell on it may answer either. The dialect is a property of the
@@ -442,10 +463,15 @@ number, which is worse than no number.
 ## 8. A tenancy has no host at all
 
 
+BUILT: `src/cloud.ts`, and the `[scope.cloud]` block in the engagement record.
+
 "Any environment" includes cloud, and cloud breaks four of this document's
-assumptions rather than extending them. Measured first, because the scope gate is
+assumptions rather than extending them. Measured first, because the scope gate WAS
 silent on every one of these -- they all resolved to `untargeted`, which is
-allowed:
+allowed, and a command against the wrong account looked identical to one against
+the right account with no error to notice afterwards. `CloudScope` answers that
+one now and `unverifiable` BLOCKS, because the blast radius here is somebody's
+whole tenancy rather than one machine:
 
 ```
   untargeted   aws s3 ls s3://client-backups --recursive
@@ -501,37 +527,51 @@ Two things cloud makes BETTER, and they are worth saying because they are rare:
   models is the one already visible.
 ```
 
-And one cost: enumeration spends money. A broad CloudWatch or Config query bills
-the client, so the rate and burst accounting needs a cost dimension it does not
-have, and "we enumerated thoroughly" can arrive as an invoice.
+And one cost: enumeration spends money. A broad CloudWatch, Config or Athena query
+bills the client, so "we enumerated thoroughly" can arrive as an invoice. BUILT:
+`cloud.cost()` scores a command by the OPERATION it names rather than by the
+product, and the `spend` stage in `pacing.ts` warns at half the engagement's
+budget and blocks at it. Relative units, not money -- the real price depends on a
+tenancy nobody here can see, so what the number is for is a threshold and a line
+in the report.
 
 ## 9. Budget, pace and parallelism across assets
 
 
 ```
-  PER-HYPOTHESIS BUDGET      already scales on observed complexity -- hosts,
-                             segments, auth realms, credential-chain depth --
-                             which is the right input. Nothing sets
-                             state.complexity.band, so it scales at medium
-                             for everything right now.
+  PER-HYPOTHESIS BUDGET      scales on observed complexity -- hosts, segments,
+                             auth realms, credential-chain depth -- which is the
+                             right input, and `map.complexity()` now WRITES
+                             state.complexity.band from the map on every result.
+                             Before that nothing wrote it, so every budget
+                             scaled at `medium`: a single web host and a
+                             five-host two-domain forest got the same one.
 
-  PER-ASSET EFFORT           does not exist. A run can spend its whole budget
+  PER-ASSET EFFORT           BUILT (map.Asset.spent, and a merge moves it).
+                             Before it: a run could spend its whole budget
                              on one host of twenty and no counter notices,
                              because coverage has no host axis.
 
   PARALLEL ACROSS HOSTS      the cheapest wall-clock there is: ten hosts
                              enumerate concurrently or they enumerate for ten
-                             times as long. Needs the background shell and
-                             sub-agents that pi does not ship, and
-                             ctx.fork for independent hypotheses.
+                             times as long. PARTLY BUILT. The background shell
+                             (src/bgshell.ts) and the two sub-agents
+                             (src/subagent.ts) exist, and parallelism is MEASURED
+                             from tool calls actually in flight rather than
+                             inferred. `ctx.fork` is NOT available: pi's fork
+                             replaces the session rather than running one beside
+                             it, so independent HYPOTHESES still cannot run in
+                             parallel.
 
-  RATE LIMITING              is per target in the config and the burst counter
-                             in state is a single global bucket with one
-                             `target` field. On a network that is wrong in
-                             both directions: it throttles a ten-host sweep as
-                             if it were one host, and it fails to notice ten
-                             times the load on one host arriving from ten
-                             workers.
+  RATE LIMITING              BUILT per asset. The burst counter was a single
+                             global bucket with one `target` field, which on a
+                             network is wrong in BOTH directions: it throttled a
+                             ten-host sweep as if every request went to one host,
+                             and it missed ten times the load on one host
+                             arriving from ten workers. And a credential's
+                             attempts are counted per PRINCIPAL beside it, which
+                             is how a lockout policy counts and what the
+                             per-asset bucket still cannot see.
 ```
 
 ## 10. What this changes in the plan

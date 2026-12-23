@@ -23,7 +23,36 @@ import { basename, quote, segments, split } from "./shlex.ts";
 
 /** Remove the parts of a command that are prose about hosts, not reaches. */
 export function strip(command: string): string {
-  return stripRecordProse(stripDataHeredocs(command));
+  return stripRecordProse(stripHereStrings(stripDataHeredocs(command)));
+}
+
+/** PowerShell's here-string, which is the same problem in another dialect.
+ *
+ * `@" ... "@` and `@' ... '@` must start on their own line and the terminator
+ * must be at column 0, which is what makes this safe to match: a quoted `@"`
+ * inside a one-line command is not a here-string. Today the body is scanned as if
+ * it were commands, so a world model written through `Set-Content` hits exactly
+ * the failure the POSIX heredoc exemption was written for.
+ */
+const HERESTRING = /@(['"])\r?\n([\s\S]*?)\r?\n\1@/;
+const HERESTRING_G = new RegExp(HERESTRING.source, "g");
+
+// PowerShell's writers: the cmdlets that put text in a file and cannot execute
+// it. `Invoke-Expression` is deliberately absent, and so is `&`.
+const PS_WRITERS =
+  /(^|[\n;|]\s*)(set-content|out-file|add-content|write-output|echo|write-host|tee-object)\b/i;
+
+function stripHereStrings(command: string): string {
+  if (!command.includes("@") || !HERESTRING.test(command)) return command;
+  if (!PS_WRITERS.test(command)) return command;
+  // An executor anywhere in the pipeline puts the body back under the check.
+  if (/(^|[\n;|]\s*)(iex|invoke-expression|invoke-command|start-process|&\s*\{)/i.test(command)) {
+    return command;
+  }
+  const stripped = command.replace(HERESTRING_G, (_m, q) => `@${q}\n${q}@`);
+  const toks = words(stripped);
+  if (toks.some((t) => NET_TOOLS.has(basename(t)))) return command;
+  return stripped;
 }
 
 // Commands that write or print their input and cannot execute it. The command

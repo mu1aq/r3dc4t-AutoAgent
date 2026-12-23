@@ -1,0 +1,5 @@
+#!/bin/sh
+# Node strips TypeScript by FILE EXTENSION, so the launcher has to be named
+# .ts -- and an operator should not have to type that. This shim is the whole
+# reason for the two files.
+exec node --experimental-strip-types "$(dirname "$0")/redcat.ts" "$@"

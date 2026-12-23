@@ -111,10 +111,13 @@ export default function (pi: ExtensionAPI) {
 
   tool(pi, "kb_poc", "Public PoC for a CVE",
     "Public proof-of-concept repositories for a CVE, newest and most-starred " +
-    "first. Research the MECHANISM the PoC exploits rather than running it: the " +
-    "commit that fixed the bug teaches more than the script that triggers it, and " +
-    "a PoC written for a different build is how a live path gets buried under a " +
-    "false negative.",
+    "first. A REPOSITORY IS NOT EVIDENCE: a finding that cites one cites a link. " +
+    "Research the MECHANISM the PoC exploits -- the commit that fixed the bug " +
+    "teaches more than the script that triggers it -- and cite that. A PoC " +
+    "written for a different build is how a live path gets buried under a false " +
+    "negative. The answer carries the date this index was built, because " +
+    "PoC-in-GitHub is committed to daily: \"no PoC exists\" and \"no PoC existed " +
+    "when this was indexed\" are different answers.",
     Type.Object({ cve: Type.String({ description: "e.g. CVE-2024-23897" }) }),
     "/poc", ["cve"]);
 

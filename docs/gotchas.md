@@ -10,14 +10,22 @@ Read this before editing `src/`, `config/` or `ext/`.
 
 **A brake must never block the action it is asking for.**
 Every block in this system is cleared by doing the thing it demands, and every one
-of those things is a read or a file write. `verdicts.clearsABrake` exempts reads,
-memory writes and board transitions from every block. This mistake was made twice:
-the hard stop blocked the board transition that would clear it, so the solver
-rewrote the projection file instead and carried on believing it had re-focused;
-and MEMORY STALL blocked `cat >> journal.md`, the exact action its own message
-demanded, on two separate runs. The exemption must be on the ACTION, not on which
-tool performed it -- the tool-name exemption covers `write` and `edit`, and the
-agent's habitual idiom is a heredoc.
+of those things is a read, a file write or a harness tool. `verdicts.clearsABrake`
+and `verdicts.HARNESS_TOOLS` exempt all three from every block.
+
+**This mistake has been made THREE times.** The hard stop blocked the board
+transition that would clear it, so the solver rewrote the projection file instead
+and carried on believing it had re-focused. MEMORY STALL blocked
+`cat >> journal.md`, the exact action its own message demanded, on two separate
+runs. And the debate would have blocked `answer_critic`, which is the only thing
+that closes it -- caught before it shipped, by writing the exemption and the test
+at the same time as the debate.
+
+The exemption must be on the ACTION, not on which tool performed it: the
+tool-name exemption covers `write` and `edit`, and the agent's habitual idiom is a
+heredoc. And it must cover the harness's own bookkeeping -- `bg_poll` is
+exempt and `bg_start` is deliberately NOT, because one is a poll and the other
+runs a command that reaches the target.
 
 **Never move a rule between `decide.ts` and `pacing.ts`.**
 They have opposite failure directions. A bug in scope handling must not let a
@@ -34,6 +42,40 @@ STALL is: by doing what it asks.
 **`pacing.pace()` must never throw.**
 Any bookkeeping error returns ALLOW with a note. Accounting that breaks the hunt
 is worse than accounting that is wrong.
+
+## The run directory
+
+**The memory files live at the TOP of the run directory, not in the repository.**
+`journal.md`, `worldmodel.md` and `hypotheses.md` are `<rundir>/journal.md`. Two
+tests in `decide.test.ts` asserted `/repo/journal.md` was writable and had to
+change when containment landed. Get this wrong in either direction and the brake
+that demands a journal entry blocks the journal entry.
+
+**A relative path resolves against the RUN DIRECTORY, never against the process
+cwd.** The run's cwd IS the run directory, which is what `bin/redcat` exists to
+arrange, and when it is not -- a test, or pi started by hand from the repository
+-- resolving against the run is still what the agent meant. Resolving against cwd
+would turn `journal.md` into a write outside the run and block it.
+
+**Resolve before you compare, or the check is decoration.** `../`, a symlink and
+`~` all escape a literal string comparison. `realpath` fails on a path that does
+not exist, so `rundir.realish` resolves the deepest EXISTING ancestor and appends
+the rest -- which is the case that matters, because a write creates its own file.
+
+**A redirection is a write the path fields never see.** `id > /tmp/who` arrives
+as a bash command with no path argument at all. `rundir.writeTargets` reads
+redirections, `tee`, `dd of=` and `-o/-O`; it does not read `cp`, an interpreter,
+or a script's own arguments, and the containment TEST is what finds those.
+
+**A device is not the filesystem.** `2>/dev/null` is the rewrite this harness
+makes itself in `hygiene.ts`, so a containment rule that counted it as a write
+would block the brake's own fix.
+
+**pi reads `.pi/SYSTEM.md` from its cwd EXACTLY.** `resource-loader.js:968` is
+`join(this.cwd, ".pi", "SYSTEM.md")` with no walk up, so a run whose cwd is the
+run directory needs a link back to the repository. `bin/redcat` makes it
+relative, because an absolute path baked into generated state is how the
+generation before last lost its hook silently when the home directory changed.
 
 ## Configuration
 
@@ -56,6 +98,211 @@ asking for `claude-code/claude-opus-5` silently answered on 5.5. An id must be
 DECLARED in `.pi/agent/models.json`, and pi must be run with
 `--agent-dir .pi/agent`, or the pin is decoration. `test/model.test.ts` fails if
 the two files drift apart, because that failure is otherwise silent.
+
+## The board and the gate
+
+**A transition is a TOOL, and the brake exemption is by tool NAME.**
+redcat5 made the model type `redcat hypothesis --refute H1 --because "..."`, so
+the board moved only when the model remembered the syntax -- and the scope gate
+had to be taught that the reason text was prose, because an IP inside a rationale
+read as a destination. `verdicts.HARNESS_TOOLS` names the three tools, and every
+brake checks it. The first time the exemption did not follow the board, the hard
+stop blocked the transition that would clear it and deadlocked a live run.
+
+**The harness refuses a verdict that contradicts what it observed.** A refutation
+of a hypothesis whose every attempt came back inconclusive is REFUSED and parking
+is suggested instead. The harness holds `reached`; the model is the one that gets
+this wrong, and marking an attempt that never arrived as refuted is the single
+most common way this work fails.
+
+**Verified movement is the harness's word, not the model's.** A hop is recorded
+only when a conclusive SUCCESS has been seen since the last one. A run that
+solved nothing once reported 282 wins, every one of them a command that exited 0.
+
+**The inventory gate keys on SILENCE, not on a count.** "Enumerate for N calls
+before attacking" is wrong on a single web host and wrong on a five-hop forest,
+in opposite directions. The window is the number of experiments that must pass
+with nothing new in them -- so a thin target saturates as fast as it can, which is
+correct, and a rich one does not saturate at the same experiment count.
+
+**A label never seen before is a fact even when nothing was reached.** An empty
+scan does not mean the target is dead; it means the surface you assumed is not
+the surface that is there, and re-classifying it is progress. `other` and `local`
+are excluded, because an unlabelled surface is not a discovery.
+
+**Only a RECORDED row opens the gate, never an observed one.** The harness
+projects observation rows from the log automatically. They say what was found,
+and an inventory that only lists what was found cannot say whether enumeration is
+finished -- which is the whole point. The gate waits for `unexplored`, which only
+the agent can fill.
+
+## The map and the channel
+
+**A reachability fact without a vantage is not a fact.** "10.0.5.7:445 answered"
+is a statement about a RELATION -- reachable from here, over this route, at this
+time. Recording it as a fact about the world is what makes it silently wrong
+after a pivot. Nothing is deleted when the vantage moves; what the move demands
+is re-enumeration.
+
+**A merge must move the effort, or the next decision is wrong by a factor of
+two.** Coverage, per-asset spend, reachability edges and trust edges are all
+keyed on the asset id, and `map.identify` re-keys every one of them. A merge that
+only joins the addresses halves the recorded effort.
+
+**A strong identifier that CHANGED is a SPLIT, never an update.** DHCP reuse and
+a rebuilt host are the cases, and nothing errors: the old facts are simply wrong
+now. The old asset keeps its observations and is marked superseded, because
+deleting them would rewrite history. The new one starts with zero effort.
+
+**A different host key for the same NAME is never a merge.** A proxy, a load
+balancer, or somebody else's host. The naive reading is "the key rotated", and
+acting on it merges two machines into one.
+
+**`verdicts.fingerprint()` normalises every IPv4 literal to `IP`.** That was an
+accident of writing a repeat detector and it is the one place in the harness
+where an address was already treated as incidental. The asset layer is the
+deliberate version of the same idea; do not "fix" the fingerprint to include the
+address.
+
+**penelope's address is bound at connection time, and the shell's is not.**
+`penelope.py:2122` reads it from the socket. A target's shell output is
+attacker-controlled text relative to us, and a compromised host can lie about
+where it is -- so a channel's address comes from the socket and never from a
+prompt.
+
+**A command through a channel is scope-checked against the CHANNEL.** The command
+text says nothing about where it lands. `ext/redcat.ts` puts the channel's own
+address in front of the scope gate, because the gate reads text for the hosts it
+names and that is the cheapest correct place to put the fact.
+
+**A resolution emits a normalised FACT, not text.** `/proc/net/tcp` is
+hexadecimal -- `0100007F:1F90` is 127.0.0.1:8080, little-endian per octet -- and
+no regex written for `LISTEN` will ever match it. The harness can decode it
+because it knows which resolution it ran.
+
+**`ss` and `netstat` put the local address in different columns.** ss is fifth
+(Netid State Recv-Q Send-Q Local) and netstat is fourth (Proto Recv-Q Send-Q
+Local Foreign State). A pattern loose enough to take both ran off the end of a
+netstat row and read the PEER port, so every socket came back on port 0. Parse by
+column, and tell the two apart by the state keyword.
+
+**"Nothing here can answer that" is a fact about the asset.** Inconclusive with
+the missing capability NAMED, which is exactly what parking a hypothesis needs. A
+distroless container is not a dead end; it is a described one.
+
+## The critic, the objective and the loop
+
+**A critic that cannot be reached is not a critic that found nothing.** Three
+consecutive failed calls set `state.unreviewed`, which prints at the TOP of the
+report, and optionally halt the run. redcat5's critic died on a 401 and the run
+continued unreviewed for ~45 minutes; 282 unexamined wins reached the report with
+nothing having argued against them.
+
+**An unreadable answer is UNREADABLE, never AGREE.** Failing closed means a critic
+that did not say yes did not say yes.
+
+**The TIMER fires the critic; the signals only choose what it reads.** A
+signal-based trigger only fires for a signal somebody modelled, and the way this
+work dies is the agent not knowing it is stuck -- one hypothesis took 146 calls
+while every counter looked healthy, because the commands differed each time.
+
+**A quiet tick reviews a RESULT, not effort.** All four stuck signals measure
+effort, so without `claim_review_every` nothing ever asks whether a recorded
+success was true.
+
+**`answer_critic` is in `HARNESS_TOOLS`.** The action that closes the debate is
+never the one it blocks. Third time this rule has had to be written down in this
+file.
+
+**`access` is PROVEN, never grepped.** It was a substring match over the world
+model, so "no root on web01" satisfied a requirement for "root on web01" -- the
+negation was inside the match. It now needs a confirmed hypothesis or a held
+session naming that principal on that asset.
+
+**An objective nobody merged is an objective nobody has.** redcat5 wrote an
+`[objective]` block into the engagement file and never merged it into the frozen
+config, so the agent and the launcher's stop condition read different objectives
+and `require`, `require_access` and `min_findings` were silently discarded.
+
+**A context overflow, a failed model call and a usage limit end a SESSION, not the
+engagement.** pi compacts the first by itself, the router has already moved to the
+fallback on the second, and the third is a WAIT -- spending a restart on a usage
+limit is how a budget gets burned on nothing.
+
+**The outer loop refuses to amplify a run that does not write its memory.** The
+generation before last restarted sixty times and remembered nothing each time,
+which is sixty first attempts. A loop over that is a waste amplifier.
+
+**The harness's own tools are not experiments.** Measured live: `answer_critic`
+was classified `inconclusive / ran-clean`, counted against the ceiling, and
+landed in surface `other` -- which is SUBTRACTED before complexity is scored, so
+recording the board shrank the budget for working the target. `classify` now
+treats `HARNESS_TOOLS` like `LOCAL_TOOLS`: `noise / local-io`, surface `local`.
+Same defect `isResearch` fixed for a knowledge-base lookup, on the other side.
+
+**The critic must not tick on its own answer.** Measured live: answering the critic
+is itself a tool result, so it triggered the next review immediately. A review of
+the act of answering a review is a loop, and `every_s = 0` is where it shows.
+
+**Node strips TypeScript by FILE EXTENSION.** `bin/redcat` with type annotations
+and no `.ts` suffix is a `SyntaxError: Unexpected token ':'`. The launcher is
+`bin/redcat.ts` and `bin/redcat` is a two-line `sh` shim; that is the whole reason
+for the two files.
+
+## Egress, the proxy, and the capabilities
+
+**`server.close()` waits for every live connection, and keep-alive connections do
+not end.** The proxy's first close never resolved: the run would hang at the end
+holding sockets to the client's network, which is the one state a finished
+engagement must not be in. `closeAllConnections()` plus destroying what we track.
+
+**Record when the EVIDENCE exists, not when the socket closes.** Same cause: with
+keep-alive the upstream never ends, so the first version forwarded correctly and
+recorded NOTHING. It records once the response head is complete.
+
+**A proxy rewrites the request-target.** A proxy receives absolute form (`GET
+http://host/path`) and an origin server expects origin form. Forwarding absolute
+form works against anything compliant and some servers route differently on it --
+and the captured evidence then does not look like what the target received, which
+is the only thing that makes it evidence.
+
+**The never-list is evaluated before the allow list, and no allow list reaches
+it.** ARTEX's SECURITY.md records the shape of the failure: "when a task has no
+allow-list, there is no allow rule to apply". `169.254.169.254` is the sharpest
+member -- one request returns the credentials of the machine the HARNESS runs on.
+
+**100.64/8 is on the never-list, and it is the first non-loopback interface on a
+machine running tailscale.** A test that picks "the first non-internal IPv4" picks
+it and then asserts that the never-list is broken.
+
+**A raw-socket scan cannot be proxied, and proxychains does not fix it.** `-sS`
+builds its own packets. Refusing is the only honest answer: letting it run means
+the packets left from this host's own address while the report says otherwise.
+
+**`penelope` without `HOME` writes a client's session logs into the operator's
+home, and `sudo penelope` ignores `HOME` entirely.** `bgshell.prepare` prepends
+the relocation and refuses to be silent about the sudo case.
+
+**A tmux session name with a dot cannot be killed.** tmux reads it as
+`session.window`. Sessions are addressed by an id from `provider.sessionId`,
+which has no dots in it.
+
+**pi has no sub-agent API.** `ctx.newSession` and `ctx.fork` REPLACE the current
+session and are documented as safe only in user-initiated commands. A sub-agent
+here is `modelRegistry.complete()` with its own message list and its own tool
+declarations, and `src/subagent.ts` owns the loop.
+
+**Node strips TypeScript by FILE EXTENSION.** `bin/redcat` with type annotations
+and no `.ts` suffix is `SyntaxError: Unexpected token ':'`. The launcher is
+`bin/redcat.ts` and `bin/redcat` is a two-line `sh` shim.
+
+**Regex alternation is ORDERED.** `(s3|s3api)\s` matched `s3` first and then
+demanded a space that was not there, so every `s3api` command fell through. The
+longer alternative goes first.
+
+**A TOML literal string passes backslashes through.** A pattern written into
+`config/surfaces.toml` with `\\s` is a literal backslash followed by `s` in the
+compiled RegExp, and it matches nothing. Single backslash in that file.
 
 ## Classification
 

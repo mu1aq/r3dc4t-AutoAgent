@@ -16,6 +16,9 @@
  * Order is priority and the first non-ALLOW verdict wins, so each stage is its
  * own function and the rule you are reading is the whole rule.
  */
+import * as classify from "./classify.ts";
+import * as cloud from "./cloud.ts";
+import * as inv from "./inventory.ts";
 import type { State } from "./state.ts";
 import {
   ALLOW, BLOCK, WARN, clearsABrake, effectiveGuard, fingerprint, msg,
@@ -24,24 +27,36 @@ import {
 
 export type Decision = [Verdict, string];
 
+/** Where the run is, for the stages that read the surface rules or the inventory
+ * on disk. Optional: a caller that does not supply it gets every stage that needs
+ * only state, and the inventory gate stays open. */
+export interface Pctx {
+  root: string;
+  rundir: string;
+}
+
 type Stage = (
   tool: string, cmd: string, cfg: any, st: State, g: any, sf: any, mode: string,
+  px?: Pctx,
 ) => Decision;
 
 export const STAGES = [
-  "ceiling", "hypothesis", "escape", "frozen", "repeats", "rate", "serial",
-  "untestable", "memory",
+  "ceiling", "hypothesis", "escape", "frozen", "repeats", "rate", "spend",
+  "inventory", "serial", "untestable", "memory",
 ] as const;
 
 /** -> [verdict, message]. Never throws: any bookkeeping error is ALLOW. */
-export function pace(tool: string, cmd: string, cfg: any, st: State, g: any, sf?: any): Decision {
+export function pace(
+  tool: string, cmd: string, cfg: any, st: State, g: any, sf?: any, px?: Pctx,
+): Decision {
   const safety = sf ?? cfg?.safety ?? {};
   try {
     const mode = effectiveGuard(cfg, st);
     for (const stage of [
-      ceiling, hypothesis, escape, frozen, repeats, rate, serial, untestable, memory,
+      ceiling, hypothesis, escape, frozen, repeats, rate, spend, inventory,
+      serial, untestable, memory,
     ] as Stage[]) {
-      const [v, m] = stage(tool, cmd, cfg, st, g, safety, mode);
+      const [v, m] = stage(tool, cmd, cfg, st, g, safety, mode, px);
       if (v !== ALLOW) return [v, m];
     }
   } catch (e) {
@@ -185,35 +200,150 @@ const repeats: Stage = (tool, cmd, _cfg, st, g, _sf, mode) => {
   return ok;
 };
 
-const rate: Stage = (_tool, _cmd, _cfg, st, g, sf, mode) => {
-  const b = st.burst ?? {};
+/** Rate and burst, counted PER ASSET.
+ *
+ * It was one global bucket with a single `target` field, which on a network is
+ * wrong in both directions: it throttled a ten-host sweep as if every request
+ * went to one host, and it missed ten times the load on one host arriving from
+ * ten workers. A client agrees to a pace per service, not to a total.
+ */
+const rate: Stage = (tool, cmd, _cfg, st, g, sf, mode, px) => {
   const window = Number(g.burst_window_s ?? 60);
-  const isFresh = Date.now() / 1000 - Number(b.window_start ?? 0) < window;
-  if (!isFresh) return ok;
+  const now = Date.now() / 1000;
+  const target = px ? classify.targetKey(cmd) : "";
+  // No resolvable target: nothing to pace against. The scope gate has already
+  // decided whether a command with no destination may run at all.
+  if (!target) return ok;
+  const b = (st.burst ?? {})[target] ?? {};
+  if (now - Number(b.window_start ?? 0) >= window) return ok;
   const n = Number(b.count ?? 0);
   const rl = Number(sf.rate_limit_per_min ?? 0);
   if (rl && n >= rl) {
     return [BLOCK, msg(
-      `RATE LIMIT: ${n} requests to ${b.target ?? "?"} in under ${window}s, ` +
-        `and this engagement caps it at ${rl}/min.`,
+      `RATE LIMIT: ${n} requests to ${target} in under ${window}s, ` +
+        `and this engagement caps it at ${rl}/min per asset.`,
       "Wait for the window, or reduce concurrency. A client agreed to a pace as",
       "well as a scope.",
     )];
   }
   if (n >= Number(g.burst_hard ?? 60)) {
     return [BLOCK, msg(
-      `${n} requests to one endpoint in under ${window}s — self-DoS guard.`,
+      `${n} requests to ${target} in under ${window}s — self-DoS guard.`,
       "Slow down or change vector; you may be rate-limited already, which makes",
       "every result INCONCLUSIVE and your conclusions worthless.",
     )];
   }
   if (n >= Number(g.burst_max ?? 25) && mode !== "off") {
     return [WARN,
-      `[burst] ${n} requests to ${b.target ?? "?"} in this window. If you are being ` +
+      `[burst] ${n} requests to ${target} in this window. If you are being ` +
       `throttled, every result collected now is INCONCLUSIVE — including the ones ` +
       `you already recorded.`];
   }
   return ok;
+};
+
+/** Count one request against an asset's bucket. Called where the request is
+ * known to have been made, which is the result handler. */
+export function countBurst(st: State, target: string, windowSeconds: number): void {
+  if (!target) return;
+  const now = Date.now() / 1000;
+  const buckets = (st.burst ??= {});
+  const b = (buckets[target] ??= {});
+  if (now - Number(b.window_start ?? 0) >= windowSeconds) {
+    b.window_start = now;
+    b.count = 1;
+  } else {
+    b.count = Number(b.count ?? 0) + 1;
+  }
+}
+
+
+/** What the enumeration is BILLING the client.
+ *
+ * The burst counter measures requests and knows nothing about money. A broad
+ * CloudWatch, Config or Athena query bills per byte scanned, so "we enumerated
+ * thoroughly" can arrive as an invoice -- and an invoice is a thing a client
+ * notices even when the engagement went well.
+ *
+ * Relative units, not money: the real price depends on a tenancy nobody here can
+ * see. What the number is for is a THRESHOLD and a line in the report.
+ */
+const spend: Stage = (_tool, cmd, cfg, st, _g, _sf, mode) => {
+  if (!cmd || mode === "off") return ok;
+  const c = cloud.cost(cmd);
+  if (c.weight === 0) return ok;
+  const spent = Number(st.cloud_spend ?? 0);
+  const cap = Number(cfg.budget?.cloud_spend_cap ?? 400);
+  if (spent + c.weight > cap) {
+    return [BLOCK, msg(
+      `BILLED QUERY over the engagement's cost budget (${spent}/${cap} units, ` +
+        `this one is ${c.weight}).`,
+      `  ${cmd.slice(0, 160)}`,
+      ...c.why.map((w) => `  ${w}`),
+      "This is the client's money, and an invoice is a thing they notice even when",
+      "the engagement went well. Narrow the query — a time range, a log group, a",
+      "prefix — or say in your blocker that the answer needs a budget the operator",
+      "has to agree to.",
+    )];
+  }
+  if (spent > 0 && spent + c.weight > cap / 2) {
+    return [WARN, msg(
+      `[cost] ${spent + c.weight}/${cap} units of billed queries on this engagement.`,
+      ...c.why.map((w) => `  ${w}`),
+      "Thorough enumeration is right; a thorough enumeration that arrives as an",
+      "invoice is a different conversation with the client.",
+    )];
+  }
+  return ok;
+};
+
+/** Know the asset before you attack it.
+ *
+ * The loop says "enumerate maximally before you commit" and nothing enforced it;
+ * premature commitment is the usual reason a solvable target stalls, and a hard
+ * target specifically walls you in the place you did not think to look.
+ *
+ * Keyed on SATURATION, never on a count. "Enumerate for N calls before attacking"
+ * is the arbitrary threshold this project exists to avoid: wrong on a single web
+ * host and wrong on a five-hop forest, in opposite directions. While new facts are
+ * still arriving per experiment, enumeration is not finished -- and on a target
+ * that genuinely yields little the facts stop early, so the gate opens early,
+ * which is correct.
+ *
+ * Here and never in decide.ts: there is no safe way for a brake to be CERTAIN
+ * that enumeration is incomplete, so this must fail open. Two ways out, and both
+ * are actions no brake blocks: record what is still unexplored about the asset, or
+ * keep enumerating until nothing new arrives.
+ */
+const inventory: Stage = (tool, cmd, cfg, st, _g, _sf, mode, px) => {
+  if (!px || !cmd || mode === "off") return ok;
+  if ((cfg.budget?.inventory_gate ?? true) === false) return ok;
+  if (clearsABrake(tool, cmd)) return ok;
+  const labels = classify.surfaces(cmd, px.root, tool);
+  // Only an ATTACK is braked. An action whose labels name no tactic counts as an
+  // observation, which is the fail-open reading.
+  if (classify.tactic(labels, px.root) !== "attack") return ok;
+  const window = Number(cfg.budget?.saturation_window ?? 6);
+  if (inv.saturated(st, window)) return ok;
+  const asset = classify.targetKey(cmd) || "unknown";
+  if (inv.explored(st, asset)) return ok;
+  const left = inv.unexplored(px.rundir, st, asset);
+  const seen = (st.facts?.window ?? []).length;
+  const m = msg(
+    `ENUMERATION HAS NOT SATURATED and this is an attack on ${asset}.`,
+    `  ${cmd.slice(0, 160)}`,
+    `New facts are still arriving: ${(st.facts?.window ?? []).join("") || "(nothing recorded yet)"}` +
+      ` over the last ${seen} experiment${seen === 1 ? "" : "s"}.`,
+    ...(left.length > 0
+      ? ["Not followed up yet:", ...left.map((u) => `  - ${u}`)]
+      : ["Nothing is recorded about this asset at all."]),
+    "Most of what you need to chain is already sitting in a thorough enumeration;",
+    "the work is COMBINING it, and you cannot combine what you never collected.",
+    "Two ways past this, and neither is ever blocked: keep enumerating until nothing",
+    `new arrives, or call the inventory tool for ${asset} — what it can DO, what you`,
+    "already hold that touches it, and what you have NOT looked at.",
+  );
+  return [mode === "block" ? BLOCK : WARN, m];
 };
 
 /** Several hypotheses live, and all the recent effort on one of them.

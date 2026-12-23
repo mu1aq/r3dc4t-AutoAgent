@@ -385,26 +385,39 @@ have the half this plan thinks is the point.**
                            AT DIAL TIME. Only rows with
                            `approved_by_operator = true` grant egress.
 
-                           That last detail closes something our design cannot:
-                           we read the TEXT of a command to find its
+                           That last detail closed something our design could
+                           not: we read the TEXT of a command to find its
                            destination, so a name that resolves somewhere else
-                           at dial time is invisible to us. They check the
-                           connection. This is our Phase 15, last on the list,
-                           shipping there.
+                           at dial time was invisible to us. They check the
+                           connection. TAKEN -- src/proxy.ts resolves at dial
+                           time and checks EVERY address a name answers with,
+                           because a name with four A records reaches any of
+                           them. It was Phase 15, last on the list, and that
+                           ranking was wrong.
 
   EVIDENCE AS CAPTURE      a recording MITM proxy with a generated CA captures
                            Bash and HTTP tool traffic, and a finding is
                            `verified` only when a bound proof/response and
                            verbatim evidence quotes support it. Evidence
-                           snapshots survive traffic pruning. Our equivalent is
-                           a convention -- a finding needs evidence event ids --
-                           and it is not ported yet.
+                           snapshots survive traffic pruning. TAKEN, and the
+                           same process does both jobs for the reason that makes
+                           them one component. One difference on purpose: no
+                           generated CA and no TLS interception. A CONNECT
+                           tunnel is recorded AS a tunnel, with its destination
+                           and its size, because a CA on the attack host and a
+                           man in the middle of the client's traffic is a larger
+                           thing to own than the plaintext is worth.
 
   AN OPERATOR CHANNEL      `ask_operator` and a sidequestion package that
                            SUSPENDS an intent until a human answers; steering is
                            queued and drained by a PreToolUse hook before the
-                           next tool call. Mid-run, our only operator channel is
-                           HALT.
+                           next tool call. OURS IS BUILT NOW (ext/egress.ts) and
+                           uses the SAME halt the kill switch uses, so there is
+                           one mechanism and one place to look: the question goes
+                           in OPERATOR-QUESTION.md, the run halts, and the answer
+                           is read on resume. The brakes could block and warn and
+                           could not ask, so a run that needed a decision either
+                           guessed or stopped.
 
   A COVERAGE LEDGER        tested/untested per asset, on an asset graph shared
                            across tasks. That is our Phase 4, built.
@@ -450,7 +463,12 @@ have the half this plan thinks is the point.**
                            connect only, with no -sV, -sC or -O; Active
                            Directory and cloud accounts are absent from the
                            repo. It is a web-first system. Our bar names AD,
-                           cloud, busybox and embedded -- unbuilt, but named.
+                           cloud, busybox and embedded, and all four are now
+                           BUILT in the data model -- AD and busybox through the
+                           dialect and intent layers, cloud through src/cloud.ts,
+                           embedded through the same "nothing here can answer
+                           that is a FACT" path. None of the four has met a real
+                           one.
 ```
 
 ## Where it confirms a worry of ours
@@ -474,33 +492,51 @@ admits the same shapes:
   per-client-deletable requirement is open there too.
 ```
 
+Two of those three are CLOSED here now, and in the direction their SECURITY.md
+points. `egress.NEVER` is evaluated before any allow list and no allow list
+reaches it, so "no allow-list means no allow rule to apply" cannot happen; and
+`decide()` blocks a read of another engagement's run directory, so two clients on
+one machine cannot see each other. The third -- a browser runtime -- we do not have
+at all, which is not a defence so much as a smaller attack surface.
+
 A December 2026 review calls ARTEX a research-grade proof of concept. redcat6 has
-never met a target. Neither of these is a product yet, and the comparison is
-between two plans more than between two products.
+never met a target. Neither of these is a product yet.
 
 ## What to take from it
 
 
+All four of these were taken, and the argument for the first two was right: they
+are one component and they answered three open items at once.
+
 ```
-  1  SPECIFY EGRESS AS THEY BUILT IT, AND MOVE IT UP. Deny before allow, a
-     never-list, and DNS resolved AT DIAL TIME. A text-reading scope gate cannot
-     see a name that resolves elsewhere when the socket opens, so this is not
-     only an OPSEC control -- it closes a correctness hole in the control we
-     already rely on most.
+  1  SPECIFY EGRESS AS THEY BUILT IT, AND MOVE IT UP.  TAKEN -- src/egress.ts.
+     Deny before allow, a never-list, and DNS resolved AT DIAL TIME. A
+     text-reading scope gate cannot see a name that resolves elsewhere when the
+     socket opens, so this is not only an OPSEC control -- it closes a correctness
+     hole in the control we already rely on most.
 
-  2  CAPTURE THE TRAFFIC. A recording proxy makes "a finding needs evidence"
-     mechanical instead of a convention, and it is the same component as (1).
-     One proxy, two jobs.
+  2  CAPTURE THE TRAFFIC.  TAKEN -- src/proxy.ts, the SAME process as (1), for
+     the reason that makes them one component: the place that decides whether a
+     packet may leave is the place that sees the packet. "A finding needs
+     evidence" is mechanical now rather than a convention.
+     NOT taken: a generated CA and TLS interception. A CONNECT tunnel is recorded
+     as a tunnel, with its destination and size, because a CA on the attack host
+     and a man in the middle of the client's traffic is a larger thing to own
+     than the plaintext is worth.
 
-  3  AN OPERATOR QUESTION THAT SUSPENDS. A run that can ASK rather than guess or
-     stop. Our brakes can block and can warn; they cannot ask.
+  3  AN OPERATOR QUESTION THAT SUSPENDS.  TAKEN -- ask_operator, using the SAME
+     halt the kill switch uses so there is one mechanism and one place to look.
+     The brakes could block and warn and could not ask, so a run that needed a
+     decision either guessed or stopped.
 
-  4  CONTAINMENT. Non-root worker, read-only filesystem, no capabilities, a
-     per-task network. This is also what the Claude containment guidance asks
-     for, and it is the gap between "runs on my Kali box" and "a firm can run it".
+  4  CONTAINMENT.  TAKEN -- deploy/. Non-root worker, read-only filesystem, no
+     capabilities, a per-task network. Also what the Claude containment guidance
+     asks for, and the gap between "runs on my Kali box" and "a firm can run it".
+     NOT verified: the image has never been built.
 ```
 
-The first two are one component and they answer three of our open items at once:
-egress, evidence binding, and the scope hole we cannot close by reading text.
-That is a stronger argument for building them early than their position on the
-checklist implies.
+What that leaves is the thing neither project has. A December 2026 review calls
+ARTEX a research-grade proof of concept; redcat6 has never met a target. The
+comparison is still between two plans more than between two products, and the
+mechanisms taken from this document do not change that — they only mean the plan
+is now written in code rather than in a checklist.

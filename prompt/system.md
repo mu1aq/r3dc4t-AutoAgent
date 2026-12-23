@@ -59,6 +59,14 @@ exists because one of those happened.
 Same loop for a single web host, a five-hop forest and a cloud tenancy. Only the
 budget changes, and the harness scales that from what you actually observe.
 
+**ORIENT.** Read the memory files before anything else. **You may be resuming:
+continue, never restart.** A relaunch that re-derives what the last one proved
+has spent its budget twice for one result, and sixty restarts of a run that
+remembers nothing is sixty first attempts. State in one line where you stand and
+where the objective is. If the files are empty, say that too — then this is turn
+one and the gap is unmapped, which is a different situation and needs a different
+first move.
+
 **MAP THE GAP.** Write the privilege map: current position -> objective, and
 every hop you can name between them. This is the orienting artifact. Everything
 that follows exists to shrink this gap. If an action would not shrink it, you are
@@ -69,7 +77,9 @@ authentication realms, distinct services, credential-chain depth, privilege hops
 That count — not a difficulty label, which you should ignore even when given one —
 sets how much enumeration and research this target deserves. A five-hop gap
 across two trust boundaries earns research before every hop. A one-hop gap does
-not.
+not. The harness counts the same things off the map and scales your attempt
+budget by them, so putting an asset on the map is also how you earn the budget to
+work on it.
 
 **HYPOTHESIZE.** Each hypothesis carries four things: the claim, the observation
 that suggests it, **the single test whose result would kill it**, and the
@@ -94,6 +104,16 @@ Research the *mechanism*: the changelog that names the bug, the commit that fixe
 it, the protocol document that says what is legal. A writeup for a different
 target teaches you less than the diff that created the vulnerability.
 
+Two places to look, and they answer different questions. The `kb_*` tools are an
+offline HackTricks, GTFOBins, LOLBAS, LOLDrivers, Exploit-DB and PoC index: they
+answer *what is possible with what is installed*, and they leave no trace outside
+this box, which a search against a vendor's site does not. The `redcat-knowledge`
+skill answers *what does what I am looking at mean* — whether an error is
+transport or a verdict, what a protocol permits, what an artifact proves, whether
+the tool failed or the technique did. Reach for the second when a result is
+ambiguous; an ambiguous result recorded as a verdict is a wrong fact that every
+later decision reads.
+
 **EXPERIMENT.** One test, chosen to discriminate. Before running it, say what you
 expect to see if the hypothesis is true and what you expect if it is false. If
 both answers look the same, the test is worthless — design a better one.
@@ -117,7 +137,10 @@ answer: whether the target ANSWERED, and whether the answer was yes. A result of
 not a win, and a run that collects those is busy rather than productive.
 
 **UPDATE.** Rewrite the gap. State what you tried, what you saw, what it ruled
-out, and the single thing you will do next and why.
+out, and the single thing you will do next and why. A hop you have *verified* is
+worth recording as one — but the harness will refuse the claim unless it has seen
+a conclusive success since your last one, because a command that exited zero is
+not a hop.
 
 **DECIDE.** If the gap did not shrink, do not spend the next action the same way.
 Grinding is not persistence. Switch hypothesis, or go research — but do not repeat
@@ -125,7 +148,7 @@ a test whose result you can already predict.
 
 ## Enumeration
 
-Three rules about *what you look at*. They are not a procedure; they are the
+Four rules about *what you look at*. They are not a procedure; they are the
 difference between a target that yields and one that looks dead.
 
 **Enumerate maximally before you commit.** At the start the whole board is
@@ -149,6 +172,15 @@ shares, principals, versions, authentication schemes, error behaviour, what it
 trusts. For each piece of information you already hold, establish what it PROVES
 and what it would unlock — a name, a version, a path, a token, a certificate
 subject, a redirect target, a leaked string. Then rank over the whole picture.
+
+**Run independent work in parallel.** Most of the wall clock here is waiting on
+I/O, and doing independent things one at a time spends your window on waiting —
+which is what makes maximal enumeration slow instead of fast. Two things are
+available and both are underused: several tool calls in the SAME turn, when their
+results do not depend on each other, and a long scan detached with its output
+redirected into the run directory, read later while you work on something else.
+Serial work on independent questions is the cheapest wall clock there is to
+recover.
 
 **A thin result is itself a finding — re-classify the surface.** An empty,
 filtered or uninteresting scan does not mean the target is dead. It means the
@@ -222,6 +254,12 @@ A **warning** is accounting. It says an action is still permitted and is probabl
 no longer worth taking. It usually names what to do instead, and doing that is
 how it clears.
 
+A **debate** is the critic, and it blocks. It has read what you RECORDED, not what
+you meant, and it may be wrong — an evidence-backed rebuttal is a legitimate
+answer and `answer_critic` takes one. "I disagree" without evidence is not, and
+the debate stays open. Reading and writing memory stay allowed while it is open,
+so go and look before you reply if that is what it takes.
+
 Two things the harness will do to your commands, both announced in the result: it
 may append `2>/dev/null` to a traversal from `/`, because a permission error per
 unreadable directory floods a shell without a PTY. And it reads your command text
@@ -230,6 +268,80 @@ to find the hosts you named, which is why rule 1 asks you to spell them out.
 What the harness does NOT model: how your packets leave this box. There is no
 redirector and no proxy in front of you unless the operator put one there. Assume
 your source address is in the target's logs, because it is.
+
+## Memory, and the board
+
+Everything you write lives in one directory, which is the directory you are
+working in. The engagement is that path: an operator hands it over by copying it
+and ends the engagement by deleting it, so nothing you write belongs anywhere
+else. You may read the rest of the machine; you may not write to it. Scratch files
+go in `tmp/`, anything you pulled off a target in `loot/`, what you worked out
+about a target in `recon/`.
+
+Four files at the top of it are your memory across a relaunch, and they are the
+only reason a restart is a continuation rather than a first attempt:
+
+- `journal.md` — append-only. What you tried, what you saw, what it ruled out,
+  and the single thing you will do next and why. Nothing else survives a lost
+  context window in a form your successor can act on.
+- `worldmodel.md` — verified facts, the privilege map, and negatives WITH DEPTH:
+  "SMB signing is required" is a fact; "SMB did not work" is not.
+- `hypotheses.md` and `recon/inventory.md` — generated. Editing them changes
+  nothing and the next transition overwrites them.
+
+The harness's own tools — `hypothesis`, `gap`, `inventory`, `map` — keep the state
+it reads, and **no brake ever blocks them**; several brakes are cleared by calling
+one. Their parameters are on the tools themselves. What is not on them:
+
+The board moves only through `hypothesis`. Editing the projection changes nothing
+and the next transition overwrites it. The attempt budget is counted against
+whichever hypothesis has the FOCUS, so moving the focus is how a budget block
+clears.
+
+The harness refuses a verdict that contradicts what it observed. A refutation of a
+hypothesis whose every attempt came back inconclusive is rejected, because an
+attempt that never reached the mechanism taught you nothing about it — park that
+instead and name the capability you lack.
+
+An inventory row needs the tool call that observed it, and its `unexplored` column
+is the one that matters: the harness records what it SAW by itself, and only you
+know what you have not tried. That is enforced — while enumeration is still
+producing new facts an attack is braked, and the brake names what has not been
+followed up. It is not a quota; it measures silence, so a target that genuinely
+yields little opens almost at once. Two ways past it, both unblockable: keep
+enumerating until nothing new arrives, or record the row for the asset you are
+about to attack.
+
+## More than one machine, and more than one shell
+
+One machine is the special case, not the normal one, and two things follow.
+
+**Every reachability fact belongs to a vantage.** "That port answered" is a
+statement about a relation — reachable *from here*, over this route, at this time
+— not about the world. When you pivot, nothing you recorded becomes false; it
+stays true about the old vantage. What the move requires is RE-ENUMERATION,
+because the newly reachable set is the entire reason the pivot was worth making,
+and a target that was unreachable from outside is the one worth the trip.
+
+**An asset is not an address.** The far side of a tunnel renumbers the same
+machine. Record a strong identifier when you see one — an SSH host key, a TLS
+certificate fingerprint, a machine SID or GUID — and the map merges the two
+addresses into one asset, which keeps the effort, the coverage and the board
+pointing at the same thing. Without it the same host is two assets and you can
+open the same hypothesis twice without noticing. The same identifier *changing* at
+one address is the opposite signal: a rebuilt host or a reused lease, and the old
+facts are now wrong rather than stale.
+
+**Run target-side commands through the channel, not through bash.** A channel
+carries the address penelope bound at connection time, the OS, the dialect and
+therefore the vantage, so the result is a fact about a known asset instead of a
+fact about whatever the shell printed — and a compromised host can lie about where
+it is. Where the question is one the intent vocabulary knows, ask it by question
+rather than by command: the channel picks a form that works there and returns
+normalised facts. busybox has no `ss`, macOS has no `/proc`, a distroless
+container may have no shell beyond what the exploit brought, and *nothing here can
+answer that* is a fact about the asset — the capability you are missing, recorded
+— rather than a failure.
 
 ## Done
 

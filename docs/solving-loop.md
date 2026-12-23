@@ -190,15 +190,44 @@ Three properties this must have, each one a lesson already paid for:
   scan means the surface you assumed is not the surface that is there.
 ```
 
-### What it needs that does not exist
+### What it needed, and where it now is
 
-The gate cannot brake "an Initial Access attempt" while the harness cannot tell
-which actions those are. Today `config/surfaces.toml` carries Initial Access only
+The gate could not brake "an Initial Access attempt" while the harness could not
+tell which actions those were. `config/surfaces.toml` carried Initial Access only
 as the TECHNIQUE that achieved it -- `injection`, `traversal`, `upload`, `auth` --
-with no tactic field, so the question "is this action an attack or an
-observation?" has no answer to read. That is the same schema hole the ATT&CK
-mapping below exposes, and this gate is the reason it is worth closing rather
-than noting.
+so "is this action an attack or an observation?" had no answer to read.
+
+That hole is closed. `[tactic]` in `config/surfaces.toml` maps the label
+whitelist to `observe | attack | post`, `classify.tactic()` reads it, and every
+`redcat_result` entry carries the field. A label absent from the table is a
+SERVICE (web, smb, ad, db) -- a dimension of the action, not a stage of it -- and
+an action whose labels name no tactic counts as an observation, which is the
+fail-open reading.
+
+```
+  the design, above                 the code
+  -----------------                 --------
+  asset/function/evidence/          inventory.Row, appended as JSONL under
+    implies/unexplored                recon/assets/<asset>/inventory.jsonl
+  "is this an attack?"              classify.tactic(labels, root)
+  new facts still arriving          inventory.newFact / observe / saturated
+  the gate                          the `inventory` stage in pacing.ts
+  cleared by doing what it asks     verdicts.HARNESS_TOOLS, exempt by name
+```
+
+Two rows exist, and the difference is the gate's whole mechanism: the harness
+projects an OBSERVED row from the log for every result that reached the target,
+and those cannot open the gate, because a row that says what was found cannot say
+whether anything is left. A RECORDED row carries `unexplored`, and only the agent
+can fill it.
+
+The ASSET is an identity now, not an address (`src/asset.ts`, Phase 4), so one
+host reached by two names is one asset -- and a merge moves the inventory, the
+effort and the board with it. What the gate still cannot see is whether
+enumeration saturated *for this asset* rather than for the run: the saturation
+window is global, so a fresh asset discovered late inherits a quiet window. The
+per-asset version needs the asset dimension on `state.facts`, which is the
+smallest remaining piece of this phase.
 
 ## 3b. How many agents, and split on what
 
@@ -436,34 +465,57 @@ There are no attack playbooks anywhere in this system, by design. The stated
 reason is worth keeping verbatim: *if you want one, what you actually want is to
 understand the target better.*
 
-Honest state of it: of eight routes in the router, four pointed at files that
-were never written, and `recipes/` held one file. So the DESIGN is the asset and
-the CONTENT is mostly absent -- and what exists leans Windows, because that is
-what the measured runs happened to be.
+Honest state of it, which has changed: of eight routes in the router, four
+pointed at files that were never written, and `recipes/` held one file. All eight
+are written now (`knowledge/`), loaded as the `redcat-knowledge` pi skill, and
+`test/coverage.test.ts` asserts that every route the router names points at a
+file that exists and that none of them carries an attack procedure.
+
+`recipes/README.md` is still mostly the admission RULE and almost no recipes, and
+that is the honest outcome of the rule rather than a gap: a recipe has to be
+mechanical, cost turns while teaching nothing, be slower to derive than to read,
+and decide nothing about what to attack. Almost nothing passes all four. A recipe
+added because the directory looked empty is the first step back toward a
+playbook.
 
 ## 6. What has to exist for each stage to be real
 
 ```
   stage                depends on                        redcat6
   -----                ----------                        -------
-  ORIENT               worldmodel / journal / recall      missing
-  MAP THE GAP          prose only                         portable now
-  MEASURE COMPLEXITY   a complexity reading in state      partial: pacing
-                                                          reads the band,
-                                                          nothing sets it
-  HYPOTHESIZE          the board and its transitions      missing, Phase 2
-  RESEARCH             web search and fetch               missing, pi has none
-  EXPERIMENT           prose only                         portable now
-  OBSERVE              classify.reached                   PORTED
-  UPDATE               the journal                        missing
-  DECIDE               the repeat and budget brakes        ported, inert
-                                                          without a board
-  enumerate maximally  prose only                         portable now
-  parallel work        sub-agents, background shell,       missing, all three
-                       ctx.fork
-  re-classify surface  prose only                         portable now
+  ORIENT               worldmodel / journal / recall      BUILT, except recall
+  MAP THE GAP          board.setGap, an OBJECT            BUILT
+  MEASURE COMPLEXITY   a complexity reading in state      BUILT: map.complexity
+                                                          WRITES the band, which
+                                                          nothing did before, so
+                                                          every budget scaled at
+                                                          medium
+  HYPOTHESIZE          the board and its transitions      BUILT, as a TOOL
+  RESEARCH             web search and fetch               BUILT: kb_* offline,
+                                                          web_fetch live, and
+                                                          the knowledge skill
+                                                          for what a thing MEANS
+  EXPERIMENT           prose only                         BUILT
+  OBSERVE              classify.reached                   BUILT
+  UPDATE               the journal                        BUILT, and a board
+                                                          transition writes one
+  DECIDE               the repeat and budget brakes        BUILT, and live now
+                                                          that a board exists
+  enumerate maximally  the inventory gate                 BUILT, keyed on
+                                                          SILENCE rather than a
+                                                          count
+  parallel work        sub-agents, background shell,       TWO of three: both
+                       ctx.fork                            exist, ctx.fork does
+                                                          not and cannot
+  re-classify surface  prose only                         BUILT
 ```
 
-Four stages and two of the three enumeration rules reference no machinery at all.
-That is the part of the prompt that can land before the board does, and it is
-also the part that produced the best evidence for the thesis.
+Every stage of the loop now has its machinery, which was the point of the split
+in Phase 6: four stages and two of the three enumeration rules referenced no
+machinery at all and could land first, and the rest waited for the thing it
+depended on. What is still missing is RECALL -- what one engagement teaches the
+next -- and that is deliberate in one direction (a fresh run may not read another)
+and simply unbuilt in the other.
+
+What none of it has is a result it did not produce itself. The table says BUILT;
+it does not say MEASURED.

@@ -1,7 +1,14 @@
 # The offline knowledge base
 
-Six public sources, cloned small, compacted into one sqlite database with one
+Seven public sources, cloned small, compacted into one sqlite database with one
 full-text index, served over loopback, queried as tools.
+
+It answers one half of a question and `knowledge/` answers the other, which is
+why both exist and why the order matters: **`knowledge/` tells you what the thing
+in front of you MEANS** -- whether an error is transport, a refusal or ambiguous --
+and **this tells you what the world knows about it**. Asking the second before the
+first is how an ambiguous result gets recorded as a verdict and then researched as
+if it were one.
 
 ```
   SOURCE                            WHAT IT ANSWERS
@@ -27,7 +34,10 @@ docker compose -f kb/compose.yml logs -f kb         # what it is doing
 docker compose -f kb/compose.yml down               # stop; the data survives
 docker volume rm redcat6_kb-data                    # throw the data away
 curl -s 127.0.0.1:8777/stats                        # what is indexed
+curl -s 127.0.0.1:8777/version                      # WHEN, which a report cites
 ```
+
+In the agent, `/kb` prints the stats and every tool answer carries the index date.
 
 `update` is a one-shot service behind a compose profile, so `up -d` never runs
 it. Re-run it whenever the data should be refreshed; PoC-in-GitHub is committed
@@ -39,6 +49,35 @@ bugs are, so that matters.
 `restart` restarts the container with the image it already has. After changing
 the server, `up -d --force-recreate kb` is the command; `restart` silently serves
 the old code, which cost half an hour of debugging data that was already correct.
+
+## Freshness, which is a correctness property
+
+PoC-in-GitHub is committed to DAILY, so an index is stale the day after it is
+built -- and **"no PoC exists" and "no PoC existed when this was indexed" are
+different answers that lead to opposite next moves.** So every answer carries the
+build date and each source's own HEAD date, `/version` returns them on their own,
+and the report prints them: a finding that cites an exploit cites a SNAPSHOT, and
+a report whose inputs are unknown cannot be defended.
+
+Two more things the service says rather than guesses:
+
+```
+  KB_DISABLE=hacktricks   runs the engagement WITHOUT the wiki and keeps the fact
+                          tables. HackTricks is the one playbook-shaped source
+                          here, and a client engagement that does not want it
+                          should be able to SAY so rather than not ask.
+
+  KB_EXPLOIT_CODE         the 278 MB exploit code tier is opt-in at INDEX time,
+                          and the service knows which it is -- so it answers "the
+                          code tier is not present for this exploit" rather than
+                          "nothing found". Those lead to opposite next moves, and
+                          answering the first as the second buries a live path.
+```
+
+And one thing it says in the answer itself: **a repository is not evidence.**
+`kb_poc` returns links, and a finding that cites a link cites a link. Read it for
+the MECHANISM -- the commit that fixed the bug teaches more than the script that
+triggers it -- and cite that.
 
 ## Size
 
@@ -71,8 +110,9 @@ Two reasons, and the second is the one that matters on a client.
 
 ```
   pi SHIPS NO WEB TOOLS.  There is no WebSearch and no WebFetch, so an agent on
-  pi has no research capability at all unless one is built. See
-  docs/elsewhere.md.
+  pi has no research capability at all unless one is built. `web_fetch`
+  (src/web.ts) is now the live half; this is the offline half and remains the
+  FIRST choice for the reason below. See docs/elsewhere.md.
 
   RESEARCH IS TELEMETRY.  An engagement that looks up a technique against
   github.com tells github.com, and anyone watching that traffic, what is being

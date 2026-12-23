@@ -21,6 +21,35 @@ SRC = os.environ.get("KB_SRC", "/src")
 HOST = os.environ.get("KB_HOST", "0.0.0.0")   # inside the container; compose publishes to 127.0.0.1
 PORT = int(os.environ.get("KB_PORT", "8777"))
 MAX_LIMIT = 50
+# Sources a client engagement may not want. HackTricks is the one playbook-shaped
+# source here, and an engagement that wants the FACT TABLES without the wiki says
+# so with KB_DISABLE=hacktricks rather than by not asking.
+DISABLED = {s.strip().lower() for s in os.environ.get("KB_DISABLE", "").split(",") if s.strip()}
+# The exploit CODE tier is 278 MB and opt-in at INDEX time. The service has to say
+# which it is: "no code was fetched" and "no such exploit" lead to opposite next
+# moves, and answering the first as the second buries a live path.
+CODE_TIER = os.environ.get("KB_EXPLOIT_CODE", "") in ("1", "true", "yes")
+
+
+def freshness() -> dict:
+    """When this index was built, and how current what went into it was.
+
+    PoC-in-GitHub is committed to DAILY, so an index is stale the day after it is
+    built. "No PoC exists" and "no PoC existed when this was indexed" are
+    different answers, so every tool carries this rather than only /stats.
+    """
+    try:
+        m = {r["key"]: r["value"] for r in rows("SELECT key, value FROM meta")}
+        per = {r["source"]: r["head_date"] for r in
+               rows("SELECT source, head_date FROM source_meta")}
+    except sqlite3.Error:
+        return {"built_at": "unknown", "note": "this index predates the freshness record"}
+    out = {"built_at": m.get("built_at", "unknown")}
+    if per:
+        out["source_head_dates"] = per
+    if DISABLED:
+        out["disabled"] = sorted(DISABLED)
+    return out
 
 
 def db() -> sqlite3.Connection:
@@ -56,9 +85,12 @@ def search(p: dict) -> dict:
     if source:
         sql += "AND d.source = ? "
         args.append(source)
+    if DISABLED:
+        sql += "AND d.source NOT IN (%s) " % ",".join("?" * len(DISABLED))
+        args.extend(sorted(DISABLED))
     sql += "ORDER BY bm25(doc_fts) LIMIT ?"
     args.append(limit)
-    return {"query": q, "results": rows(sql, tuple(args))}
+    return {"query": q, "index": freshness(), "results": rows(sql, tuple(args))}
 
 
 def doc(p: dict) -> dict:
@@ -69,6 +101,10 @@ def doc(p: dict) -> dict:
     if not r:
         return {"error": f"no such document: {doc_id}"}
     d = r[0]
+    if d["source"].lower() in DISABLED:
+        return {"error": f"source {d['source']} is disabled for this engagement "
+                         f"(KB_DISABLE). The fact tables are unaffected."}
+    d["index"] = freshness()
     lines = (d.pop("body") or "").split("\n")
     d["total_lines"] = len(lines)
     d["offset"] = offset
@@ -80,9 +116,19 @@ def poc(p: dict) -> dict:
     cve = (p.get("cve") or [""])[0].strip().upper()
     if not cve.startswith("CVE-"):
         return {"error": "cve must look like CVE-2024-1234"}
-    return {"cve": cve, "repos": rows(
-        "SELECT repo, url, stars, pushed, descr FROM poc WHERE cve = ? "
-        "ORDER BY stars DESC LIMIT ?", (cve, MAX_LIMIT))}
+    repos = rows("SELECT repo, url, stars, pushed, descr FROM poc WHERE cve = ? "
+                 "ORDER BY stars DESC LIMIT ?", (cve, MAX_LIMIT))
+    return {
+        "cve": cve,
+        "index": freshness(),
+        # A REPOSITORY IS NOT EVIDENCE. A finding that cites one cites a link; a
+        # finding needs the mechanism -- the commit that fixed the bug teaches
+        # more than the script that triggers it, and a PoC written for a different
+        # build is how a live path gets buried under a false negative.
+        "note": "A repository is not evidence. Read it for the MECHANISM and cite "
+                "the fix commit or the advisory in a finding, never the link.",
+        "repos": repos,
+    }
 
 
 def binary(p: dict) -> dict:
@@ -171,9 +217,15 @@ def exploit(p: dict) -> dict:
         if not full.startswith(os.path.join(SRC, "exploitdb") + os.sep):
             return {"error": "path escapes the source tree"}
         if not os.path.exists(full):
-            return {"error": "exploit code was not fetched. Re-run the update with "
-                             "KB_EXPLOIT_CODE=1 to add the 278 MB of exploit files.",
-                    "id": eid, "path": rel, "description": r[0]["description"]}
+            # Not "nothing found". The entry EXISTS and its code was not fetched,
+            # and those lead to opposite next moves.
+            return {"error": "THE CODE TIER IS NOT PRESENT for this exploit. The "
+                             "entry exists; its file was not fetched. Re-run the "
+                             "update with KB_EXPLOIT_CODE=1 (278 MB). This is not "
+                             "'no such exploit'.",
+                    "code_tier_enabled": CODE_TIER,
+                    "id": eid, "path": rel, "description": r[0]["description"],
+                    "index": freshness()}
         with open(full, "r", encoding="utf-8", errors="replace") as fh:
             body = fh.read(400_000)
         return {"id": eid, "path": rel, "description": r[0]["description"], "code": body}
@@ -211,10 +263,18 @@ def stats(_p: dict) -> dict:
     out["exploit_code_fetched"] = rows(
         "SELECT count(*) AS n FROM exploit WHERE has_code = 1")[0]["n"]
     out["db_bytes"] = os.path.getsize(DB)
+    out["index"] = freshness()
+    out["exploit_code_tier"] = CODE_TIER
     return out
 
 
-ROUTES = {"/search": search, "/doc": doc, "/poc": poc, "/binary": binary,
+def version(_p: dict) -> dict:
+    """What a report cites. A finding that names an exploit or a PoC names a
+    SNAPSHOT, and a report whose inputs are unknown cannot be defended."""
+    return freshness()
+
+
+ROUTES = {"/version": version, "/search": search, "/doc": doc, "/poc": poc, "/binary": binary,
           "/payload": payload, "/driver": driver, "/exploit": exploit,
           "/stats": stats}
 

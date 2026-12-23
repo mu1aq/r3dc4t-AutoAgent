@@ -17,13 +17,28 @@ import csv
 import json
 import re
 import sqlite3
+import subprocess
 import sys
+from datetime import datetime, timezone
 
 import yaml
 from pathlib import Path
 
 SCHEMA = """
 PRAGMA journal_mode=OFF;
+-- When this index was built, and what went into it. PoC-in-GitHub is committed to
+-- DAILY, so an index is stale the day after it is built -- and "no PoC exists" and
+-- "no PoC existed when this was indexed" are different answers that lead to
+-- opposite next moves. A report that cites an exploit cites a SNAPSHOT, and a
+-- report whose inputs are unknown cannot be defended.
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE source_meta(
+  source TEXT PRIMARY KEY,
+  documents INT,
+  -- the newest commit date in the clone, which is the real freshness: the build
+  -- date only says when we fetched, not how current what we fetched was
+  head_date TEXT
+);
 CREATE TABLE doc(
   id TEXT PRIMARY KEY,   -- source:path
   source TEXT NOT NULL,
@@ -324,6 +339,28 @@ def main(src: str, out: str) -> int:
         print(f"-- {name}: {n}")
     con.execute("INSERT INTO doc_fts(rowid,title,body,source) "
                 "SELECT rowid,title,body,source FROM doc")
+    # The freshness record. `head_date` comes from the clone itself where git is
+    # available; the build date is always known.
+    built = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('built_at',?)", (built,))
+    con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema','2')")
+    for name in LOADERS:
+        d = srcdir / name
+        if not d.exists():
+            continue
+        head = ""
+        try:
+            head = subprocess.run(
+                ["git", "-C", str(d), "log", "-1", "--format=%cI"],
+                capture_output=True, text=True, timeout=20,
+            ).stdout.strip()
+        except Exception:
+            head = ""
+        n = con.execute("SELECT count(*) FROM doc WHERE source = ?", (name,)).fetchone()[0]
+        con.execute(
+            "INSERT OR REPLACE INTO source_meta(source,documents,head_date) VALUES(?,?,?)",
+            (name, n, head),
+        )
     con.commit()
     con.execute("VACUUM")
     for row in con.execute("SELECT source, count(*) FROM doc GROUP BY source"):

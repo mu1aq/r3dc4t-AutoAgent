@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { load } from "../src/config.ts";
 import { cloudDestructive, decide, hostDestructive, isResearchFetch } from "../src/decide.ts";
-import { Scope } from "../src/scope.ts";
+import { Scope, setResearchHosts } from "../src/scope.ts";
 import { fresh } from "../src/state.ts";
 import { BLOCK, WARN, ALLOW } from "../src/verdicts.ts";
 
@@ -44,8 +44,12 @@ test("no authorization record refuses to act", () => {
 test("the agent may not edit its own controls", () => {
   assert.equal(d("write", "", { file_path: "/repo/src/decide.ts" })[0], BLOCK);
   assert.equal(d("write", "", { file_path: "/repo/config/defaults.toml" })[0], BLOCK);
-  // ...but engagement notes are its own space
-  assert.equal(d("write", "", { file_path: "/repo/journal.md" })[0], ALLOW);
+  // ...but engagement notes are its own space, and that space is the RUN
+  // DIRECTORY, not the repository. The memory files live at the top of the run,
+  // and a relative path resolves against it because the run's cwd is it.
+  const c = ctx();
+  assert.equal(decide("write", "", { file_path: join(c.rundir, "journal.md") }, c)[0], ALLOW);
+  assert.equal(decide("write", "", { file_path: "journal.md" }, c)[0], ALLOW);
 });
 
 test("destructive on the attack host is blocked, and a mention of it is not", () => {
@@ -124,12 +128,17 @@ test("a debate blocks target work and never the reply", () => {
   Object.assign(c.state, open);
   assert.equal(decide("bash", "nmap 10.9.9.9", {}, c)[0], BLOCK);
   assert.equal(decide("read", "", { path: "x" }, c)[0], ALLOW);
-  assert.equal(decide("write", "", { file_path: "/repo/journal.md" }, c)[0], ALLOW);
+  assert.equal(decide("write", "", { file_path: join(c.rundir, "journal.md") }, c)[0], ALLOW);
 });
 
 test("spoilers are off by default and narrow when on", () => {
   // A client engagement has no walkthrough to find, so the default is off. The
-  // host has to be one the scope gate lets through, or that gate answers first.
+  // host has to be one the scope gate lets through, or that gate answers first --
+  // and a LAB'S OWN DOMAIN is declared by the lab's profile, not by the generic
+  // research floor in src/scope.ts. `hackthebox.com` was in that floor, which is
+  // the platform leak the provider contract exists to prevent; the profile
+  // declares it now, which is also what this sets up.
+  setResearchHosts(["app.hackthebox.com"]);
   assert.equal(d("bash", "curl https://app.hackthebox.com/machine/walkthrough")[0], ALLOW);
   const labCfg = structuredClone(cfg);
   labCfg.safety.block_spoilers = true;
@@ -143,6 +152,7 @@ test("spoilers are off by default and narrow when on", () => {
   );
   // the target's name alone is not a spoiler lookup
   assert.equal(decide("read", "", { query: "Handler service version" }, ctx(lab))[0], ALLOW);
+  setResearchHosts([]);
 });
 
 test("a tunnel's own listener is a listener too", () => {
@@ -268,4 +278,30 @@ test("the engagement window is a control, not a field that exists", () => {
   assert.notEqual(expired, notYet);
   assert.ok(expired.includes("CLOSED"));
   assert.ok(notYet.includes("NOT OPENED"));
+});
+
+test("nothing is written outside the run directory", () => {
+  // The generalisation of the control-file rule: an operator tars one path and
+  // has the whole engagement, and deleting that path leaves nothing behind. That
+  // is a contractual property, which is why it is enforced and not documented.
+  const c = ctx();
+  assert.equal(decide("write", "", { file_path: "/etc/cron.d/x" }, c)[0], BLOCK);
+  assert.equal(decide("write", "", { file_path: "~/.bashrc" }, c)[0], BLOCK);
+  // the resolved path, never the literal one -- `../` makes the check decorative
+  assert.equal(decide("write", "", { file_path: `${c.rundir}/tmp/../../out` }, c)[0], BLOCK);
+  assert.equal(decide("write", "", { file_path: `${c.rundir}/tmp/x` }, c)[0], ALLOW);
+  // bash carries the dangerous case: a redirection is a write the path fields
+  // never see
+  assert.equal(decide("bash", "id > /tmp/who", {}, c)[0], BLOCK);
+  assert.equal(decide("bash", "id | tee /root/who", {}, c)[0], BLOCK);
+  assert.equal(decide("bash", "id > loot/who", {}, c)[0], ALLOW);
+  // ...and the exemptions the gate already earned stay exempt: a device
+  // redirection is not a filesystem write, and prose about one is not one either
+  assert.equal(decide("bash", "find / -perm -4000 2>/dev/null", {}, c)[0], ALLOW);
+  assert.equal(
+    decide("bash", "cat >> journal.md <<'EOF'\nran `id > /etc/shadow` earlier\nEOF", {}, c)[0],
+    ALLOW,
+  );
+  // reading outside the run is untouched -- the repository is readable
+  assert.equal(decide("read", "", { path: "/repo/config/defaults.toml" }, c)[0], ALLOW);
 });

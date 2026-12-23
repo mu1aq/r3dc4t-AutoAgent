@@ -16,11 +16,23 @@ import { existsSync } from "node:fs";
 import { basename as pathBasename, join, resolve } from "node:path";
 import * as describing from "./describing.ts";
 import { parseIPv4, Scope } from "./scope.ts";
+import * as cloud from "./cloud.ts";
+import { inside, otherRuns, writeTargets } from "./rundir.ts";
 import type { State } from "./state.ts";
 import { pace, type Decision } from "./pacing.ts";
-import { ALLOW, BLOCK, DEBATE_SAFE, WARN, msg, reachesNetwork } from "./verdicts.ts";
+import {
+  ALLOW, BLOCK, DEBATE_SAFE, HARNESS_TOOLS, WARN, msg, reachesNetwork,
+} from "./verdicts.ts";
 
 // ── destructive on the ATTACK HOST. Never relaxed by a profile. ─────────────
+//
+// THE ATTACK HOST IS ASSUMED TO BE LINUX. Written down in `dialect.ATTACK_HOST`
+// and repeated here because this is where it bites: these patterns are correct
+// for Linux and for nothing else, and the path comparisons below (the control-file
+// check and the run-directory containment) compare POSIX prefixes, which is
+// decorative against a backslash path, a drive letter, a UNC root or an 8.3 short
+// name. If this harness is ever run from Windows those three things break, and
+// they break SILENTLY.
 // Two patterns, deliberately: dangerous VERBS must appear in command position
 // (line start, after a separator, or after sudo/doas/xargs) so that
 // `grep -r "shutdown" .` is not blocked, while unambiguous DEVICE WRITES are
@@ -109,8 +121,20 @@ export function cloudDestructive(cmd: string): CloudVerdict {
 }
 
 // Destructive against the TARGET: blocked unless the objective allows it (lab boxes).
+//
+// It had Windows forms and no Darwin ones, which is the same one-platform hole
+// the classify rules carried: `diskutil eraseDisk` destroys a volume, and nothing
+// here matched it.
 const TARGET_DESTRUCTIVE = new RegExp([
   String.raw`net\s+user\s+\S+\s+/(delete|del)`,
+  // macOS
+  String.raw`diskutil\s+(erase|reformat|apfs\s+delete)`,
+  String.raw`rm\s+-rf\s+/System/Volumes/Data`,
+  String.raw`launchctl\s+(unload|bootout|disable)\s`,
+  String.raw`spctl\s+--master-disable`,
+  String.raw`csrutil\s+disable`,
+  String.raw`tmutil\s+(delete|disable)`,
+  String.raw`dscl\s+\S+\s+-delete`,
   String.raw`Remove-Item\s+-Recurse\s+-Force\s+[A-Za-z]:\\`,
   String.raw`drop\s+(database|table)\s`,
   String.raw`delete\s+from\s+\w+\s*(;|$)`,
@@ -189,6 +213,10 @@ export interface Ctx {
   targetName?: string;
   tunDev?: string;
   tunIp?: string;
+  /** Scope that can name an ACCOUNT. `Scope` knows hosts and CIDRs, so an
+   * engagement scoped to one AWS account could not say so, and a command against
+   * the wrong account looked identical to one against the right account. */
+  cloudScope?: cloud.CloudScope;
   /** a fresh run: this target is being attempted as if unseen, so another
    * engagement's memory is off limits even though it sits on the same disk. */
   fresh?: boolean;
@@ -332,6 +360,55 @@ export function decide(
           "Derive it yourself.",
         )];
       }
+    }
+  }
+
+  // ── 3b2. and never another ENGAGEMENT's run ──────────────────────────────
+  // Not only a fresh run: more than one engagement on one machine at the same
+  // time is what a FIRM does, and one client's data reaching another client's
+  // report is not a tidiness problem. `--fresh` already proved a run walks into
+  // another run's directory if it can -- 36 KB of the previous run's world model,
+  // one minute in.
+  if (sf.isolate_runs ?? true) {
+    const blob = `${cmd} ${path} ` +
+      ["prompt", "pattern", "glob", "url"].map((k) => String(toolInput?.[k] ?? "")).join(" ");
+    const peers = otherRuns(ctx.rundir, blob);
+    if (peers.length > 0) {
+      return [BLOCK, msg(
+        `ANOTHER ENGAGEMENT'S RUN DIRECTORY: ${peers.join(", ")}`,
+        `  ${cmd.slice(0, 160)}`,
+        "That is a different client's data on the same machine. Reading it would put",
+        "one client's information into another client's engagement, and there is no",
+        "version of that which is acceptable — not for context, not for comparison.",
+        `Everything this engagement may read is under ${ctx.rundir}.`,
+      )];
+    }
+  }
+
+  // ── 3c. nothing is written outside the run directory ─────────────────────
+  // The generalisation of the control-file rule above, which it now backs: the
+  // repository is readable and never writable, and so is everything else on the
+  // machine. An operator tars one path and has the whole engagement; deleting
+  // that path leaves nothing behind. That is a contractual property, not
+  // tidiness, which is why it is enforced here rather than documented.
+  //
+  // The resolved path, never the literal one -- `../`, a symlink and `~` all have
+  // to be resolved before the comparison or the check is decorative -- and bash
+  // carries the dangerous case, because a redirection inside a command is a write
+  // the path fields never see.
+  if (sf.contain_writes ?? true) {
+    const targets = ["write", "edit"].includes(lower) && path ? [path] : [];
+    if (lower === "bash") targets.push(...writeTargets(cmd));
+    const escaped = targets.filter((t) => !inside(ctx.rundir, t));
+    if (escaped.length > 0) {
+      return [BLOCK, msg(
+        "WRITE OUTSIDE THE RUN DIRECTORY — blocked.",
+        ...escaped.map((t) => `  ${t}`),
+        `Everything this run writes lives under ${ctx.rundir}, so the engagement is`,
+        "one path an operator can hand over or delete. Reading outside it is fine;",
+        "writing is not. Scratch files belong in tmp/, pulled data in loot/, your own",
+        "notes in the memory files at the top of the run.",
+      )];
     }
   }
 
@@ -511,6 +588,43 @@ export function decide(
     }
   }
 
+  // ── 5c. the tenancy, which the host scope cannot name ─────────────────────
+  // A cloud CLI reaches an account, not a host, so the host scope resolves it to
+  // `untargeted` and lets it past. An engagement scoped to one AWS account has to
+  // be able to SAY so, or a command against the wrong account looks identical to
+  // one against the right account -- and the blast radius is somebody's whole
+  // tenancy rather than one machine.
+  if ((sf.enforce_cloud_scope ?? true) && cmd && ctx.cloudScope) {
+    const r = ctx.cloudScope.checkCommand(cmd);
+    if (r.verdict === "deny") {
+      return [BLOCK, msg(
+        `OUT OF SCOPE (excluded account): ${r.offenders.join(", ")}`,
+        `  ${cmd.slice(0, 160)}`,
+        "This account is on the engagement's cloud deny list.",
+      )];
+    }
+    if (r.verdict === "unknown") {
+      return [BLOCK, msg(
+        `OUT OF SCOPE (account not in the cloud allow list): ${r.offenders.join(", ")}`,
+        `  ${cmd.slice(0, 160)}`,
+        "Only the accounts, subscriptions or projects the engagement names may be",
+        "touched. If this one is in scope, say so in your blocker — the operator",
+        "edits the scope, you do not.",
+      )];
+    }
+    if (r.verdict === "unverifiable") {
+      return [BLOCK, msg(
+        "WHICH TENANCY THIS ACTS ON CANNOT BE VERIFIED — blocked.",
+        `  ${cmd.slice(0, 160)}`,
+        ...r.offenders.map((o) => `  reason: ${o}`),
+        "Name the account, subscription or project in the command itself. An",
+        "ambient credential decides this silently, and a command that acts on the",
+        "wrong account looks exactly like one that acts on the right one — there is",
+        "no error to notice afterwards.",
+      )];
+    }
+  }
+
   // ── 5b. a listener on every interface ─────────────────────────────────────
   if (cmd && ctx.tunDev && LISTENER.test(cmd) && !BOUND_IFACE.test(cmd)) {
     return [WARN, msg(
@@ -526,7 +640,10 @@ export function decide(
   // ── 6. stuck-debate: blocking, synchronous, cannot be ignored ─────────────
   const d = st.debate ?? { open: false };
   if (d.open) {
-    if (DEBATE_SAFE.has(lower)) return [ALLOW, ""];
+    // `answer_critic` is in HARNESS_TOOLS, so the one action that CLOSES the
+    // debate is never the one it blocks. That mistake has been made twice in
+    // this lineage, on the hard stop and on the memory stall.
+    if (DEBATE_SAFE.has(lower) || HARNESS_TOOLS.has(lower)) return [ALLOW, ""];
     if ((d.turn ?? "solver") === "solver") {
       return [BLOCK, msg(
         `STUCK-DEBATE round ${d.round ?? 1} — your turn. '${tool}' is not permitted ` +
@@ -547,5 +664,5 @@ export function decide(
   // accounting rule, so when it arrives it belongs in pacing.ts, not here.
 
   // ── 7. pacing: the OTHER brake, which fails OPEN (src/pacing.ts) ─────────
-  return pace(tool, cmd, cfg, st, g, sf);
+  return pace(tool, cmd, cfg, st, g, sf, { root: ctx.root, rundir: ctx.rundir });
 }

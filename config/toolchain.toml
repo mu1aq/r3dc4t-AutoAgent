@@ -1,0 +1,67 @@
+# What a red-team engagement wants on PATH, and what each absence COSTS.
+#
+# The declaration half of the handoff gate; `src/provider.ts:capabilities` is the
+# run half, which resolves each name on PATH at run start and records what is
+# absent. Both halves exist because a tool that is LISTED and missing is worse
+# than one that is unlisted: the first is a promise the run breaks at the moment
+# it matters, and the second is a gap the agent can route around if it knows.
+#
+# NOTHING HERE IS "REQUIRED". A run that refuses to start because `nikto` is
+# absent has refused the engagement over a tool nobody needed. Each entry says
+# what is LOST, which is a fact the agent can act on.
+#
+# This is not a provider's file. It was briefly imported from the HTB provider,
+# which made the generic layer depend on one lab by name -- the exact platform leak
+# the provider contract exists to prevent.
+
+[[tool]]
+name = "nmap"
+without = "no service enumeration; every port is a guess"
+
+[[tool]]
+name = "tmux"
+without = "no PTY for a tool that reads the terminal at startup"
+
+[[tool]]
+name = "penelope"
+without = "a raw socket instead of a managed shell: no job control, and stderr floods it"
+
+[[tool]]
+name = "curl"
+without = "no HTTP from the shell"
+
+[[tool]]
+name = "ssh"
+without = "no SSH, and no SSH-based pivot"
+
+[[tool]]
+name = "openvpn"
+without = "a lab route has to be brought up by hand"
+
+[[tool]]
+name = "ip"
+without = "the vantage cannot be resolved: which interface reaches a target is a guess"
+
+[[tool]]
+name = "python3"
+without = "no interpreter for a one-off, and no PTY upgrade from a raw shell"
+
+[[tool]]
+name = "smbclient"
+without = "no SMB enumeration"
+
+[[tool]]
+name = "ldapsearch"
+without = "no LDAP enumeration"
+
+[[tool]]
+name = "proxychains4"
+without = "tools with no proxy flag cannot be routed through a pivot"
+
+[[tool]]
+name = "aws"
+without = "no AWS enumeration; a tenancy in scope cannot be reached"
+
+[[tool]]
+name = "kubectl"
+without = "no Kubernetes enumeration"

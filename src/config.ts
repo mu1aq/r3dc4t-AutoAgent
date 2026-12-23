@@ -76,3 +76,63 @@ export function authState(eng: Engagement | null, now: Date = new Date()): AuthS
 export function isAuthorized(eng: Engagement | null, now: Date = new Date()): boolean {
   return authState(eng, now) === "ok";
 }
+
+/** Minutes until the window closes, or null when there is no readable window.
+ *
+ * The window closing MID-RUN is a STATE, not a crash. Past it the gate blocks
+ * every target action, which is correct and is also the worst possible way to
+ * find out: the run discovers it one tool call at a time, with no chance to write
+ * the report from what it already has. This is how it finds out early.
+ */
+export function windowRemaining(eng: Engagement | null, now: Date = new Date()): number | null {
+  if (authState(eng, now) !== "ok") return null;
+  const end = Date.parse(String(eng!.window!.end));
+  return Number.isFinite(end) ? Math.round((end - now.getTime()) / 60000) : null;
+}
+
+/** What this host's clock is, and whether anything agrees with it.
+ *
+ * The window is enforced against THIS HOST'S CLOCK. A wrong clock either blocks a
+ * legitimate run or authorises an illegitimate one, and both look exactly like a
+ * correct run from inside. Nothing here can fix a wrong clock; what it can do is
+ * RECORD what the run trusted, so a dispute about whether a test was inside its
+ * window has something to read.
+ *
+ * `synchronised` is what the host itself claims, from timedatectl or chrony. A
+ * host that claims nothing is not a host with a wrong clock -- it is a host that
+ * cannot say, and the difference belongs in the record.
+ */
+export interface ClockSource {
+  now: string;
+  timezone: string;
+  /** what the host says about its own synchronisation, verbatim */
+  synchronised: string;
+  /** how that was obtained, so the claim can be re-checked */
+  how: string;
+}
+
+export function clockSource(run: (cmd: string, args: string[]) => string): ClockSource {
+  const now = new Date();
+  let synchronised = "unknown: the host does not say";
+  let how = "none available";
+  for (const [cmd, args, re] of [
+    ["timedatectl", ["show", "-p", "NTPSynchronized", "-p", "NTP", "--value"], /.+/s],
+    ["chronyc", ["tracking"], /Leap status\s*:\s*(.+)/],
+  ] as Array<[string, string[], RegExp]>) {
+    try {
+      const out = run(cmd, args).trim();
+      if (!out) continue;
+      synchronised = (re.exec(out)?.[1] ?? out).trim().split("\n").join(" ").slice(0, 120);
+      how = `${cmd} ${args.join(" ")}`;
+      break;
+    } catch {
+      /* not installed, which is itself not a wrong clock */
+    }
+  }
+  return {
+    now: now.toISOString(),
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "unknown",
+    synchronised,
+    how,
+  };
+}

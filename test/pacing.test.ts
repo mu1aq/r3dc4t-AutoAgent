@@ -2,8 +2,11 @@
  * and not a log line, and no brake ever blocks the action it is asking for. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { load } from "../src/config.ts";
-import { budget, pace } from "../src/pacing.ts";
+import { budget, countBurst, pace } from "../src/pacing.ts";
 import { fresh, type State } from "../src/state.ts";
 import { ALLOW, BLOCK, WARN, clearsABrake } from "../src/verdicts.ts";
 
@@ -76,15 +79,30 @@ test("an identical result twice is a stop", async () => {
   assert.equal(run("bash", "nmap 10.9.9.9", fpState)[0], BLOCK);
 });
 
-test("the rate cap is enforced and the burst guard sits above it", () => {
+test("the rate cap is enforced PER ASSET, and the burst guard sits above it", () => {
+  // It was one global bucket with a single `target` field, which on a network is
+  // wrong in both directions: it throttled a ten-host sweep as if every request
+  // went to one host, and it missed ten times the load on one host arriving from
+  // ten workers.
   const now = Date.now() / 1000;
-  const hot = st({ burst: { window_start: now, count: 120, target: "10.9.9.9" } });
-  const [v, m] = run("bash", "curl http://10.9.9.9/", hot);
+  const px = { root: ".", rundir: mkdtempSync(join(tmpdir(), "redcat-rate-")) };
+  const at = (s: State, cmd: string) =>
+    pace("bash", cmd, cfg, s, g, cfg.safety, px);
+
+  const hot = st({ burst: { "10.9.9.9": { window_start: now, count: 120 } } });
+  const [v, m] = at(hot, "curl http://10.9.9.9/");
   assert.equal(v, BLOCK);
   assert.ok(m.includes("RATE LIMIT"));
+  // ...and the host next door is untouched by it
+  assert.equal(at(hot, "curl http://10.9.9.10/")[0], ALLOW);
   // a stale window is not a burst
-  const cold = st({ burst: { window_start: now - 600, count: 999, target: "x" } });
-  assert.equal(run("bash", "curl http://10.9.9.9/", cold)[0], ALLOW);
+  const cold = st({ burst: { "10.9.9.9": { window_start: now - 600, count: 999 } } });
+  assert.equal(at(cold, "curl http://10.9.9.9/")[0], ALLOW);
+  // and the counter fills the bucket the gate reads
+  const s2 = st();
+  for (let i = 0; i < 3; i++) countBurst(s2, "10.9.9.9", 60);
+  assert.equal(s2.burst["10.9.9.9"].count, 3);
+  assert.equal(s2.burst["10.9.9.10"], undefined);
 });
 
 test("serial work on independent hypotheses is noticed but never blocked", () => {

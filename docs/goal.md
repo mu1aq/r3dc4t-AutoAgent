@@ -5,6 +5,10 @@ Read this before changing anything. The architecture is in
 [elsewhere.md](elsewhere.md), the traps are in [gotchas.md](gotchas.md),
 and the ordered work is in [checklist.md](checklist.md).
 
+**Where it stands, in one line:** all sixteen phases built, 195 of 200 checklist
+items, 212 tests -- and zero contacts with a target, which is the only number on
+this page that decides whether any of the rest is true.
+
 ## The bar
 
 **Generalise to the limit: take ANY target, work out where to go, and solve the
@@ -97,37 +101,92 @@ Written down because a goal without a current reading is a slogan. Scored on
 2026-12-23, against the three load-bearing words above.
 
 ```
-  ANY TARGET       PARTLY. The GATE generalised: lists became classes, product
-                   names became verb positions, and the goal now forbids the
-                   shapes that got it wrong. But the PROCESS still names
-                   commands, the intent layer is design only, and the knowledge
-                   base and the classification rules both lean Linux and
-                   Windows. The direction is right and most of the distance is
-                   unwalked.
+  ANY TARGET       PARTLY, and considerably further. The GATE generalised:
+                   lists became classes and product names became verb positions.
+                   The PROCESS now names an INTENT and the channel resolves it,
+                   so busybox, macOS, AIX and a distroless container are
+                   described rather than assumed. Classification carries the
+                   dialect it applies to, and Windows and macOS have labels,
+                   refusals and tooling failures of their own -- the three
+                   measurement holes that made a Windows phase score LOW
+                   complexity and read a failed cmdlet as a clean run. Still
+                   open: cloud (Phase 13), the platform axis (Phase 14), and
+                   every one of these is unmeasured against a real target.
 
-  WELL-DIRECTED    NO. Nothing in the repository chooses the next action. There
-                   is no board, the gap is not measured, the map is not built.
-                   "Which host next" is answered by whatever the model thought of
-                   last, which is the failure this requirement names. Everything
-                   built so far constrains what MAY happen; nothing shapes what
-                   happens NEXT.
+  WELL-DIRECTED    MOSTLY, on paper. The board exists and only a transition
+                   moves it; the gap is an OBJECT and now a PATH over the asset
+                   graph, weighted by cost over gain, so "which host next" has a
+                   computed answer instead of a remembered one; verified movement
+                   is counted by the harness and not claimed by the model; the
+                   inventory gate brakes an attack while enumeration is still
+                   producing facts; and complexity is counted off the map, so the
+                   budget stops scaling at `medium` for every target alike.
+                   The half that NOTICES is built too: the critic opens a debate
+                   `decide()` enforces, a quiet tick re-examines a recorded
+                   SUCCESS rather than effort, and three failed calls mark the
+                   run unreviewed at the top of its report. What remains is that
+                   the critic reviews from a BRIEF and cannot go and look, which
+                   needs sub-agents pi does not ship (Phase 12).
 
-  FAST             UNKNOWN, and unmeasured. Worse: nothing built so far makes
-                   anything faster. The one item that buys wall clock -- parallel
-                   work on independent questions -- needs machinery that does not
-                   exist, and the metric that would prove it does not exist
-                   either.
+  FAST             UNKNOWN, but no longer UNMEASURED. `src/queries.ts` counts
+                   wall clock, time to first foothold, time per verified hop,
+                   cost, and parallelism as tool calls actually in flight -- the
+                   four numbers this document said were missing, which made every
+                   claim that something made the agent faster unfalsifiable. The
+                   numbers exist; no run has produced one, because no run has met
+                   a target. Add the metric before the mechanism: the metric is
+                   added.
 ```
 
-And the uncomfortable count. Of everything built here, one piece raises capability
-(the prompt) and one is authorisation correctness (the engagement window). The
-rest is gate-hardening and documentation. Brakes make this safe to hand to
-someone; they do not make it find a path. This document said the plan was
-brake-heavy and then the work went on being brake-heavy.
+And the uncomfortable count, which has improved and is still worth keeping. Of
+everything built here:
 
 ```
-  171 open items of plan.        0 contacts with a target.
+  RAISES CAPABILITY     the prompt, the board with its gap, the inventory gate,
+                        the asset map and the path query, the intent vocabulary,
+                        the two sub-agents, the background shell, web research,
+                        and the knowledge base. Nine, where there was one.
+
+  MAKES IT MEASURABLE   the evidence axis, the queries, the clock, coverage as a
+                        report axis, and eval. Nothing on this list makes the
+                        agent better; everything on it makes a claim about the
+                        agent falsifiable, which is what the bar's own rule --
+                        add the metric before the mechanism -- demands.
+
+  AUTHORISATION         the engagement window, the clock record, the mid-run
+                        close.
+
+  CONTRACTUAL           the run directory, cross-engagement isolation,
+                        retention, data handling, the credential store, the
+                        availability record, and containment. This is the group
+                        that grew most, and it is the group a FIRM needs rather
+                        than an operator.
+
+  GATE-HARDENING        the rest, which is still a lot of it.
 ```
+
+Brakes make this safe to hand to someone; they do not make it find a path. Nine
+pieces now do the second thing, and none of them has been shown to.
+
+The count that has not moved is the one that matters:
+
+```
+  0 contacts with a target.
+```
+
+All sixteen phases are built: 195 of 200 items, 212 tests. That changes the SHAPE
+of the remaining risk and not its size. What is unproven is no longer "does the
+mechanism exist" but "does the mechanism fire correctly on something that is not a
+test fixture" -- and the answer to that is one manual engagement, which is step 1
+of the build order and has been step 1 the whole time.
+
+The five open items are each honest about what they need: a target (the baseline
+run, and the live engagement that gates all of it), a pi feature that does not
+exist (`ctx.fork` replaces a session rather than running one beside it), a Windows
+attack host (the path comparison, which nothing currently exercises), and an
+observation nobody has made (whether a run follows HackTricks as a checklist).
+
+Nothing else on this list can be learned by writing more of it.
 
 Every priority in [checklist.md](checklist.md) is therefore an argument rather
 than a measurement -- which is this project's own rule ("a run measured by a
@@ -173,8 +232,10 @@ half, which is why the split matters:
 ```
 
 Every mechanism in that second block was present in the design and absent in
-effect. That is what redcat6 exists to fix, and it is why the board is the first
-thing to build: the brakes already read it and nothing writes it.
+effect. That is what redcat6 exists to fix, and it is why the board was the first
+thing built: the brakes already read it and nothing wrote it. It is written now,
+and `state.frozen` is the one field left in that condition -- freezing is a
+judgement, so it belongs to the critic.
 
 ## How success is judged
 
@@ -294,8 +355,11 @@ And it includes CLOUD, where there is no host to be an OS of. An account is not 
 address range, a principal is not a machine, lateral movement is role assumption
 rather than pivoting, and reachability is a permission rather than a route --
 four assumptions in docs/generalise.md that cloud breaks rather than extends. See
-section 4a there. Destruction in a tenancy is blocked already, and the rest of it
-is unbuilt.
+section 4a there. All four are answered now in `src/cloud.ts`: a scope that can
+name an account, the principal as the asset, role assumption as a vantage change
+whose vantage is a CREDENTIAL, and permission as reachability. What is NOT
+answered is whether any of it fires correctly against a real tenancy -- the same
+gap every other phase has.
 
 ## Standing decisions
 
@@ -325,9 +389,19 @@ design.
    a reset makes the shortcut free, and a strategy learned where the shortcut is
    free does not transfer to a client.
 
-5. **OPSEC is a real requirement and is currently absent.** The harness enforces
-   where you may go and not where you appear to come from. Do not paper over it
-   with prompt text. Say it plainly to anyone using this on a client.
+5. **OPSEC is a real requirement.** It WAS absent -- the harness enforced where you
+   may go and knew nothing about where you appear to come from -- and that was
+   ranked last, which was wrong: one component answers it, and the same component
+   makes evidence mechanical and closes a hole in the scope gate. `src/egress.ts`
+   and `src/proxy.ts` are it: a declared way out enforced with BLOCK (an OPSEC
+   failure cannot be undone after the packet), a never-list that no allow list
+   reaches, DNS resolved AT DIAL TIME rather than read out of a command, and a
+   report that states the path so the client can check it against their own logs.
+
+   The DEFAULT is still `direct`, and that is not a gap: it means the source
+   address in the client's logs is this host's, and the report says so. Do not
+   paper over the default with prompt text, and do not reach for evasion -- an
+   authorised test should look like what the client agreed to.
 
 6. **Prompt is prose, code is plumbing.** To change how the agent thinks, edit the
    prompt. Reasoning obligations belong there however long they run; attack

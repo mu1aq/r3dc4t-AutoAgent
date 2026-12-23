@@ -7,8 +7,21 @@ labels = [
   # service
   "web","smb","ad","kerberos","db","redis","ssh","ftp","dns","snmp","nfs","mail",
   "cloud","container","ldap","rdp","winrm","mq",
+  # One label for an entire provider is the `other` problem again, one level up:
+  # "we tested the cloud" is not a coverage claim, and IAM and object storage are
+  # not the same surface in any sense a client would recognise.
+  "cloudiam","cloudstore","cloudcompute","cloudfn","cloudsecret","cloudlog",
   # phase
   "scan","enum","brute","crack","shell","pivot","reversing","persist","exfil",
+  # Discovery is not Reconnaissance. `scan` and `enum` scored as one thing, so the
+  # OUTSIDE-IN view (what an unauthenticated attacker can see) and the INSIDE-OUT
+  # view (what a foothold can see) could not be reported separately -- and those are
+  # two different sentences in a client's report.
+  "discovery",
+  # Staging data, which is what a client's impact statement is built from. There was
+  # no label for it: data gathered and data pushed out were both `exfil`, and only
+  # one of those is something an authorised test actually does.
+  "collection",
   # host: local privilege and configuration work. Without it `sudo -l`, linpeas and
   # SUID hunting all landed in `other`, which index.complexity SUBTRACTS -- so a
   # Linux engagement scored `low`, which shrank the per-hypothesis budget on exactly
@@ -20,8 +33,17 @@ labels = [
   # complexity is scored, so the deeper a run got into a network the SMALLER its
   # per-hypothesis budget became. The label says the command is host-enumeration
   # shaped; WHOSE host is a question about the channel, which the harness cannot
-  # answer yet (docs/multi-host.md).
+  # answer: that is the channel's, and `rc_intent` carries it now
+  # (docs/generalise.md section 5).
   "hostenum",
+  # Windows and macOS equivalents of `privesc` and `hostenum`. Without them
+  # Get-ChildItem, whoami /priv, reg query, wmic, Get-ADUser and
+  # Get-LocalGroupMember all matched NOTHING and landed in `other` -- and `other`
+  # is SUBTRACTED before complexity is scored, so a Windows post-exploitation
+  # phase scored LOW complexity and got the SMALLEST per-hypothesis budget. The
+  # identical defect was found and fixed for Linux privilege escalation and left
+  # open on the other side.
+  "winenum","winprivesc","macenum",
   # technique
   "auth","injection","traversal","ssrf","template","xxe","deserialize","upload","crypto","race",
   # meta
@@ -46,6 +68,14 @@ labels = [
 'evil-winrm|:5985|:5986' = "winrm"
 'xfreerdp|rdesktop|:3389' = "rdp"
 '(^|[^a-z])aws |gcloud|(^|[^a-z])az |kubectl|(^|[^a-z])oc |doctl|boto3' = "cloud"
+# Identity is the first surface in a tenancy and the one everything else hangs
+# off: get-caller-identity is this world's `id`.
+'(^|[^a-z])(iam|sts)\s+|get-caller-identity|assume-role|list-attached-|simulate-principal-policy|get-account-authorization-details|(^|[^a-z])az\s+(ad|role)\s|gcloud\s+(iam|projects\s+get-iam-policy)|kubectl\s+auth\s+can-i|--impersonate-service-account|\bserviceaccount\b' = "cloudiam"
+'(^|[^a-z])(s3api|s3cmd|s3)\s|\bgsutil\b|az\s+storage\s|gcloud\s+storage\s|blob\.core\.windows\.net|\.s3[.-][a-z0-9-]*\.amazonaws\.com|storage\.googleapis\.com' = "cloudstore"
+'(^|[^a-z])(ec2|autoscaling)\s|describe-instances|az\s+vm\s|gcloud\s+compute\s|run-instances|instance-metadata|169\.254\.169\.254' = "cloudcompute"
+'(^|[^a-z])lambda\s|get-function|invoke-function|az\s+functionapp|gcloud\s+functions|cloud-run|apprunner' = "cloudfn"
+'secretsmanager|(^|[^a-z])ssm\s+get-parameter|get-secret-value|az\s+keyvault|gcloud\s+secrets|kubectl\s+get\s+secret' = "cloudsecret"
+'cloudtrail|cloudwatch|logs\s+(filter|start-query|tail)|az\s+monitor|gcloud\s+logging|guardduty|securityhub' = "cloudlog"
 '(^|[^a-z])docker |containerd|(^|[^a-z])runc|/var/run/docker|kubelet|/proc/1/|capsh' = "container"
 'nmap|masscan|rustscan|-p-|--top-ports' = "scan"
 'gobuster|ffuf|feroxbuster|dirb|dirsearch|wfuzz|seclists|wordlist' = "enum"
@@ -59,6 +89,21 @@ labels = [
 'sudo -l|(^|[^a-z])sudo -|linpeas|winpeas|linenum|pspy|getcap|-perm -?[0-9]*4000|/etc/(passwd|shadow|sudoers|crontab)|crontab -|systemctl|\.service\b|ld_preload|ld_library_path|(^|[^a-z])suid|(^|[^a-z])setcap|dpkg -l|rpm -qa|uname -a|/proc/version' = "privesc"
 '(^|[^a-z])gdb|objdump|readelf|(^|[^a-z])strings |ghidra|radare|(^|[^a-z])r2 |pwndbg' = "reversing"
 '(^|[^a-z])(ss|netstat|lsof)\s|(^|[^a-z])ps\s+(aux|-ef|auxww)|(^|[^a-z])env$|(^|[^a-z])(env|printenv)\s|(^|[^a-z])(id|whoami|hostname)$|(^|[^a-z])ip\s+(a|addr|route|neigh)|(^|[^a-z])(ifconfig|route|arp)\b|(^|[^a-z])ls\s+-?[a-z]*\s*/\s*$|(^|[^a-z])(mount|df|lsblk|lscpu|lsmod)\b|/proc/net/(tcp|fib_trie|route)|(^|[^a-z])(w|last|lastlog)$' = "hostenum"
+# Windows situational awareness. PowerShell verbs are matched on the cmdlet, not
+# on a bare noun, because `Get-Content` of a wordlist is not host enumeration.
+'(^|[^a-z-])(get-childitem|gci\b|get-content|get-item\b|get-process|get-service|get-hotfix|get-wmiobject|get-ciminstance|get-netipaddress|get-nettcpconnection|get-netneighbor|get-smbshare|get-localuser|get-localgroupmember|get-scheduledtask)|(^|[^a-z])(systeminfo|tasklist|ipconfig|nltest|net\s+(user|group|localgroup|share|view)|wmic|reg\s+query|sc\s+(query|qc)|driverquery|klist|query\s+user|dsquery)\b' = "winenum"
+# Windows privilege and domain-object work -- the equivalent of `privesc`, which
+# only ever matched POSIX forms.
+'whoami\s+/(priv|all|groups)|(^|[^a-z-])(get-aduser|get-adgroup|get-adcomputer|get-addomain|get-adtrust|get-acl|set-acl|get-localgroup\b)|(^|[^a-z])(seimpersonate|sedebug|sebackup|setakeownership)|icacls|takeown|accesschk|powerup|sharphound|rubeus|mimikatz|winpeas|privesccheck|schtasks\s+/create|new-service|(^|[^a-z])runas\b' = "winprivesc"
+# macOS. `/System/Volumes`, the defaults database, launchd and the keychain are
+# the four places a Darwin engagement actually lives.
+'(^|[^a-z])(sw_vers|scutil|launchctl|defaults\s+(read|write)|dscl\b|csrutil|spctl|codesign|security\s+(find|dump)-|plutil|system_profiler|diskutil\b|tmutil)|/System/Volumes/|/Library/LaunchDaemons|\.plist( |$)' = "macenum"
+# Inside-out discovery: the same questions as `scan`, asked from a foothold. A
+# scanner reaches in; these reach out, and a client reads them differently.
+'(^|[^a-z])(arp -a|ip neigh|get-netneighbor|net view|nltest /dclist|/proc/net/(fib_trie|arp)|showmount -e)|for\s+i\s+in\s+\$\(seq|ping -c 1 10\.' = "discovery"
+# Staging, which is not pushing it out. `tar`, `zip` and `Compress-Archive` of a
+# directory are the impact statement; `curl -T` is the exfil rule, which blocks.
+'(^|[^a-z])(tar\s+-?c|zip\s+-r|7z\s+a|compress-archive|xcopy\s+/|robocopy)\b|mysqldump|pg_dump|ntdsutil|vssadmin\s+create|reg\s+save' = "collection"
 'login|/auth|signin|password=|token=|authorization|(^|[^a-z])ntlm' = "auth"
 'sqlmap|union[ +]select|information_schema|xp_cmdshell|sleep\(|benchmark\(' = "injection"
 '\.\./|\.\.%2f|%2e%2e|/etc/passwd|/proc/self|file://' = "traversal"
@@ -82,6 +127,10 @@ labels = [
 [[classify]]
 class = "conclusive_success"
 reason = "listening-socket"
+# POSIX only: these match the output of ss/netstat on a unix userland. The intent
+# layer (src/intent.ts) is what covers the rest -- this stays as a FLOOR for a
+# command typed without a declared intent.
+dialects = ["posix"]
 re = '^\s*(tcp|udp)\d?\s+LISTEN\s|\bLISTEN\s+\d+\s+\d+\s+\S+:\d+|^(tcp|udp)[46]?\s+\d+\s+\d+\s+\S+:\d+\s+\S+\s+LISTEN'
 [[classify]]
 class = "conclusive_success"
@@ -104,6 +153,7 @@ re = '^[A-Za-z_][A-Za-z0-9_]{0,24}(PASS|PASSWD|PASSWORD|SECRET|TOKEN|APIKEY|API_
 [[classify]]
 class = "conclusive_success"
 reason = "unix-privilege"
+dialects = ["posix"]
 re = '\(ALL(\s*:\s*ALL)?\)\s*(NOPASSWD|PASSWD):|may run the following commands|^-rws[-rwx]{6}|\bcap_(setuid|dac_override|sys_admin)\b.*\+ep|^root:[^:]*:0:0:'
 # The application answered with data that is not its own: an injection, a traversal
 # or an unauthorised read proved. /etc/passwd and win.ini are the two canonical
@@ -119,6 +169,57 @@ re = '^root:x:0:0:|\[(fonts|extensions)\]\s*$|daemon:x:1:1:|\bback-end DBMS\b|th
 class = "conclusive_success"
 reason = "service-enumerated"
 re = '^\s*\d{1,5}/(tcp|udp)\s+open\b|^\s*\d{1,5}\s+open\b|service info:|\| *http-title:'
+# Windows privilege evidence, the counterpart of unix-privilege. Without it a
+# Windows post-exploitation phase fell through to the fallback: `whoami /priv`
+# naming SeImpersonatePrivilege IS the privilege escalation, and it read as "a
+# command exited 0".
+[[classify]]
+class = "conclusive_success"
+reason = "windows-privilege"
+dialects = ["cmd", "powershell"]
+re = '^Se\w+Privilege\s+\S.*\s+(Enabled|Disabled)|BUILTIN\\Administrators\s+S-1-5-32-544|\bS-1-5-32-544\b|^\s*Mandatory Label\\High Mandatory Level|(^|\s)nt authority\\system(\s|$)'
+
+# Cloud evidence. None of these rules existed, so every API answer fell through to
+# the fallback: `get-caller-identity` returning an ARN -- this world's
+# host-identified -- read as "a command exited 0", and so did a listable bucket.
+# A CREDENTIAL that stopped working is not the mechanism refusing us. This rule
+# is above the refusal rules on purpose, because first match wins and the two read
+# alike: an expired token says nothing about the target's posture, and recording
+# it as AccessDenied writes a false fact about the client's permissions. A
+# Kerberos ticket expires, an STS token defaults to an hour, and a session dies --
+# the agent will otherwise walk a path that stopped existing and blame the target.
+[[classify]]
+class = "inconclusive"
+reason = "credential-expired"
+re = '\bExpiredToken(Exception)?\b|\bTokenRefreshRequired\b|security token included in the request is (expired|invalid)|\bInvalidClientTokenId\b|\bSignatureDoesNotMatch\b|\bRequestExpired\b|AADSTS700024|AADSTS50013|invalid_grant|Reauthentication is needed|credentials (have expired|were refreshed)|\bInvalidAuthenticationToken\b'
+
+[[classify]]
+class = "conclusive_success"
+reason = "cloud-identity"
+re = '"Arn"\s*:\s*"arn:[^"]+"|\barn:aws:(sts|iam)::\d{12}:(assumed-role|user)/|"userPrincipalName"\s*:|@[\w-]+\.iam\.gserviceaccount\.com|"tenantId"\s*:\s*"[0-9a-f-]{36}"'
+
+[[classify]]
+class = "conclusive_success"
+reason = "cloud-listed"
+# A listable bucket, an enumerable set of instances, a readable secret. The
+# mechanism answered with the client's data, which is the whole verdict.
+re = '"Contents"\s*:\s*\[|"Buckets"\s*:\s*\[|"Reservations"\s*:\s*\[|"SecretString"\s*:|"Parameter"\s*:\s*\{|^\s*PRE\s+\S+/|"value"\s*:\s*"[^"]+"\s*,\s*"contentType"'
+
+[[classify]]
+class = "conclusive_success"
+reason = "cloud-permission"
+# An IAM enumeration that answered is reachability, stated: "principal P may call
+# action A on resource R" is the cloud edge, and `can-i yes` is the shortest form.
+re = '"EvaluationResults"\s*:|"PolicyNames"\s*:\s*\[|"AttachedPolicies"\s*:\s*\[|^\s*yes\s*$|"evalDecision"\s*:\s*"allowed"'
+
+[[classify]]
+class = "conclusive_failure"
+reason = "refused-by-mechanism"
+# AccessDenied from an API is a refusal BY the mechanism, and the message names
+# the principal and the action -- which makes it one of the most informative
+# negatives in this work rather than a dead end.
+re = '\bAccessDenied(Exception)?\b|"Code"\s*:\s*"AccessDenied|is not authorized to perform|does not have [\w.]+ permission|AuthorizationFailed|PERMISSION_DENIED|\bForbidden\b.*"Code"|UnauthorizedOperation'
+
 [[classify]]
 class = "inconclusive"
 reason = "transport"
@@ -130,6 +231,7 @@ re = 'timed out|deadline exceeded|operation timed out|read timeout|\btimeout\b.*
 [[classify]]
 class = "inconclusive"
 reason = "no-pty"
+dialects = ["posix"]
 # The headless solver has no controlling terminal, so a tool that reads the terminal
 # at startup dies before it does anything. penelope calls termios.tcgetattr at module
 # level. This is NOT the technique failing — the fix is to launch it inside tmux —
@@ -140,6 +242,37 @@ re = 'termios\.error|inappropriate ioctl for device|not a tty|no controlling ter
 class = "inconclusive"
 reason = "tooling"
 re = 'command not found|modulenotfounderror|importerror|traceback \(most recent call last\)|segmentation fault|core dumped|unable to locate package|failed to resolve image|unpullable|no such file or directory|ccache file is not found|krb_ap_err_skew|clock skew too great|krb_ap_err_tkt_expired|krb5_fcc_nofile|no credentials cache found|certificate verify failed|unsupported protocol|wrong version number|sslv3 alert|handshake failure'
+# A Windows tooling failure read as a CLEAN RUN. `command not found` is bash;
+# Windows says `is not recognized as an internal or external command`, PowerShell
+# says `The term '...' is not recognized as the name of a cmdlet`, and its errors
+# carry CategoryInfo and FullyQualifiedErrorId. None of those matched, so the
+# result exited 0 with output and landed in `ran-clean` -- counted as an experiment
+# that RAN. That is the measurement defect the evidence axis exists to prevent,
+# reintroduced on the other platform.
+[[classify]]
+class = "inconclusive"
+reason = "tooling"
+dialects = ["cmd", "powershell"]
+re = 'is not recognized as an internal or external command|is not recognized as the name of a cmdlet|CategoryInfo\s*:|FullyQualifiedErrorId\s*:|ObjectNotFound:|CommandNotFoundException|Unable to find type \[|cannot be loaded because running scripts is disabled|the term .{1,60} is not recognized'
+
+# macOS tooling failures. Darwin says `command not found` like Linux, but its own
+# failures -- an unsigned binary, a quarantined file, SIP -- say none of that.
+[[classify]]
+class = "inconclusive"
+reason = "tooling"
+dialects = ["posix"]
+re = 'killed: 9$|code signature|cannot be opened because the developer cannot be verified|Operation not permitted.*System Integrity|dyld\[?\d*\]?: (Library not loaded|symbol not found)'
+
+# A PTY problem and a NO-INTERACTIVE-HOST problem are not the same problem and the
+# remedies are different, so they cannot share a reason. The Windows case is not
+# about a terminal: the fix is Enter-PSSession, a proper WinRM channel, or ConPTY,
+# and folding it into `no-pty` would name the wrong one.
+[[classify]]
+class = "inconclusive"
+reason = "no-interactive-host"
+dialects = ["cmd", "powershell"]
+re = 'cannot (be run|invoke) .{0,40}(interactively|from a non-interactive)|requires an interactive window station|Enter-PSSession.{0,40}(failed|cannot)|The WinRM client cannot process the request|is not a recognized interactive|no console is associated'
+
 [[classify]]
 class = "inconclusive"
 reason = "blocked"
@@ -155,7 +288,64 @@ re = 'requires elevation|operation not permitted|blocked by (policy|firewall)|wa
 class = "conclusive_failure"
 reason = "refused-by-mechanism"
 re = 'authentication failed|logon failure|invalid credentials|bad password|signature (verification )?failed|kdc_err|status_logon_failure|status_access_denied|no such user|login failed|auth(entication|orization)? (required|rejected|denied)|(password|credential|user)[^\n]{0,30}(incorrect|invalid|rejected)|(ssh|smb|winrm|ldap|ftp|mysql|mssql|postgres)[^\n]{0,40}(permission|access) denied|^HTTP/[0-9.]+ 40[13]\b|^\s*(status|response)(\s*code)?\s*[:=]\s*40[13]\b'
+# A real refusal BY a Windows mechanism. Separated from the POSIX rule because
+# `Access is denied.` on its own line is a verdict on Windows and ordinary output
+# nowhere else -- the same distinction that `permission denied` already cost a run.
+[[classify]]
+class = "conclusive_failure"
+reason = "refused-by-mechanism"
+dialects = ["cmd", "powershell"]
+re = 'Access to the path .{1,120} is denied|UnauthorizedAccessException|^\s*Access is denied\.\s*$|System error 5 has occurred|STATUS_ACCESS_DENIED|The user name or password is incorrect|STATUS_LOGON_FAILURE|Logon failure:|SEC_E_|KDC_ERR_|The RPC server is unavailable'
+
 [[classify]]
 class = "noise"
 reason = "no-results"
 re = 'no results found|0 results|nothing to show'
+
+# ── tactic: is this action an OBSERVATION or an ATTACK? ─────────────────────
+#
+# The inventory gate cannot brake "an Initial Access attempt" while nothing can
+# tell which actions those are. Initial Access existed here only as the TECHNIQUE
+# that achieved it -- injection, traversal, upload, auth -- so the question had no
+# field to read.
+#
+# A mapping of the label whitelist above, not a second pattern language: a surface
+# is already classified, and the tactic is a property of the label. Labels absent
+# from this table are SERVICES (web, smb, ad, db, ...), which are a dimension of
+# the action and not a stage of it. An action whose labels name no tactic counts as
+# an observation, which is the fail-open reading: the gate brakes only what it can
+# positively recognise as an attack.
+#
+# Precedence when an action carries several: attack > post > observe. `sqlmap`
+# against a web surface is an attack whatever else it also is.
+[tactic]
+scan = "observe"
+enum = "observe"
+hostenum = "observe"
+winenum = "observe"
+macenum = "observe"
+discovery = "observe"
+cloudiam = "observe"
+cloudlog = "observe"
+research = "observe"
+local = "observe"
+auth = "attack"
+brute = "attack"
+injection = "attack"
+traversal = "attack"
+ssrf = "attack"
+template = "attack"
+xxe = "attack"
+deserialize = "attack"
+upload = "attack"
+race = "attack"
+shell = "post"
+pivot = "post"
+persist = "post"
+exfil = "post"
+privesc = "post"
+winprivesc = "post"
+collection = "post"
+cloudsecret = "post"
+crack = "post"
+reversing = "post"

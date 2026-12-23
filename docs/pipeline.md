@@ -1,21 +1,28 @@
 # The pipeline, as it actually is
 
-Current at commit `d8b8e28`. The diagrams are ASCII only. Emoji and Korean are
+Current at the commit that finished the checklist (parent `5221ce4`). The diagrams
+are ASCII only. Emoji and Korean are
 two columns wide in a terminal and one character in the source, so a border drawn
 past them lands in a different place for every reader; nothing inside a box here
 can shift a rule. Section 6 lists what does not exist yet, written down so the
 gap is visible rather than implied.
+
+All sixteen phases are built, so the diagrams below are the system rather than a
+plan for it. What they do NOT show is which parts have met a target, and the
+answer to that is none of them.
 
 ## 1. One turn, end to end
 
 ```
   WHAT YOU TYPE                        WHAT IS FROZEN WHEN THE RUN STARTS
   -------------                        ----------------------------------
-  pi --agent-dir .pi/agent -a          engagement.toml
-     -e ./ext/redcat.ts                   client, authorized_by, window,
-     -e ./ext/kb.ts                       scope.allow / scope.deny
-     --model redcat/pinned             config/defaults.toml
-     "get me a foothold on 10.129.1.5"    budget . guard . safety . model
+  ./bin/redcat                         engagement.toml
+     (which creates the run dir,          client, authorized_by, window,
+      links .pi, sets TMPDIR, and         scope.allow / scope.deny,
+      starts pi with its cwd INSIDE       scope.cloud, objective
+      the run)                         config/defaults.toml
+                                          budget . guard . safety . model
+     "get me a foothold on 10.129.1.5"    . critic . loop . egress
         |                              config/surfaces.toml
         |                                 labels . outcome rules
         |                              .pi/agent/models.json
@@ -106,7 +113,8 @@ else, but is NOT counted as an experiment: it never touched the target.
   |  3   own controls     config/ prompt/ src/ ext/ are not writable |
   |        hypotheses.md is a projection: WARN, the board did not    |
   |        move; a fresh run may not read another run's memory       |
-  |  3c  spoilers        this target's published walkthrough (opt-in)|
+  |  3c  containment      a write outside the run directory, resolved|
+  |  3d  spoilers        this target's published walkthrough (opt-in)|
   |      secrets          THIS host's .env and keys, not the target's|
   |  4   destructive      attack host . target . outbound transfer   |
   |  5   SCOPE            <-- the hard boundary                      |
@@ -121,7 +129,7 @@ else, but is NOT counted as an experiment: it never touched the target.
   |  that throws returns ALLOW.                                      |
   +------------------------------------------------------------------+
   |  ceiling -> hypothesis -> escape -> frozen -> repeats -> rate    |
-  |          -> serial -> untestable -> memory                       |
+  |          -> inventory -> serial -> untestable -> memory          |
   |  first non-ALLOW wins, so order is priority                      |
   +==================================================================+
            |
@@ -203,7 +211,9 @@ with a negative verdict; effort with `reached = false` is effort, not evidence.
        |
        |--> src/config.ts ----> config/defaults.toml      frozen per run
        |                        engagement.toml           window + scope
-       |--> src/state.ts  ----> var/run/logs/state.json
+       |--> src/state.ts  ----> <rundir>/logs/state.json
+       |--> src/rundir.ts ----> var/runs/<engagement>/   the whole engagement,
+       |                        as one path to hand over or delete
        |--> src/route.ts        which model answers this request
        |--> src/hygiene.ts      the one rewrite: 2>/dev/null on a traversal
        |
@@ -225,8 +235,71 @@ with a negative verdict; effort with `reached = false` is effort, not evidence.
                        the three verdicts, which tools are LOCAL, which are
                        RESEARCH, and the actions no brake may ever block
 
+  ext/channel.ts       rc_sessions, rc_exec, rc_intent, rc_vantage
+       |                 every target-side command goes through here, so it
+       |                 carries a channel id and therefore a VANTAGE
+       |--> src/channel.ts      a client for penelope's unix socket; the
+       |                        address is bound at CONNECTION TIME
+       +--> src/intent.ts       eight questions, resolved per channel,
+                                answered as NORMALISED facts
+
+  knowledge/           the reference, routed by the QUESTION, loaded as the
+                       `redcat-knowledge` pi skill through .pi/skills
+
+  ext/critic.ts        the critic, in-process on the same pinned model, with
+       |                 its cost recorded by appendUsage. The debate it opens
+       |                 is enforced by decide() stage 6
+       +--> src/critic.ts      the triggers, the brief, and the parse that
+                               treats an unreadable answer as UNREADABLE
+
+  ext/deliver.ts       finding, flag, objective, report, blocker, /eval
+       |--> src/objective.ts   flags | access | coverage | report, merged from
+       |                       the ENGAGEMENT file into the frozen config
+       +--> src/report.ts      the deliverable, including derived-scope
+                               disclosure and the coverage section
+
+  ext/agents.ts        web_fetch, distill, verify, bg_start/poll/kill
+       |--> src/subagent.ts    the runner the two sub-agents share. pi has no
+       |                       sub-agent API, so this is complete() with its
+       |                       own message list and its own tools
+       |--> src/web.ts         the research fetch pi does not ship
+       +--> src/bgshell.ts     spawn, poll, kill -- and the announced rewrites
+                               (penelope's HOME, a tmux PTY)
+
+  ext/egress.ts        egress, ask_operator
+       |--> src/egress.ts      never-list, then deny, then allow. Per-tool
+       |                       knowledge of how to honour a declared way out
+       +--> src/proxy.ts       the recording proxy: ONE process, two jobs. DNS
+                               at DIAL TIME is the hole a text-reading gate
+                               cannot close
+
+  ext/care.ts          credential, credentials, impact
+       |--> src/credentials.ts a credential has a LIFETIME, and a lockout
+       |                       counts per PRINCIPAL
+       |--> src/impact.ts      what STOPPED answering, noticed now
+       +--> src/privacy.ts     categories, never contents
+
+  bin/redcat.ts        the launcher AND the outer loop
+       +--> src/loop.ts        what stops an ENGAGEMENT, and what only ends a
+                               session
+
+  ext/board.ts         the board, the gap, the inventory and the map as TOOLS
+       |                 (hypothesis, gap, inventory), exempt from every
+       |                 brake by NAME rather than by a regex over a shell
+       |                 command -- which is what the previous generation
+       |                 made the model type, and mistype
+       |--> src/board.ts        transitions, the gap, verified movement, and
+       |                        the hypotheses.md projection
+       +--> src/inventory.ts    rows under recon/assets/, and the saturation
+                                accounting the inventory gate reads
+
   ext/kb.ts            six tools over 127.0.0.1:8777, governed by the same
                        tool_call handler as everything else
+
+  bin/redcat           the launcher. pi's cwd is the run directory, which is
+                       what makes a relative write land in the run; `.pi` is
+                       a relative symlink back to the repository, because pi
+                       reads .pi/SYSTEM.md from its cwd exactly
 ```
 
 One rule about `verdicts.ts` is worth stating here. `LOCAL_TOOLS` names the tools
@@ -248,49 +321,37 @@ measured in attempts against the target on something that never touched it.
   |  NOT BUILT -- listed so the gap is visible, not implied        |
   +================================================================+
   |                                                                |
-  |  THE BOARD    hypotheses, and the transitions that move them.  |
-  |               The brakes READ state.current_hypothesis and     |
-  |               nothing WRITES it, so the per-hypothesis budget  |
-  |               and the serial-work nudge are inert.             |
+  |  FREEZING     state.frozen is read by two pacing stages and    |
+  |               written by nothing. The critic PRESSES rather    |
+  |               than freezes, and whether it should freeze at    |
+  |               all is undecided.                                |
   |                                                                |
-  |  THE CRITIC   the second opinion, and the debate decide()      |
-  |               already enforces. state.debate is read and       |
-  |               never opened.                                    |
+  |  FORKING      pi's ctx.fork REPLACES the session rather than   |
+  |               running one beside it, so parallel HYPOTHESES    |
+  |               are not available. Parallel tool calls and a     |
+  |               background job are, and both are measured.       |
   |                                                                |
-  |  THE MAP      more than one machine. Coverage has no host axis,|
-  |               every fact is keyed on an ADDRESS, and no        |
-  |               reachability fact carries the vantage it was seen|
-  |               from -- so a pivot silently invalidates the lot. |
-  |                                                                |
-  |  THE GATE     know the asset before you attack it. "Enumerate  |
-  |               maximally before you commit" is prose and nothing|
-  |               enforces it, so the third call can be an exploit.|
-  |               Needs a tactic field: Initial Access is carried  |
-  |               only as the technique that achieved it.          |
-  |                                                                |
-  |  THE RUN DIR  one directory per run, holding every byte it     |
-  |               writes. The shape exists; the enforcement does   |
-  |               not, so a tool still writes anywhere and TMPDIR  |
-  |               is the system one.                               |
-  |                                                                |
-  |  OBJECTIVE    what "done" means, and coverage as a deliverable |
-  |  THE REPORT   the client-facing output, derived scope included |
   |  RECALL       what one engagement teaches the next             |
   |                                                                |
-  |  EGRESS       NOT a gap in the port: it never existed. The     |
-  |               harness enforces WHERE you may go, not where you |
-  |               APPEAR TO COME FROM. Every tool runs from the    |
-  |               attack host and connects directly. On a real     |
-  |               engagement that traffic goes through a           |
-  |               redirector.                                      |
+  |  WINDOWS      both path checks compare ATTACK-HOST paths and  |
+  |  PATHS        the attack host is declared Linux. Real the day  |
+  |               this runs from Windows, and silent until then.   |
+  |                                                                |
+  |  A MEASURED   the gate on all of it, and the only item here    |
+  |  RUN          that cannot be closed by writing code.           |
   |                                                                |
   +================================================================+
 ```
 
-Also absent, and absent on purpose until there is something to measure: the
-index, the TUI, the recipe layer, and any notion of a parallel hypothesis. pi
-gives session branching for free, which is where parallel work would live, but
-nothing uses it yet.
+EGRESS was on this list and is not any more. It was ranked last on the grounds
+that a lab does not need it, and that ranking was wrong: a recording proxy and an
+egress proxy are ONE component, and it answered three open items at once -- the
+declared way out, findings bound to captured evidence, and the hole a
+text-reading scope gate cannot close. `src/egress.ts` and `src/proxy.ts`.
+
+Also absent, and absent on purpose until there is something to measure: the index,
+the TUI, and the recipe layer, which is mostly the admission RULE and almost no
+recipes because almost nothing passes it.
 
 ## 7. Where a change belongs
 
@@ -298,6 +359,19 @@ nothing uses it yet.
 |---|---|
 | what gets blocked for safety | `src/decide.ts` + a case in `test/decide.test.ts` |
 | what gets braked for pace | `src/pacing.ts` + a case in `test/pacing.test.ts` |
+| a board transition or the gap | `src/board.ts` + a case in `test/board.test.ts` |
+| what the inventory gate reads | `src/inventory.ts` + a case in `test/inventory.test.ts` |
+| where a run writes | `src/rundir.ts` + a case in `test/rundir.test.ts` |
+| what the critic asks, or when | `src/critic.ts` + a case in `test/critic.test.ts` |
+| what DONE means | `src/objective.ts` + a case in `test/objective.test.ts` |
+| what the report says | `src/report.ts` + a case in `test/objective.test.ts` |
+| what stops the engagement | `src/loop.ts` + a case in `test/critic.test.ts` |
+| a metric, or `eval` | `src/queries.ts` + a case in `test/queries.test.ts` |
+| what may leave this host | `src/egress.ts` + a case in `test/egress.test.ts` |
+| a cloud rule | `src/cloud.ts` + a case in `test/cloud.test.ts` |
+| what a firm is answerable for | `src/credentials.ts`, `src/impact.ts`, `src/privacy.ts` + `test/care.test.ts` |
+| a new lab | `src/providers/<name>.ts` — and `test/checkers.test.ts` enforces the contract |
+| a structural rule about the code | `test/checkers.test.ts`, which is what a green suite missed |
 | what counts as conclusive | `config/surfaces.toml` `[[classify]]` + `test/classify.test.ts` |
 | surface labels | `config/surfaces.toml` `[match]`, a closed whitelist |
 | a knob | `config/defaults.toml` only |

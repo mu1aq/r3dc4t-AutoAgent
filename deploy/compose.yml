@@ -1,0 +1,47 @@
+# One engagement, contained. `docker compose -f deploy/compose.yml run --rm agent`
+#
+# Two engagements on one machine get two of these with different project names
+# (`-p acme`, `-p other`), which is what keeps their networks and their run
+# directories apart. The harness enforces that a run cannot READ another's
+# directory; this is what keeps them from sharing a route.
+name: redcat6-engagement
+
+services:
+  agent:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: redcat6-agent
+    # The worker is not root and the image is not writable. Everything the run
+    # writes goes to the one mounted path, which is also the thing an operator
+    # tars to hand over and deletes to end the engagement.
+    user: "10001:10001"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    # Granted DELIBERATELY, and commented out by default. A SYN scan needs
+    # NET_RAW and a listener under 1024 needs NET_BIND_SERVICE; neither is
+    # required, and a connect scan is what a proxy can carry anyway.
+    # cap_add: ["NET_RAW", "NET_BIND_SERVICE"]
+    volumes:
+      - ./engagement:/run/engagement
+      - ../engagement.toml:/opt/redcat/engagement.toml:ro
+      # The model's credentials, read-only. A run that could write them could
+      # change its own model pin.
+      - ../.pi/agent:/opt/redcat/.pi/agent:ro
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    environment:
+      REDCAT_RUNDIR: /run/engagement
+      REDCAT_KB: http://kb:8777
+    networks: ["engagement"]
+    # A VPN inside the container needs a tun device and NET_ADMIN, which is a
+    # bigger grant than the rest of this file. The supported posture is that the
+    # route is brought up on the HOST and the container joins that network.
+    # devices: ["/dev/net/tun"]
+    # cap_add: ["NET_ADMIN"]
+
+networks:
+  engagement:
+    # Its own bridge, so two engagements on one machine do not share a route.
+    driver: bridge
